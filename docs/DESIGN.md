@@ -103,7 +103,9 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   the end, as in a PLC scan cycle.
 - The executor reports events (node started and finished with status, duration and
   overlay, tag changed, scan started and ended). The studio uses the same events
-  for local runs and for watching a deployed runtime.
+  for local runs and for watching a deployed runtime, because a local run is a
+  local runtime started by the studio as a child process (see [Studio](#studio)).
+  There is one execution stack.
 - Time is measured inside the executor and excludes previews and event delivery.
 
 ### Nodes, function blocks and folders
@@ -141,6 +143,14 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Types are the IEC 61131-3 elementary types: BOOL, SINT, INT, DINT, LINT,
   USINT, UINT, UDINT, ULINT, REAL, LREAL and STRING. The tool contract's value
   type therefore needs integer variants as well as floating point.
+- Arrays of the elementary types are tag types, for example `ARRAY[0..9] OF REAL`.
+- The vision types (point, line, region, transform and so on) are predefined data
+  types that a tag or a user data type can use.
+- **Custom data types** follow the Siemens PLC data type model: a table of members
+  (name, type, default value, comment). They hold data only, with no methods and
+  no inheritance. Members can be elementary types, arrays or other data types, so
+  they nest. A tag picks a data type in the type column. Python scripts see them
+  as plain structures.
 - Mapping a tag to a protocol address is per device, not part of the program, so
   the same program runs on different systems.
 
@@ -182,6 +192,65 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   deployed runtime. A time study shows per node and per scan the minimum,
   average, maximum, a high percentile and jitter, the trigger-to-result latency,
   and a user-set cycle-time budget with overrun warnings.
+
+## Studio
+
+- **Project:** one folder on disk that holds the programs, function blocks, data
+  types, tags and the layout sidecars, all as plain text (JSON) so git can version
+  it. Device settings are not in the project.
+- **Local runs:** the studio starts a runtime on the same PC as a child process and
+  pushes the program to it with Apply, exactly as it would to any runtime. The
+  project folder stays the source. A connected runtime is updated only when the user
+  presses Apply, as a delta deploy that the runtime activates between two scans.
+- **Runtimes pane:** lists runtimes found on the network (mDNS) and runtimes added
+  by address, with each one's state, version and active program.
+- **Device settings:** each runtime holds its own I/O configuration (cameras,
+  protocols, tag address mappings), which the user edits through the studio while
+  connected to it. A program only names the devices and tags it needs, so it stays
+  portable across runtimes. A runtime publishes its devices and mapped tags, the
+  studio offers them in the editors and warns on deploy when the program uses one
+  the runtime lacks. A dedicated camera can therefore ship pre-configured so the
+  end user only writes the vision program.
+- **Window:** Blender-style. Each pane is its own editor type (image viewer, node
+  editor, spreadsheet editor, tag table, properties, project tree, tool list,
+  runtimes, execution log, timings). The user splits, resizes and docks panes and
+  can change what an area shows. Layouts are saved as named workspaces per user on
+  the PC, outside the project.
+- **Node editor:** nodes are added from a searchable palette (right-click or a
+  shortcut) and from a dockable tool-list pane. The search is forgiving: it
+  tolerates typos and partial words and matches name, category and keywords. Each
+  descriptor carries keywords and aliases, such as familiar names from other
+  vendors. Dragging a wire from a port filters the palette to tools that accept
+  that type.
+- **Wire types:** lossless conversions are automatic. For a connection that cannot
+  convert safely, the studio shows a popup that offers to insert a convert node.
+- **Properties pane:** built entirely from the tool descriptor (sliders, drop-down
+  lists, region pickers). Every field can be a literal, a wire or a tag.
+- **On-image editing:** the user edits a selected node's geometry directly on the
+  image pane (regions, line and circle handles, caliper boxes) and the changes are
+  written to the node's parameters. When a geometry parameter is bound to a wire or
+  a tag, the region is shown with no handles.
+- **Spreadsheet editor:** modeled on the Cognex In-Sight spreadsheet. It is another
+  view of the same graph, not a separate project type, and the user can switch
+  between it and the node editor at any time.
+  - A function cell is a node.
+  - A result cell that only shows a node's output is a readout kept in the sheet
+    sidecar, not in the graph.
+  - A function that references a readout is wired directly to the source node's
+    output, never through a secondary node.
+  - A calculation cell is a math node. Labels and cell positions live in the
+    sidecar.
+  - Each tool descriptor defines its default cells (which outputs, labels and
+    relative positions), so adding a tool fills in its result cells. When a view
+    has no layout yet, it is placed automatically.
+- **Tag table:** a Siemens-style table with name, data type, folder, retentive flag,
+  comment and a live value when connected to a runtime. Arrays and data types show
+  as expandable rows.
+- **Tool editor:** a separate add-in, not bundled with the studio, installed like a
+  legacy tool. It has visual panels only: ports, parameter panels, default sheet
+  cells, changelog, and building and signing the package. A live test bench shows
+  the input picture and the result so the author sees how the tool behaves. Code is
+  edited in an external editor.
 
 ## Runtime
 
@@ -293,13 +362,10 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 
 - Loop nodes: parked, design not decided. The graph model keeps list values so
   they can be added.
-- Structured tag classes: on hold.
-- Studio updating an SBC runtime so that changes show up right away, as live
-  programming on the device.
+- Studio design still open: device editors, the deploy flow in detail, the tool
+  editor's test bench and the node editor's finer interaction rules.
 - Log size and disk cap, tool package signing and the install source of tool
   packages, the HMI permission list, telemetry details.
-- Studio design: node editor, spreadsheet editor, tag table, device editors,
-  project folder layout.
 - Deep learning design: dataset format, annotation, training jobs, model formats.
 - MCP server design: operations, authentication and safety limits.
 - Testing strategy, licensing of dependencies against AGPL-3.0, supported studio

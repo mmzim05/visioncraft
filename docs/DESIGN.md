@@ -21,7 +21,8 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   editing in a browser.
 - **Runtime:** separate headless process. It serves a read-only web page as its
   operator display. The layout of that page is declarative data inside the
-  package, so a later full HMI editor in the studio can produce it.
+  package, so a later full HMI editor in the studio can produce it. See
+  [Runtime](#runtime).
 - **Shared crates** (`tool-api`, `visioncore`, tools, drivers) must not depend on
   egui, windowing or training code. Those stay studio-only.
 - **`visioncore`** holds the graph, executor, job format and package format. The
@@ -39,9 +40,23 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Tools depend only on `tool-api`, never on each other or on `visioncore`. Shared
   helpers go in a separate library crate. kornia-rs and imageproc may be used only
   inside that library, so they can be replaced later.
-- Tools are linked into the binary through a registry. Hot-swap and third-party
-  plugins are not needed now, but the contract must stay loadable as WASM or as a
-  separate process later.
+- **Tool packaging:** each tool version is a native dynamic library with a stable
+  Rust ABI (`abi_stable` or `stabby`, loaded with `libloading`), built per OS and
+  per CPU (x86_64 and aarch64). Native libraries run at full speed, share memory
+  with the host (images pass by pointer) and keep the Tools menu possible. They
+  are not sandboxed, so tool packages are signed. WASM was rejected for the core
+  tools because the expected 10 to 50% slowdown is too much. It may return later
+  for third-party tools.
+- **Tool versions:** a program pins the exact version of every tool it uses. Versions
+  never change on their own. The user upgrades a node's tool version deliberately
+  and the tool's `migrate` function converts the parameters. The registry is keyed
+  by tool id and version.
+- **Tools menu:** the studio has a Tools menu to install and uninstall tool
+  versions so old ones do not bloat the system. A new VisionCraft release defaults
+  to the newest tool versions. Older versions are installed on demand. Each version
+  shows a changelog (not code) so the user can decide whether to upgrade.
+- **Studio versions:** several VisionCraft versions can be installed side by side
+  on the PC, so a legacy runtime can keep being served by a matching studio.
 - The studio builds nodes and parameter panels from descriptors, so a new tool
   needs no editor code.
 - `tool-api` defines its own plain-data image type with a shared buffer and no
@@ -108,12 +123,21 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   greyed out but still editable. A node that has never run returns the type
   default for numbers, flags and text, and a "no value" state for everything else.
   Held outputs are not saved across restarts.
-- One job per runtime. There is no job switching.
+- A runtime can hold several programs and switch between them, including
+  automatically through the `ProgramRequest` System tag (see [Runtime](#runtime)).
+  The intended flow is still one program per runtime. Within a program, behavior
+  changes through enable settings, not through switching.
+- **Node failure:** a failed node reports status `failed` with a message. Nodes
+  that depend on it are skipped and independent nodes still run. The scan finishes
+  and publishes its tag writes. A program-wide setting, with a per-node override,
+  chooses whether a failed node's outputs become "no value" (default) or stay
+  unchanged. System tags report the last scan's fault flag, the number of failed
+  scans, and the name and message of the first failed node.
 
 ### Tags
 
 - Tags live in user-made folders plus a built-in System folder (for example the
-  missed-trigger counter).
+  missed-trigger counter, the heartbeat, the fault tags and `ProgramRequest`).
 - Types are the IEC 61131-3 elementary types: BOOL, SINT, INT, DINT, LINT,
   USINT, UINT, UDINT, ULINT, REAL, LREAL and STRING. The tool contract's value
   type therefore needs integer variants as well as floating point.
@@ -159,6 +183,56 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   average, maximum, a high percentile and jitter, the trigger-to-result latency,
   and a user-set cycle-time budget with overrun warnings.
 
+## Runtime
+
+- **Service model:** one binary, `visioncraft-runtime`, run as a system service
+  (systemd on Linux) with its own data directory. The data directory holds the
+  package store, the active manifest, accounts, device configuration, retentive tag
+  values, the deploy log and crash reports. One HTTPS port serves the deploy and
+  control API, the WebSocket for live watching and the read-only web page. The
+  web page files are embedded in the binary.
+- **Programs:** a runtime holds several programs and can switch between them. A
+  program is a manifest in the content-addressed store. A switch is activated
+  between two scans, like a deploy. A System tag `ProgramRequest` is the command
+  tag: a PLC, a script or the studio writes a program name and the runtime
+  switches. There are no built-in schedules. Retentive tag values are kept per
+  program.
+- **States:** the runtime is either deactivated or activated.
+  - Deactivated is the default after boot. The runtime ignores automatic triggers
+    (continuous runs, hardware inputs, tag edges, network commands and timers) but
+    accepts manual triggers. Devices stay open, every tool works and outputs are
+    written during manual runs.
+  - Activated also accepts automatic triggers. It is the deployed state.
+  - Three settings per runtime: the state to enter after boot (deactivated by
+    default), whether manual triggers are allowed while deactivated (on by
+    default) and whether outputs are written while deactivated (on by default).
+    With outputs off, a manual trigger is a dry run: tools run and tags update but
+    no device is written.
+- **Debugging:** the studio can debug a deployed runtime with the same breakpoints,
+  pause and stepping as a local run, because both use the same executor and event
+  stream. Debugging is allowed only while the runtime is deactivated, and it needs
+  its own permission.
+- **Operator web page:** with no HMI layout in the package, the page shows the last
+  runtime image with its overlays, the same image the studio viewer shows, never a
+  blank pane. A package with an HMI layout shows that layout instead. The page has
+  operator controls (activate or deactivate, manual trigger, program request). Which
+  roles may use each control is set by the user, with no defaults.
+- **Logging:** there is no built-in logging. Logging is a node in the program with
+  its destination set in the node (folder or syslog server), and parameters can be
+  bound to tags. File logging is limited to a log root folder on the runtime, with
+  node paths relative to it. An authorised user can whitelist extra folders on the
+  runtime. A size or disk cap is still to be designed.
+- **Health:** a System heartbeat tag toggles on a timer (about every second),
+  independent of scans, because in triggered mode scans can be far apart. A
+  supervisor restarts a crashed runtime into the deactivated state. A crash writes a
+  crash report (panic message, backtrace, active program and the last scan's
+  events) to the runtime, and the studio can download it.
+- **Telemetry:** anonymous crash reports and usage statistics may be sent to a
+  server the project runs. It is opt-in and off by default, and the user sees the
+  exact payload before anything is sent. Designed later, no server exists yet.
+- **Upgrades:** the studio upgrades the runtime binary over the network. The studio
+  blocks deploy and debug when the studio and runtime versions differ.
+
 ## Devices and I/O
 
 - Protocol drivers and camera backends follow the same pattern as tools: one crate
@@ -179,8 +253,10 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   hash and a manifest maps paths to hashes. The manifest hash is the package
   identity.
 - A package holds the job, tags, function blocks, models, compiled filters,
-  calibration data, templates and the HMI layout. It does not hold node layout
-  sidecars, device configuration or credentials.
+  calibration data, templates, the HMI layout and the pinned tool libraries built
+  for the target runtime's OS and CPU. A runtime therefore needs no separate tool
+  install, and deploy sends only the files it is missing. A package does not hold
+  node layout sidecars, device configuration or credentials.
 - To deploy, the studio sends the manifest, the runtime names the files it is
   missing, and only those are uploaded. The runtime activates the new manifest
   between two scans, keeps the last few manifests for rollback, and writes a
@@ -189,9 +265,12 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   imported through the same store.
 - Transport between the studio and a runtime is HTTPS, with a WebSocket for live
   watching.
-- Accounts are held by each runtime. Roles are viewer, operator and engineer.
-  Passwords are hashed with Argon2, and access tokens exist for tools such as the
-  MCP server. Everything is denied until a first engineer account is created. The
+- Accounts are held by each runtime. Roles are fully user-defined: the user names
+  a role and ticks its permissions, and no role has built-in defaults, because
+  company policies differ. The first account gets a built-in administrator role
+  with every permission, so the runtime is never locked out. Passwords are hashed
+  with Argon2, and access tokens for tools such as the MCP server get a role in
+  the same way. Everything is denied until the first account is created. The
   runtime generates its own certificate, which the studio pins after the user
   confirms its fingerprint, or it uses a certificate the user installs. A lost
   password is reset through physical access (a command on the device or a file on
@@ -215,8 +294,10 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Loop nodes: parked, design not decided. The graph model keeps list values so
   they can be added.
 - Structured tag classes: on hold.
-- Runtime design: service model, web page, logging setup, health and watchdog,
-  runtime upgrades.
+- Studio updating an SBC runtime so that changes show up right away, as live
+  programming on the device.
+- Log size and disk cap, tool package signing and the install source of tool
+  packages, the HMI permission list, telemetry details.
 - Studio design: node editor, spreadsheet editor, tag table, device editors,
   project folder layout.
 - Deep learning design: dataset format, annotation, training jobs, model formats.
@@ -224,6 +305,7 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Testing strategy, licensing of dependencies against AGPL-3.0, supported studio
   platforms, and CI.
 - Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,
-  filter artifact format.
+  filter artifact format, and the stable-ABI tool library loading (`abi_stable`
+  against `stabby`, image passing, signing).
 - Remaining tool placement: the ID tool's tier.
 - GitHub issues are not opened yet. They are created once the plan is final.

@@ -143,6 +143,13 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Types are the IEC 61131-3 elementary types: BOOL, SINT, INT, DINT, LINT,
   USINT, UINT, UDINT, ULINT, REAL, LREAL and STRING. The tool contract's value
   type therefore needs integer variants as well as floating point.
+- Every tag has a permanent generated ID (not a hash of its name). The program,
+  wires and HMI refer to tags by ID and the name is only a label, so renaming a
+  tag breaks nothing inside the program. A runtime's address mappings and
+  permissions are keyed by name so a program stays portable. The package records
+  renames and a deploy renames the matching mappings and permissions on the runtime.
+- Function blocks, data types, nodes and HMI screens get permanent IDs in the same
+  way, so renaming any of them breaks nothing.
 - Arrays of the elementary types are tag types, for example `ARRAY[0..9] OF REAL`.
 - The vision types (point, line, region, transform and so on) are predefined data
   types that a tag or a user data type can use.
@@ -285,7 +292,12 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   runtime image with its overlays, the same image the studio viewer shows, never a
   blank pane. A package with an HMI layout shows that layout instead. The page has
   operator controls (activate or deactivate, manual trigger, program request). Which
-  roles may use each control is set by the user, with no defaults.
+  roles may use each control is set by the user, with no defaults. Tag write
+  permissions are set per tag, with bulk editing, and stored on the runtime keyed
+  by tag name, so the program stays portable.
+- **Open image endpoint:** the runtime serves its live image and overlay data at an
+  open, authenticated URL, so any HMI can show it. This is how an external HMI such
+  as FUXA could display the camera image.
 - **Logging:** there is no built-in logging. Logging is a node in the program with
   its destination set in the node (folder or syslog server), and parameters can be
   bound to tags. File logging is limited to a log root folder on the runtime, with
@@ -364,6 +376,16 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   they can be added.
 - Studio design still open: device editors, the deploy flow in detail, the tool
   editor's test bench and the node editor's finer interaction rules.
+- HMI editor: deferred until the vision side works. A separate repo, `hmicraft`
+  (https://github.com/mmzim05/hmicraft, AGPL-3.0), is a placeholder. It waits for
+  a spike on whether FUXA (MIT, a Node.js web HMI with SVG custom widgets) can show
+  the runtime's image stream, because FUXA may cover the need. Settled notes if it
+  is built: one free-placement canvas with optional grid snap and a screen-size
+  preview, the first widget set (image view with overlays, readout, status light,
+  button, switch, entry fields, drop-down, gauge and bar, trend chart, table,
+  screen navigation), composed and coded (WASM) custom widgets, bindings that are
+  a literal, a tag or a simple equation, and events (write, toggle, hold, navigate)
+  gated by role permissions.
 - Log size and disk cap, tool package signing and the install source of tool
   packages, the HMI permission list, telemetry details.
 - Deep learning design: dataset format, annotation, training jobs, model formats.

@@ -10,7 +10,7 @@ A pure-Rust machine vision suite that replaces Cognex Designer and Cognex In-Sig
 a node-based studio for the PC, plus a headless runtime that executes a deployed
 job. Everything is built and proven on a PC (x86_64 Linux) first. A single-board
 computer (SBC) runtime comes later and must stay generic, with no board-specific
-code. Agents can program VisionCraft through an MCP server (not designed yet).
+code. Agents can program VisionCraft through an MCP server (see [MCP server](#mcp-server)).
 
 ## Architecture
 
@@ -314,6 +314,28 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - **Upgrades:** the studio upgrades the runtime binary over the network. The studio
   blocks deploy and debug when the studio and runtime versions differ.
 
+## MCP server
+
+- Agents program VisionCraft through an MCP server. It runs inside the studio, so
+  approval prompts appear there and it works on the open project and the connected
+  runtimes. It is also available as a headless command for use without the GUI,
+  where Manual mode is not available.
+- **Modes**, as in Claude Code. The server starts in Manual and the user can raise
+  the mode up to Auto.
+  - Manual: the agent asks for approval in the studio before every change.
+  - Edit: the agent edits the project freely. Deploy, activate and tag writes still
+    ask.
+  - Auto: the agent does everything its token's role allows.
+  - The role of the access token always caps the mode.
+- **Edits** are typed graph operations (add a node, connect ports, set a parameter,
+  bind a tag and so on) checked against the tool descriptors. An invalid edit is
+  refused with a clear message. The agent does not edit the JSON files as text.
+- **Results:** the agent can read node outputs, see images with overlays, read
+  status and timings, and run scans on the local runtime to check its own work.
+- **Safety:** every agent action is written to an audit log with the token's name.
+  The agent's edits are grouped into changesets that the user can review as a diff
+  and undo as a whole.
+
 ## Devices and I/O
 
 - Protocol drivers and camera backends follow the same pattern as tools: one crate
@@ -322,6 +344,20 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   stateful and do I/O.
 - Cameras are referenced by device name in the program, so the program stays
   portable.
+- **Devices pane:** one studio pane that edits the configuration of the connected
+  runtime. It has a list of devices (cameras and protocols) with live connection
+  status, a settings panel for the selected device and a mapping table that links
+  tag names to addresses. All three are built from the driver descriptors. It
+  covers only I/O, communication and device setup.
+- **Camera tuning** (exposure, gain, trigger mode, pixel format) belongs to the
+  program. The acquire node's parameter panel is built from the settings schema of
+  the selected camera's driver, so the studio needs that driver installed. The
+  live image shows in the image pane while the user tunes.
+- **Drivers** are native libraries like tools, with pinned versions, changelogs,
+  signing and per-CPU builds. They are managed in a Drivers tab separate from the
+  Tools menu. They are installed on the runtime from the studio and stay there, and
+  they are not part of the program package, because device configuration belongs to
+  the runtime. A pre-configured camera ships with its drivers installed.
 - Protocol priority: Modbus TCP and OPC UA servers, raw TCP text, S7 client,
   EtherNet/IP, MQTT, and PROFINET last. Custom protocols use a generic TCP, UDP
   or serial driver with a Python script that builds and parses messages.
@@ -338,10 +374,22 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
   for the target runtime's OS and CPU. A runtime therefore needs no separate tool
   install, and deploy sends only the files it is missing. A package does not hold
   node layout sidecars, device configuration or credentials.
-- To deploy, the studio sends the manifest, the runtime names the files it is
-  missing, and only those are uploaded. The runtime activates the new manifest
-  between two scans, keeps the last few manifests for rollback, and writes a
-  deploy log. Retentive tag values carry over when a tag keeps its name and type.
+- **Deploy:** Apply uploads and activates in one step. The studio sends the
+  manifest, the runtime names the files it is missing, and only those are
+  uploaded. The runtime activates the new manifest between two scans, keeps the
+  last few manifests for rollback, and writes a deploy log. A runtime that is
+  activated asks for an extra confirmation first.
+- **Pre-deploy review:** a dialog shows the checks and a summary of the changes.
+  The checks are that the studio and runtime versions match, that every pinned tool
+  version exists for the runtime's CPU, that every device and tag the program uses
+  exists on the runtime, and that the program validates. Errors block the deploy.
+  Some warnings can be overridden by a role with the permission to override deploy
+  warnings.
+- **Failed activation:** there is no automatic rollback. The runtime stays on the
+  new program in a faulted state, runs no scans and shows the error with enough
+  detail to solve it. Rollback is manual and only from the studio.
+- **Retentive values** carry over to the new program by tag ID, falling back to name
+  and type when the IDs differ.
 - An offline bundle (a zip of the manifest and its files) can be exported and
   imported through the same store.
 - Transport between the studio and a runtime is HTTPS, with a WebSocket for live
@@ -389,7 +437,7 @@ code. Agents can program VisionCraft through an MCP server (not designed yet).
 - Log size and disk cap, tool package signing and the install source of tool
   packages, the HMI permission list, telemetry details.
 - Deep learning design: dataset format, annotation, training jobs, model formats.
-- MCP server design: operations, authentication and safety limits.
+- MCP server: the exact list of operations and the token setup flow.
 - Testing strategy, licensing of dependencies against AGPL-3.0, supported studio
   platforms, and CI.
 - Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,

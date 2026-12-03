@@ -295,6 +295,10 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   roles may use each control is set by the user, with no defaults. Tag write
   permissions are set per tag, with bulk editing, and stored on the runtime keyed
   by tag name, so the program stays portable.
+- **Pre-alpha page minimum:** until the FUXA question is settled, the built-in page
+  has at least buttons, number and text input, and a list of tags the user has
+  assigned to it, with tag editing. Every write is checked against the per-tag
+  role permissions.
 - **Open image endpoint:** the runtime serves its live image and overlay data at an
   open, authenticated URL, so any HMI can show it. This is how an external HMI such
   as FUXA could display the camera image.

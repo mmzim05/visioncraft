@@ -411,8 +411,51 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 
 ## Deep learning
 
-- No edge learning. Models are trained on the PC in the studio and shipped in the
-  package. The runtime only runs inference.
+- Models are trained in the studio and shipped in the package. The runtime only
+  runs inference and never learns on the device.
+- **AI nodes** train inside the node. A node owns its classes, labels, region and
+  trained model. Deleting the node deletes its model. This applies to every trained
+  node, such as classify and OCR.
+- **Region:** the node's region is a crop at native resolution, set separately from
+  the input image. Models are fully convolutional with global pooling, so the
+  weights do not depend on the image size and a moved or resized region does not
+  need a retrain. Only a change of model scale or class list does. The node warns
+  when the region moves to an area that the training images did not cover. This is
+  untested and needs a training spike.
+- **Dataset:** one image library per project, a built-in file system for images
+  only, with folders and tags, shown as a photo gallery. A dataset is a node whose
+  input is an image and whose output is a new data gallery type. A project may have
+  several datasets, but one dataset with folders and tags is the recommended use. A
+  gallery-type tag lets AI nodes use a dataset without wires. Each image has a
+  hidden generated ID that models use to refer to it.
+- **Training images:** the user picks the images for each model from the gallery,
+  with bulk select, tag filters and other filters. Each class shows its images as
+  crops of the node's region by default, with a toggle for the full image with the
+  region as an overlay.
+- **Deleted images:** deleting an image that a model used warns first, then allows
+  it. The model keeps working. The node shows the image in red as unavailable and
+  counts how many are missing. The user can remove them, and training ignores them.
+- **Capture:** a dataset node has a capture toggle that saves every new image
+  arriving while it is on, and a save input that saves the current image when it
+  goes high. A dataset can also be imported from a folder on the PC.
+- **Image metadata:** capture date and time (UTC), source (camera name, runtime
+  name and ID, import or file name), resolution, pixel format and bit depth, file
+  size, content hash, camera settings used and scan number.
+- **Runtime copy of the project:** a runtime stores a copy of the whole project as a
+  recovery archive, separate from the package it executes. Sending the dataset is
+  optional because the images are large. A runtime can capture images itself, which
+  matters when its camera is not connected to the PC. The studio can open the
+  project from a runtime. Images merge by content hash. For program edits the studio
+  warns when the runtime's copy is newer and the user chooses. The runtime keeps a
+  numbered journal of captured images and the studio remembers the last number it
+  saw per runtime, so it can show new images from that runtime. Runtimes have
+  user-set names and permanent IDs.
+- **Edge learning:** tools that learn from a few images, so simple applications do
+  not need hundreds. A fixed pretrained feature extractor with a small head that is
+  fitted in seconds, in the studio only. The first extractors are pretrained
+  weights with permissive licenses (Apache-2.0, MIT or BSD), each checked, with no
+  non-commercial or research-only weights. An own extractor trained on data we have
+  the rights to, such as Blender images, comes later.
 - Models must be fully convolutional so the region size can change without
   retraining. Text recognition must handle variable width.
 - Synthetic training data (point clouds and range images) can be generated with
@@ -440,7 +483,8 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   gated by role permissions.
 - Log size and disk cap, tool package signing and the install source of tool
   packages, the HMI permission list, telemetry details.
-- Deep learning design: dataset format, annotation, training jobs, model formats.
+- Deep learning design still open: annotation tools, training jobs, model formats,
+  and the training spike.
 - MCP server: the exact list of operations and the token setup flow.
 - Testing strategy, licensing of dependencies against AGPL-3.0, supported studio
   platforms, and CI.

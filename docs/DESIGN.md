@@ -456,6 +456,28 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   weights with permissive licenses (Apache-2.0, MIT or BSD), each checked, with no
   non-commercial or research-only weights. An own extractor trained on data we have
   the rights to, such as Blender images, comes later.
+- **Training interface:** all of it (image selection, annotation, training and
+  validation) is in the AI node's settings pane. That pane, like any pane, can
+  maximize to the full window or pop out as its own window and return to its dock.
+- **Annotation tools** depend on the node type. The first set is an image class,
+  boxes (including rotated ones), polygons and a brush for masks, character boxes
+  with typed text, and a good or bad flag.
+- **Edge and Deep modes:** each AI task is one node (classify, segment, OCR) with
+  an Edge or Deep mode switch. Labels, images and region are shared between the
+  modes. The node keeps a separate trained model for each mode so the user can
+  train both, compare them and run the selected one. Edge OCR may be hard and needs
+  a feasibility check.
+- **Training jobs** run in the background on the studio PC's GPU through Vulkan,
+  with live progress and a cancel button. The user can keep editing and running
+  programs. Progress shows in the node and in a jobs list.
+- **Validation:** labeled images are split into training and validation sets
+  automatically with a fixed seed and an adjustable ratio. A results view shows the
+  metrics for the task (a confusion matrix for classify, overlap for segmentation,
+  character accuracy for OCR) and lists the images the model got wrong.
+- **Model file:** one file with a readable header (task, mode, architecture
+  version, classes, model scale, region used and training lineage of image hashes
+  and settings) followed by the weights. The studio and the runtime check the header
+  for compatibility before loading a model.
 - Models must be fully convolutional so the region size can change without
   retraining. Text recognition must handle variable width.
 - Synthetic training data (point clouds and range images) can be generated with
@@ -483,8 +505,8 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   gated by role permissions.
 - Log size and disk cap, tool package signing and the install source of tool
   packages, the HMI permission list, telemetry details.
-- Deep learning design still open: annotation tools, training jobs, model formats,
-  and the training spike.
+- Deep learning: the training spike (Burn, fully convolutional crops, edge OCR
+  feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
 - Testing strategy, licensing of dependencies against AGPL-3.0, supported studio
   platforms, and CI.

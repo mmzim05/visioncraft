@@ -223,6 +223,14 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   runtimes, execution log, timings). The user splits, resizes and docks panes and
   can change what an area shows. Layouts are saved as named workspaces per user on
   the PC, outside the project.
+- **Themes:** the studio has dark and light modes and supports custom themes. The
+  theme format is the Omarchy `colors.toml` palette (a `mode` of dark or light, an
+  accent, background and foreground shades, and named colors with bright
+  variants), so every Omarchy theme works unchanged and a custom theme is another
+  file in the user's themes folder. The studio derives its own colors (overlay
+  roles, status colors, node colors) from the palette. All the Omarchy themes ship
+  to start, with the credit each palette's upstream license requires. VisionCraft
+  also ships its own default pair, a blue dark theme and a blue light theme.
 - **Node editor:** nodes are added from a searchable palette (right-click or a
   shortcut) and from a dockable tool-list pane. The search is forgiving: it
   tolerates typos and partial words and matches name, category and keywords. Each

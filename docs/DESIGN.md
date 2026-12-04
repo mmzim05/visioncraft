@@ -70,9 +70,9 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   pixel map, Sobel), regions and geometry, fixture, pattern match (correlation and
   edge-based), caliper, edge points, find line and circle, fit line, circle and
   ellipse, blob, region statistics, golden-template compare, point calibration,
-  math, compare and logic.
-- Tier 2: polar unwrap, color threshold and match, flaw detection, ID (barcodes
-  and 2D codes), classic OCR and OCV.
+  ID (barcodes and 2D codes), math, compare and logic.
+- Tier 2: polar unwrap, color threshold and match, flaw detection, classic OCR
+  and OCV.
 - Tier 3: deep learning (OCR first, then locate, anomaly and classify), 3D, and
   custom filters.
 - Deferred: checkerboard calibration, line-scan correction.
@@ -487,12 +487,34 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   grid), later in an arithmetic canvas or Python-like text, and compiled in the
   studio into an artifact that ships in the package.
 
+## Platforms
+
+- Studio: Linux on x86_64 first, then Windows. macOS is not planned.
+- Runtime: Linux on x86_64 and aarch64.
+- Tool and driver libraries are built per OS and per CPU.
+
+## Testing
+
+- Each tool crate has unit tests that use tiny synthetic images.
+- Golden-image tests compare a tool's output with stored results.
+- One end-to-end test runs a sample program through a local runtime.
+
+- Dependencies must have licenses compatible with AGPL-3.0 (MIT, Apache-2.0, BSD,
+  MPL, LGPL or AGPL). CI checks this with `cargo-deny` and fails the build on
+  anything else. The licenses of pretrained weights are checked separately.
+
+## CI
+
+- GitHub Actions on every push and pull request: `cargo fmt --check`,
+  `cargo clippy` with warnings as errors, the tests, `cargo-deny`, and a build
+  check for aarch64. Releases come later.
+
 ## Parked and open
 
 - Loop nodes: parked, design not decided. The graph model keeps list values so
   they can be added.
-- Studio design still open: device editors, the deploy flow in detail, the tool
-  editor's test bench and the node editor's finer interaction rules.
+- Studio design still open: the tool editor's test bench and the node editor's
+  finer interaction rules.
 - HMI editor: deferred until the vision side works. A separate repo, `hmicraft`
   (https://github.com/mmzim05/hmicraft, AGPL-3.0), is a placeholder. It waits for
   a spike on whether FUXA (MIT, a Node.js web HMI with SVG custom widgets) can show
@@ -508,10 +530,7 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Deep learning: the training spike (Burn, fully convolutional crops, edge OCR
   feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
-- Testing strategy, licensing of dependencies against AGPL-3.0, supported studio
-  platforms, and CI.
 - Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,
   filter artifact format, and the stable-ABI tool library loading (`abi_stable`
   against `stabby`, image passing, signing).
-- Remaining tool placement: the ID tool's tier.
 - GitHub issues are not opened yet. They are created once the plan is final.

@@ -1,6 +1,6 @@
 # VisionCraft design decisions
 
-Status: design in progress, no released code. This document records what has been
+Status: design final for planning, no released code. This document records what has been
 decided so far and supersedes the draft in [PLAN.md](PLAN.md) where they differ.
 The first release will be called pre-alpha, not v1.
 
@@ -533,4 +533,5 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,
   filter artifact format, and the stable-ABI tool library loading (`abi_stable`
   against `stabby`, image passing, signing).
-- GitHub issues are not opened yet. They are created once the plan is final.
+- Work is tracked as GitHub issues in this repository, one per area (see
+  [PLAN.md](PLAN.md)).

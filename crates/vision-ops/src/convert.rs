@@ -29,6 +29,22 @@ fn samples_u8(image: &Image) -> Vec<u8> {
     }
 }
 
+/// Every sample of an image as a float from 0.0 to 1.0: 8-bit divided by 255, 16-bit by its
+/// bit depth's maximum, and float samples as they are.
+pub fn to_unit(image: &Image) -> Vec<f32> {
+    let depth = image.format().bit_depth();
+    match image.samples() {
+        Samples::U8(data) => data.iter().map(|value| f32::from(*value) / 255.0).collect(),
+        Samples::U16(data) => {
+            let max = ((1u32 << depth) - 1) as f32;
+            data.iter()
+                .map(|value| (f32::from(*value) / max).min(1.0))
+                .collect()
+        }
+        Samples::F32(data) => data.to_vec(),
+    }
+}
+
 /// Converts any image to 8-bit mono. Color is mixed with the usual luma weights and alpha
 /// is ignored. Raw Bayer data is not demosaiced and is taken as it is.
 pub fn to_gray8(image: &Image) -> Result<GrayImage, ToolError> {
@@ -78,6 +94,13 @@ pub fn from_rgb8(rgb: RgbImage) -> Result<Image, ToolError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_unit_scales_by_the_bit_depth() -> Result<(), ToolError> {
+        let image = Image::from_u16(2, 1, Layout::Mono, 12, vec![0, 4095])?;
+        assert_eq!(to_unit(&image), vec![0.0, 1.0]);
+        Ok(())
+    }
 
     #[test]
     fn rgb_becomes_gray_with_luma_weights() -> Result<(), ToolError> {

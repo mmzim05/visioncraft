@@ -461,10 +461,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-arithmetic"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-blur"
 version = "0.0.1"
 dependencies = [
  "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-convert"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-crop"
+version = "0.0.1"
+dependencies = [
  "tool-api",
  "vision-ops",
 ]
@@ -483,6 +508,24 @@ name = "tool-morphology"
 version = "0.0.1"
 dependencies = [
  "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-resize"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-rotate"
+version = "0.0.1"
+dependencies = [
+ "image",
  "tool-api",
  "vision-ops",
 ]

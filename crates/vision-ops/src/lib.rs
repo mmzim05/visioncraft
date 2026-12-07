@@ -6,5 +6,5 @@
 mod convert;
 mod mask;
 
-pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8};
+pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
 pub use mask::Mask;

@@ -386,6 +386,32 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Cameras: file or folder source first, then V4L2, then GigE Vision and USB3
   Vision after a spike.
 
+## Updates
+
+Decided by the user: the studio checks GitHub releases for updates, the same way as
+Ommata, and the studio can update runtimes.
+
+- **Studio:** checks `releases/latest` on start through `curl` (so the studio carries no
+  HTTP or TLS code for this), remembers the last answer so a known update shows at once and
+  offline, and shows an update card with an Update button. The new build is downloaded
+  next to the running one, must start and report the expected version, and only then
+  replaces it. Several studio versions can sit side by side (see Architecture).
+- **Runtime:** the studio and the runtime versions must match (a pre-deploy check). The
+  studio updates a runtime by pushing it the runtime build of the studio's own version, for
+  the runtime's OS and CPU, over the same authenticated HTTPS channel as a deploy. A
+  factory runtime may have no internet, so the studio downloads and the runtime never has to.
+  The runtime keeps its previous build for rollback by hand, and a runtime update needs
+  its own permission and, on an activated runtime, an extra confirmation.
+- Proposed, to be confirmed by the user:
+  - Release builds are signed, and the studio and the runtime both verify the signature
+    against a public key built into the program. The runtime checks it itself and does not
+    trust the studio, because a runtime controls machines. A release asset is also checked
+    against its SHA-256 from the release notes.
+  - A runtime is never updated without a person pressing the button, and a studio never
+    updates a runtime that is running a scan job without confirmation.
+  - Updates of tool and driver versions follow their own rules (pinned versions in a
+    package, Tools menu and Drivers tab), not this section.
+
 ## Packages and deployment
 
 - A package is a content-addressed store: every file is stored by its SHA-256

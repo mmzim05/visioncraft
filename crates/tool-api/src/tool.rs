@@ -158,6 +158,32 @@ pub trait Tool: Send + Sync {
     }
 }
 
+/// A tool made from a descriptor and a plain function, for tools that need no state.
+pub struct FnTool {
+    descriptor: Descriptor,
+    run: fn(&Values, &Params) -> Result<ToolOutput, ToolError>,
+}
+
+impl FnTool {
+    /// Builds a tool from its descriptor and its run function.
+    pub const fn new(
+        descriptor: Descriptor,
+        run: fn(&Values, &Params) -> Result<ToolOutput, ToolError>,
+    ) -> Self {
+        Self { descriptor, run }
+    }
+}
+
+impl Tool for FnTool {
+    fn descriptor(&self) -> &Descriptor {
+        &self.descriptor
+    }
+
+    fn run(&self, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+        (self.run)(inputs, params)
+    }
+}
+
 fn check_inputs(ports: &[PortSpec], inputs: &Values) -> Result<(), ToolError> {
     if let Some((name, _)) = inputs
         .iter()

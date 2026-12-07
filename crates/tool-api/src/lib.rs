@@ -17,7 +17,7 @@ pub use image::{BayerPattern, Image, Layout, PixelFormat, SampleType, Samples};
 pub use overlay::{OverlayItem, OverlayRole, OverlayShape};
 pub use params::{ParamKind, ParamSpec, ParamValue, Params};
 pub use registry::Registry;
-pub use tool::{Descriptor, PortSpec, SheetCell, Tool, ToolOutput, execute};
+pub use tool::{Descriptor, FnTool, PortSpec, SheetCell, Tool, ToolOutput, execute};
 pub use value::{
     Blob, Circle, Edge, Ellipse, IntKind, Integer, Line, Point, PortType, Rect, Region, Transform,
     Value,

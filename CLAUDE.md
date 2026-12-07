@@ -3,6 +3,7 @@
 Pure-Rust machine vision suite (studio plus headless runtime). AGPL-3.0.
 
 - Read `docs/DESIGN.md` (decisions) and `docs/PLAN.md` (order of work) first.
+  Then read `docs/PROGRESS.md` (where work stands) and update it before you stop.
   The design is final for planning. Change a decision only when the user says so,
   and record the change in `docs/DESIGN.md`.
 - Code follows the user's `standards` skill. Rust: `cargo fmt`, `cargo clippy`

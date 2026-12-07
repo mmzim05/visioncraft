@@ -1,0 +1,85 @@
+# Progress and handoff
+
+This file is the handoff log for agents. Read it after `CLAUDE.md`,
+[DESIGN.md](DESIGN.md) and [PLAN.md](PLAN.md). Update it at the end of every work
+session, in the same commit as the work, so the next agent can pick up from here.
+Details and discussion live in the GitHub issues. This file says where things stand.
+
+Last updated: 2026-12-07.
+
+## How to check the tree
+
+```
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace      # or: cargo test --workspace
+cargo deny check
+```
+
+All four pass as of the last update. Tools installed on this machine: `cargo-deny`,
+`cargo-nextest`, `vulkan-swrast`. The user does not allow desktop access (no `grim`,
+`ydotool`, `wtype`). UI checks go through `egui_kittest` and the studio's own
+`--screenshot` option (see Testing in DESIGN.md), never through the desktop.
+
+## Rules that are easy to miss
+
+- Code follows the `standards` skill (`~/Development/github/skills/standards/SKILL.md`).
+- No `unwrap()` or `expect()`, also not in tests: tests return `Result` and use `?`.
+- Every public item has a doc comment (`missing_docs` is on). Unsafe code is forbidden.
+- Commits use the noreply address and reference the issue (`Refs #n`, or `Fixes #n`
+  when the issue is done). Comment progress on the issue.
+- Licensing: everything is AGPL-3.0-only except `crates/tool-api`, which is
+  Apache-2.0 (issue #30). `tool-api` may depend only on Apache-compatible crates.
+- A design decision changes only when the user says so, and the change is recorded in
+  DESIGN.md.
+
+## State by issue
+
+| Issue | Area | State |
+| --- | --- | --- |
+| #1 | Foundations | Workspace, lints, `deny.toml` and the CI workflow are written and pass locally. The workflow has never run on GitHub, and the aarch64 check has not run at all. Not pushed. |
+| #6 | `tool-api` | Partly done, see below. |
+| #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
+| all others | | Not started. |
+
+### `tool-api` (#6)
+
+Built and tested (26 tests):
+
+- `Image` with `Gray8` and `Rgb8`, shared pixel buffer.
+- Geometry and data values: `Point`, `Line`, `Circle`, `Ellipse`, `Rect`, `Region`,
+  `Transform`, `Blob`, `Edge`, `Value`, `PortType`, `Values` with typed getters.
+- Parameters: `ParamKind`, `ParamSpec`, `ParamValue`, `Params`, with defaults and
+  range checks (`Params::resolve`).
+- `Descriptor`, `PortSpec`, the `Tool` trait (`descriptor`, `run`, `migrate`),
+  `execute` (checks inputs, resolves params, checks outputs against the descriptor).
+- `Registry`: tools keyed by id and version, `latest`, `upgrade` through `migrate`.
+- Overlay items with semantic roles (`OverlayRole`, `OverlayShape`, `OverlayItem`).
+
+The crate is a simplified first cut. The issue asks for more, and these gaps remain:
+
+- Image storage types: only 8-bit. Missing `u16`, `f32`, RGBA, raw Bayer and the bit
+  depth metadata.
+- Value types: numbers are plain `f64`. The issue asks for the IEC 61131-3 elementary
+  types and arrays, and the design has a distinct overlay port type for draw nodes.
+- Descriptor: missing default sheet cells for the spreadsheet editor. Parameters
+  cannot yet be bound to a region or other geometry.
+- `Value::Image` is skipped by serde, so images never reach job files. Check that this
+  is what `visioncore` needs before building on it.
+
+## Next steps, in order
+
+1. Push the branch and check that CI is green. Then close the gaps in #1: confirm it
+   fails on a deliberate lint and licence violation, as the acceptance says.
+2. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
+   split the rest into a new issue.
+3. Run the stable-ABI spike (#2) and the camera spike (#4). They carry the technical
+   risk, and the plan puts spikes before core.
+4. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
+
+## Log
+
+- 2026-12-07: found `tool-api` half written (`lib.rs` named three modules that did not
+  exist) and the workspace broken by empty crate directories. Finished the missing
+  modules, fixed the workspace, added `deny.toml` and the CI workflow, and cleaned the
+  tests of `unwrap()`.

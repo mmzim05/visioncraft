@@ -518,6 +518,10 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Each tool crate has unit tests that use tiny synthetic images.
 - Golden-image tests compare a tool's output with stored results.
 - One end-to-end test runs a sample program through a local runtime.
+- Studio UI tests use `egui_kittest`: headless, widgets found by accessibility label,
+  wgpu snapshot images compared with stored ones. The studio also has a
+  `--fixture <program> --screenshot <png>` option that renders one frame of its own
+  window and exits. CI needs a software Vulkan driver (lavapipe) for the snapshots.
 - Public datasets (MVTec AD, VisA, MVTec 3D-AD, Kolektor, DAGM, NEU, BOP, ZXing
   and similar) are for local testing only. A download script fetches them into a
   git-ignored folder, and they are never committed or shipped, because most are

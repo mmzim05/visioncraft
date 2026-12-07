@@ -53,6 +53,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #11 | Package store | Started: content-addressed store, manifests, delta, activation, history, log, bundles. See below. |
 | #13 | Drivers | Started: contract, device holder, file and folder camera, acquire tool. See below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
+| #32 | Updates | Started: `crates/updater` (signature and checksum checks, release parsing), the signing script and the release workflow. See below. |
 | all others | | Not started. |
 
 ### `tool-api` (#6, done)
@@ -218,6 +219,32 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   tracking for tags, the activation between scans and the faulted state (runtime, #12), the
   upload protocol over HTTPS (#12), the pre-deploy review checks.
 
+### Updates (#32, started)
+
+Design is in DESIGN.md (Updates). The user generated the signing keys with
+`scripts/gen-update-keys.sh`; the private keys never touch an agent. The public keys are in
+`crates/updater/src/keys.rs`. The update key's private half is the CI secret
+`UPDATE_SIGNING_KEY`. The backup key is offline.
+
+- `crates/updater` (no network code; the studio fetches through `curl`):
+  - `keys`: the two built-in public keys.
+  - `verify`: `verify` (either built-in key; only prehashed `minisign -S -H` signatures),
+    `verify_with` (any keys, used by tests), `parse_sums`, `check_file`, `sha256_hex`.
+  - `release`: `parse_latest` (rejects drafts, pre-releases, bad tags and any file URL outside
+    `https://github.com/mmzim05/visioncraft/`), `Release::is_newer_than`, `managed_by`.
+  - Tests use a throwaway key and fixtures in `crates/updater/tests/fixtures/`. Never use the
+    real keys in tests.
+- `scripts/sign-release.sh <dir>`: writes `SHA256SUMS.txt` and signs it. Refuses to run
+  without `UPDATE_SIGNING_KEY`. Tested locally with a throwaway key.
+- `.github/workflows/release.yaml`: runs on a `v*` tag. Fails without the secret, checks the
+  tag against the `Cargo.toml` version, builds the release files (only a source archive for
+  now), signs, and publishes with `gh release create` (a tag with a dash is a pre-release).
+  **Not run yet**: it only runs on a tag, and a tag publishes a release. Do not push a tag
+  without asking the user.
+- Not done: the studio update window and the daily check (needs the studio, #15), the runtime
+  update endpoint (#12), pushing a runtime build from the studio, AppImage and zsync, and
+  `installed.json` for launchers (only `VISIONCRAFT_MANAGED_BY` is read).
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
@@ -263,3 +290,5 @@ close the issue.
   publishing, retentive carry-over, tag validation, records in `tool-api`.
 - 2026-12-07: #10 started. `vision-ops`, `FnTool`, 12 tools with unit tests, the
   `visiontools` registry crate.
+- 2026-12-07: #32 started. The user made the signing keys; public keys embedded. `updater` crate,
+  `scripts/sign-release.sh` and the release workflow added.

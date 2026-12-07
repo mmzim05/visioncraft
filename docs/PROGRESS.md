@@ -150,7 +150,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   packaging with `abi_stable` (spike #2) is not done: tools are linked in for now.
 - `crates/visiontools::register_all` registers every built-in tool. A test checks that
   every descriptor is valid and has a changelog. **Add each new tool to its dependency
-  list and to `register_all`.**
+  list and to `register_all`: a test fails when a crate in `tools/` is missing.**
 - Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
   resize, rotate and flip, convert, image arithmetic, blob, region statistics, math, compare,
   logic, fit (line and circle), point calibration, transform, fixture, caliper, edge points,

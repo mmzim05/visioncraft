@@ -41,6 +41,8 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | Issue | Area | State |
 | --- | --- | --- |
 | #1 | Foundations | Done. CI is green on GitHub (fmt, clippy, tests, cargo-deny, aarch64 check) and fails on a deliberate lint violation. |
+| #2 | Spike: stable ABI | Done: go with `abi_stable`. Result in [spikes/abi.md](spikes/abi.md), demo in `spikes/abi/`. |
+| #3, #4, #5 | Other spikes | Not started. |
 | #6 | `tool-api` | Partly done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -74,9 +76,9 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 
 1. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
    split the rest into a new issue.
-2. Run the stable-ABI spike (#2) and the camera spike (#4). They carry the technical
-   risk, and the plan puts spikes before core. None of the four spikes (#2 to #5) has
-   started.
+2. Run the camera spike (#4), then #5 and #3. They carry the technical risk, and the
+   plan puts spikes before core. Spike #2 is done. When a spike ends, write
+   `docs/spikes/<name>.md`, record the decision in DESIGN.md and close the issue.
 3. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
 
 ## Log
@@ -88,3 +90,6 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 - 2026-12-07: pushed. CI failed at checkout because the repository uses SHA-256
   object ids. Replaced `actions/checkout` with a manual checkout. CI is green and was
   shown to fail on a deliberate lint violation. Closed #1.
+- 2026-12-07: spike #2 done. `abi_stable` loads a tool with no unsafe code in host or
+  plugin, passes a 16 MiB image without a copy and rejects a mismatched interface. A
+  panic in a tool aborts the host unless the tool wraps its body in `catch_unwind`.

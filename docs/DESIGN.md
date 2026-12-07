@@ -41,8 +41,10 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   helpers go in a separate library crate. kornia-rs and imageproc may be used only
   inside that library, so they can be replaced later.
 - **Tool packaging:** each tool version is a native dynamic library with a stable
-  Rust ABI (`abi_stable` or `stabby`, loaded with `libloading`), built per OS and
-  per CPU (x86_64 and aarch64). Native libraries run at full speed, share memory
+  Rust ABI through `abi_stable` (decided by the spike in
+  [spikes/abi.md](spikes/abi.md): safe loading, no unsafe code in the host), built per
+  OS and per CPU (x86_64 and aarch64). A tool wraps its body in `catch_unwind`, because a
+  panic across the boundary aborts the host. Native libraries run at full speed, share memory
   with the host (images pass by pointer) and keep the Tools menu possible. They
   are not sandboxed, so tool packages are signed. WASM was rejected for the core
   tools because the expected 10 to 50% slowdown is too much. It may return later
@@ -561,7 +563,7 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
 - Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,
-  filter artifact format, and the stable-ABI tool library loading (`abi_stable`
-  against `stabby`, image passing, signing).
+  filter artifact format. Done: stable-ABI tool loading (see `spikes/abi.md`). Signing
+  and Windows or aarch64 builds of a tool library are still untested.
 - Work is tracked as GitHub issues in this repository, one per area (see
   [PLAN.md](PLAN.md)).

@@ -1,0 +1,30 @@
+# Licenses must be compatible with AGPL-3.0, and with Apache-2.0 for tool-api.
+# See "Licensing" and "Testing" in docs/DESIGN.md.
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[advisories]
+unmaintained = "workspace"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

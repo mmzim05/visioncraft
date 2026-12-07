@@ -145,6 +145,118 @@ pub fn fit_affine(from: &[Point], to: &[Point]) -> Option<(Transform, f64)> {
     Some((transform, error))
 }
 
+fn distance_to_line(line: &Line, point: Point) -> f64 {
+    let (dx, dy) = (line.b.x - line.a.x, line.b.y - line.a.y);
+    let length = dx.hypot(dy).max(f64::EPSILON);
+    ((point.x - line.a.x) * dy - (point.y - line.a.y) * dx).abs() / length
+}
+
+/// The index sets to try: every combination when there are few enough, otherwise a fixed
+/// pseudo-random selection, so the result does not change from run to run.
+fn samples(count: usize, size: usize, limit: usize) -> Vec<Vec<usize>> {
+    fn all(
+        count: usize,
+        size: usize,
+        start: usize,
+        current: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
+        if current.len() == size {
+            out.push(current.clone());
+            return;
+        }
+        for index in start..count {
+            current.push(index);
+            all(count, size, index + 1, current, out);
+            current.pop();
+        }
+    }
+    let combinations = (0..size).fold(1.0_f64, |total, i| {
+        total * (count - i) as f64 / (i + 1) as f64
+    });
+    let mut out = Vec::new();
+    if combinations <= limit as f64 {
+        all(count, size, 0, &mut Vec::new(), &mut out);
+        return out;
+    }
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    while out.len() < limit {
+        let mut picked = Vec::with_capacity(size);
+        while picked.len() < size {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let index = (state >> 33) as usize % count;
+            if !picked.contains(&index) {
+                picked.push(index);
+            }
+        }
+        out.push(picked);
+    }
+    out
+}
+
+/// Fits a shape that ignores outliers (RANSAC): tries shapes through small samples of the
+/// points, keeps the one that most points lie within `tolerance` of, and refits to those
+/// points. Returns the shape, its error and the points it kept.
+fn robust<S>(
+    points: &[Point],
+    size: usize,
+    tolerance: f64,
+    fit: impl Fn(&[Point]) -> Option<(S, f64)>,
+    distance: impl Fn(&S, Point) -> f64,
+) -> Option<(S, f64, Vec<Point>)> {
+    if points.len() < size {
+        return None;
+    }
+    let mut best: Option<(usize, f64, Vec<Point>)> = None;
+    for sample in samples(points.len(), size, 20_000) {
+        let chosen: Vec<Point> = sample.iter().map(|index| points[*index]).collect();
+        let Some((shape, _)) = fit(&chosen) else {
+            continue;
+        };
+        let inliers: Vec<Point> = points
+            .iter()
+            .copied()
+            .filter(|p| distance(&shape, *p) <= tolerance)
+            .collect();
+        let spread: f64 = inliers.iter().map(|p| distance(&shape, *p).powi(2)).sum();
+        let better = best.as_ref().is_none_or(|(count, best_spread, _)| {
+            inliers.len() > *count || (inliers.len() == *count && spread < *best_spread)
+        });
+        if better {
+            best = Some((inliers.len(), spread, inliers));
+        }
+    }
+    let (_, _, mut kept) = best?;
+    let mut result = fit(&kept)?;
+    for _ in 0..2 {
+        let inside: Vec<Point> = points
+            .iter()
+            .copied()
+            .filter(|p| distance(&result.0, *p) <= tolerance)
+            .collect();
+        if inside.len() < size || inside.len() == kept.len() {
+            break;
+        }
+        kept = inside;
+        result = fit(&kept)?;
+    }
+    Some((result.0, result.1, kept))
+}
+
+/// Like [`fit_line`], but ignores points further than `tolerance` pixels from the line.
+pub fn robust_line(points: &[Point], tolerance: f64) -> Option<(Line, f64, Vec<Point>)> {
+    robust(points, 2, tolerance, fit_line, distance_to_line)
+}
+
+/// Like [`fit_circle`], but ignores points further than `tolerance` pixels from the circle.
+pub fn robust_circle(points: &[Point], tolerance: f64) -> Option<(Circle, f64, Vec<Point>)> {
+    robust(points, 3, tolerance, fit_circle, |circle, point| {
+        (point.distance_to(circle.center) - circle.radius).abs()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,5 +368,30 @@ mod tests {
         ];
         assert!(fit_affine(&line, &line).is_none());
         assert!(fit_affine(&line[..2], &line[..2]).is_none());
+    }
+
+    #[test]
+    fn an_outlier_is_dropped_from_a_line() {
+        let mut points: Vec<Point> = (0..10)
+            .map(|i| Point::new(f64::from(i), 0.5 * f64::from(i)))
+            .collect();
+        points.push(Point::new(5.0, 40.0));
+        let result = robust_line(&points, 0.5);
+        assert!(result.is_some_and(|(_, rms, kept)| kept.len() == 10 && rms < 1e-9));
+    }
+
+    #[test]
+    fn an_outlier_is_dropped_from_a_circle() {
+        let mut points: Vec<Point> = (0..12)
+            .map(|i| {
+                let angle = f64::from(i) * std::f64::consts::TAU / 12.0;
+                Point::new(20.0 + 8.0 * angle.cos(), 20.0 + 8.0 * angle.sin())
+            })
+            .collect();
+        points.push(Point::new(45.0, 45.0));
+        let result = robust_circle(&points, 0.5);
+        assert!(
+            result.is_some_and(|(circle, _, kept)| kept.len() == 12 && close(circle.radius, 8.0))
+        );
     }
 }

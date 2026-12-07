@@ -152,12 +152,13 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   every descriptor is valid and has a changelog. **Add each new tool to its dependency
   list and to `register_all`.**
 - Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
-  resize, rotate and flip, convert, image arithmetic, blob, region statistics. Statuses
+  resize, rotate and flip, convert, image arithmetic, blob, region statistics, math, compare,
+  logic, fit (line and circle), point calibration, transform, fixture, caliper, edge points,
+  find line, find circle. Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
 - Still to build: acquire (needs the drivers, #13), convolve, pixel map, regions and
-  geometry, fixture, pattern match (correlation, then edge-based), caliper, edge points,
-  find line and circle, fit line, circle and ellipse, golden-template compare, point
-  calibration, ID with `rxing`, math, compare and logic.
+  geometry, pattern match (correlation, then edge-based), the ellipse fit, golden-template
+  compare, ID with `rxing`.
 - Tools work on 8-bit data for now: other formats are converted to 8-bit first. Native
   16-bit and float processing is a later improvement.
 

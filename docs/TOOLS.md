@@ -33,20 +33,20 @@ same commit that changes a tool's status. The tiers are defined in
 | Pixel map | Planned | |
 | Sobel | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Regions and geometry | Planned | |
-| Fixture | Planned | |
+| Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Pattern match (correlation) | Planned | |
 | Pattern match (edge-based) | Planned | PatMax-quality matching is a main risk |
-| Caliper | Planned | |
-| Edge points | Planned | |
-| Find line | Planned | |
-| Find circle | Planned | |
-| Fit line, circle and ellipse | Planned | |
+| Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Find line | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Find circle | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Fit line, circle and ellipse | Testing | Line and circle done, ellipse still to do. Unit tests with synthetic images |
 | Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Golden-template compare | Planned | |
-| Point calibration | Planned | |
+| Point calibration | Testing | Affine from point pairs. The transform tool applies it. Unit tests |
 | ID (barcodes and 2D codes) | Planned | Uses `rxing` |
-| Math, compare and logic | Planned | |
+| Math, compare and logic | Testing | Three tools: math, compare, logic. Unit tests |
 
 ## Tier 2
 

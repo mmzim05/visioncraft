@@ -13,10 +13,14 @@ tool-arithmetic = { path = "../../tools/arithmetic" }
 tool-blob = { path = "../../tools/blob" }
 tool-blur = { path = "../../tools/blur" }
 tool-calibrate = { path = "../../tools/calibrate" }
+tool-caliper = { path = "../../tools/caliper" }
 tool-compare = { path = "../../tools/compare" }
 tool-convert = { path = "../../tools/convert" }
 tool-crop = { path = "../../tools/crop" }
+tool-edge-points = { path = "../../tools/edge-points" }
 tool-equalize = { path = "../../tools/equalize" }
+tool-find-circle = { path = "../../tools/find-circle" }
+tool-find-line = { path = "../../tools/find-line" }
 tool-fit = { path = "../../tools/fit" }
 tool-fixture = { path = "../../tools/fixture" }
 tool-logic = { path = "../../tools/logic" }

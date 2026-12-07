@@ -461,6 +461,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-blur"
+version = "0.0.1"
+dependencies = [
+ "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-equalize"
+version = "0.0.1"
+dependencies = [
+ "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-morphology"
+version = "0.0.1"
+dependencies = [
+ "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-sobel"
+version = "0.0.1"
+dependencies = [
+ "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-threshold"
 version = "0.0.1"
 dependencies = [

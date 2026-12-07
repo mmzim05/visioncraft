@@ -1,0 +1,915 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+
+use tool_api::{
+    OverlayItem, ParamKind, ParamSpec, ParamValue, Params, PortType, Registry, Value, Values,
+    execute,
+};
+
+use crate::graph::{Binding, FailurePolicy, Graph, Job, Node, NodeKind, Pin, Subgraph, ToolNode};
+use crate::id::{NodeId, TagId};
+
+/// A node's place in a job: the ids from the top level down to the node, so a node inside
+/// a folder or a function block instance has its own entry for every instance.
+pub type NodePath = Vec<NodeId>;
+
+/// How a node ended in one scan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NodeStatus {
+    /// The node ran, or its cached result was still valid.
+    Ok,
+    /// The node ran and failed, with a message.
+    Failed(String),
+    /// The node did not run because an input had no value.
+    Skipped,
+    /// The node is switched off. It holds its last outputs.
+    Disabled,
+}
+
+/// What the executor reports about one node after it finished.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeReport {
+    /// Where the node is.
+    pub path: NodePath,
+    /// The node's name.
+    pub name: String,
+    /// How it ended.
+    pub status: NodeStatus,
+    /// How long the tool ran. Zero for cached, skipped and disabled nodes.
+    pub duration: Duration,
+    /// Whether the result came from the cache because the inputs did not change.
+    pub cached: bool,
+    /// The node's outputs, `None` when it has no value.
+    pub outputs: Option<Values>,
+    /// The overlay, only when [`ScanOptions::overlays`] is set.
+    pub overlay: Vec<OverlayItem>,
+}
+
+/// The totals of one scan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanSummary {
+    /// Time from the start to the end of the scan, without event delivery.
+    pub duration: Duration,
+    /// How many nodes failed.
+    pub failed_nodes: usize,
+    /// The name and message of the first node that failed.
+    pub first_failure: Option<(String, String)>,
+}
+
+/// What the executor tells its listener, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A scan began.
+    ScanStarted,
+    /// A node is about to run its tool.
+    NodeStarted(NodePath),
+    /// A node finished, ran or not.
+    NodeFinished(Box<NodeReport>),
+    /// The scan ended.
+    ScanEnded(ScanSummary),
+}
+
+/// Settings for one scan.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ScanOptions {
+    /// Collect overlay items. They are built only when someone is watching.
+    pub overlays: bool,
+}
+
+/// The tag values a scan reads. They are a snapshot taken at the start of the scan.
+pub type TagSnapshot = BTreeMap<TagId, Value>;
+
+#[derive(Default)]
+struct NodeState {
+    /// The last outputs of a successful run, held while the node is disabled.
+    last: Option<Values>,
+    /// The inputs, parameters and result of the last run.
+    cache: Option<(Values, Params, tool_api::ToolOutput)>,
+}
+
+/// What a node produced in this scan, for the nodes that read from it.
+struct Outcome {
+    outputs: Option<Values>,
+}
+
+type Outcomes = BTreeMap<NodeId, Outcome>;
+
+/// Runs a job, one scan at a time. It is synchronous and single-threaded, and keeps a
+/// result cache per node so a node whose inputs did not change does not run again.
+pub struct Executor<'a> {
+    job: &'a Job,
+    registry: &'a Registry,
+    state: BTreeMap<NodePath, NodeState>,
+}
+
+/// What every node of a scan needs to read.
+struct Scan<'s> {
+    tags: &'s TagSnapshot,
+    options: ScanOptions,
+    sink: &'s mut dyn FnMut(&Event),
+    failed: usize,
+    first_failure: Option<(String, String)>,
+}
+
+impl<'a> Executor<'a> {
+    /// An executor for a job. Run [`crate::validate`] first: the executor reports
+    /// problems it meets as failed nodes but does not look for them in advance.
+    pub fn new(job: &'a Job, registry: &'a Registry) -> Self {
+        Self {
+            job,
+            registry,
+            state: BTreeMap::new(),
+        }
+    }
+
+    /// Runs one scan and reports through `sink`.
+    pub fn scan(
+        &mut self,
+        tags: &TagSnapshot,
+        options: ScanOptions,
+        sink: &mut dyn FnMut(&Event),
+    ) -> ScanSummary {
+        let started = Instant::now();
+        sink(&Event::ScanStarted);
+        let mut scan = Scan {
+            tags,
+            options,
+            sink,
+            failed: 0,
+            first_failure: None,
+        };
+        let job = self.job;
+        self.graph(&job.graph, &[], &BTreeMap::new(), &mut scan);
+        let summary = ScanSummary {
+            duration: started.elapsed(),
+            failed_nodes: scan.failed,
+            first_failure: scan.first_failure.take(),
+        };
+        (scan.sink)(&Event::ScanEnded(summary.clone()));
+        summary
+    }
+
+    /// Runs the nodes of a graph in wire order and returns what each produced.
+    fn graph(
+        &mut self,
+        graph: &Graph,
+        prefix: &[NodeId],
+        pins: &BTreeMap<String, Value>,
+        scan: &mut Scan,
+    ) -> Outcomes {
+        let mut outcomes = Outcomes::new();
+        for id in wire_order(graph) {
+            let Some(node) = graph.nodes.get(&id) else {
+                continue;
+            };
+            let mut path = prefix.to_vec();
+            path.push(id);
+            let outcome = self.node(node, path, &outcomes, pins, scan);
+            outcomes.insert(id, outcome);
+        }
+        outcomes
+    }
+
+    fn node(
+        &mut self,
+        node: &Node,
+        path: NodePath,
+        outcomes: &Outcomes,
+        pins: &BTreeMap<String, Value>,
+        scan: &mut Scan,
+    ) -> Outcome {
+        let reader = Reader {
+            outcomes,
+            pins,
+            tags: scan.tags,
+        };
+        let enabled = match reader.read(&node.enabled) {
+            Read::Literal(flag) => *flag,
+            Read::Value(Value::Bool(flag)) => flag,
+            Read::Value(_) | Read::Missing => true,
+        };
+        if !enabled {
+            let held = self.state.entry(path.clone()).or_default().last.clone();
+            let outputs = held.or_else(|| self.defaults(node));
+            let report = report(node, path, NodeStatus::Disabled, outputs.clone());
+            finish(scan, report);
+            return Outcome { outputs };
+        }
+        let result = match &node.kind {
+            NodeKind::Tool(tool) => self.tool_node(tool, &path, &reader, scan),
+            NodeKind::Block(instance) => {
+                let job = self.job;
+                match job.blocks.get(&instance.block) {
+                    Some(block) => {
+                        self.subgraph(&block.body, &instance.inputs, &path, &reader, scan)
+                    }
+                    None => Err(Stop::Failed("the function block does not exist".to_owned())),
+                }
+            }
+            NodeKind::Folder(folder) => {
+                self.subgraph(&folder.body, &folder.inputs, &path, &reader, scan)
+            }
+        };
+        let (status, outputs, overlay, duration, cached) = match result {
+            Ok(done) => (
+                NodeStatus::Ok,
+                done.outputs,
+                done.overlay,
+                done.duration,
+                done.cached,
+            ),
+            Err(Stop::Skipped) => (NodeStatus::Skipped, None, Vec::new(), Duration::ZERO, false),
+            Err(Stop::Failed(message)) => {
+                let policy = node.on_failure.unwrap_or(self.job.on_failure);
+                let held = self.state.entry(path.clone()).or_default().last.clone();
+                let outputs = if policy == FailurePolicy::KeepLast {
+                    held
+                } else {
+                    None
+                };
+                (
+                    NodeStatus::Failed(message),
+                    outputs,
+                    Vec::new(),
+                    Duration::ZERO,
+                    false,
+                )
+            }
+        };
+        if status == NodeStatus::Ok
+            && let Some(values) = &outputs
+        {
+            self.state.entry(path.clone()).or_default().last = Some(values.clone());
+        }
+        let mut node_report = report(node, path, status, outputs.clone());
+        node_report.overlay = overlay;
+        node_report.duration = duration;
+        node_report.cached = cached;
+        finish(scan, node_report);
+        Outcome { outputs }
+    }
+
+    fn tool_node(
+        &mut self,
+        tool: &ToolNode,
+        path: &NodePath,
+        reader: &Reader,
+        scan: &mut Scan,
+    ) -> Result<Done, Stop> {
+        let registry = self.registry;
+        let found = registry
+            .get(&tool.tool, tool.version)
+            .map_err(|error| Stop::Failed(error.to_string()))?;
+        let descriptor = found.descriptor();
+        let mut inputs = Values::new();
+        for port in &descriptor.inputs {
+            match tool
+                .inputs
+                .get(&port.name)
+                .map(|binding| reader.read(binding))
+            {
+                Some(Read::Literal(value)) => inputs.insert(&port.name, value.clone()),
+                Some(Read::Value(value)) => inputs.insert(&port.name, value),
+                Some(Read::Missing) if port.optional => {}
+                Some(Read::Missing) => return Err(Stop::Skipped),
+                None if port.optional => {}
+                None => {
+                    return Err(Stop::Failed(format!(
+                        "input '{}' is not connected",
+                        port.name
+                    )));
+                }
+            }
+        }
+        let mut params = Params::new();
+        for (name, binding) in &tool.params {
+            let Some(spec) = descriptor.params.iter().find(|spec| &spec.name == name) else {
+                return Err(Stop::Failed(format!("the tool has no parameter '{name}'")));
+            };
+            match reader.read(binding) {
+                Read::Literal(value) => params.insert(name, value.clone()),
+                Read::Value(value) => {
+                    let converted = param_from_value(spec, &value).map_err(Stop::Failed)?;
+                    params.insert(name, converted);
+                }
+                Read::Missing => return Err(Stop::Skipped),
+            }
+        }
+        let state = self.state.entry(path.clone()).or_default();
+        if let Some((old_inputs, old_params, output)) = &state.cache
+            && *old_inputs == inputs
+            && *old_params == params
+        {
+            let overlay = if scan.options.overlays {
+                output.overlay.clone()
+            } else {
+                Vec::new()
+            };
+            return Ok(Done {
+                outputs: Some(output.values.clone()),
+                overlay,
+                duration: Duration::ZERO,
+                cached: true,
+            });
+        }
+        (scan.sink)(&Event::NodeStarted(path.clone()));
+        let started = Instant::now();
+        let output = execute(found.as_ref(), &inputs, &params)
+            .map_err(|error| Stop::Failed(error.to_string()))?;
+        let duration = started.elapsed();
+        let overlay = if scan.options.overlays {
+            output.overlay.clone()
+        } else {
+            Vec::new()
+        };
+        let values = output.values.clone();
+        state.cache = Some((inputs, params, output));
+        Ok(Done {
+            outputs: Some(values),
+            overlay,
+            duration,
+            cached: false,
+        })
+    }
+
+    /// Runs the body of a function block instance or a folder.
+    fn subgraph(
+        &mut self,
+        body: &Subgraph,
+        bindings: &BTreeMap<String, crate::graph::InputBinding>,
+        path: &NodePath,
+        reader: &Reader,
+        scan: &mut Scan,
+    ) -> Result<Done, Stop> {
+        let mut pins = BTreeMap::new();
+        for pin in &body.inputs {
+            let Some(binding) = bindings.get(&pin.name) else {
+                return Err(Stop::Failed(format!(
+                    "input pin '{}' is not connected",
+                    pin.name
+                )));
+            };
+            match reader.read(binding) {
+                Read::Literal(value) => pins.insert(pin.name.clone(), value.clone()),
+                Read::Value(value) => pins.insert(pin.name.clone(), value),
+                Read::Missing => return Err(Stop::Skipped),
+            };
+        }
+        let outcomes = self.graph(&body.graph, path, &pins, scan);
+        let inner = Reader {
+            outcomes: &outcomes,
+            pins: &pins,
+            tags: scan.tags,
+        };
+        let mut outputs = Values::new();
+        for pin in &body.outputs {
+            let value = body
+                .output_bindings
+                .get(&pin.name)
+                .map(|binding| inner.read(binding));
+            match value {
+                Some(Read::Literal(value)) => outputs.insert(&pin.name, value.clone()),
+                Some(Read::Value(value)) => outputs.insert(&pin.name, value),
+                Some(Read::Missing) | None => {}
+            }
+        }
+        Ok(Done {
+            outputs: Some(outputs),
+            overlay: Vec::new(),
+            duration: Duration::ZERO,
+            cached: false,
+        })
+    }
+
+    /// The outputs of a node that has never run: the type default for numbers, flags and
+    /// text, and nothing for everything else.
+    fn defaults(&self, node: &Node) -> Option<Values> {
+        let ports: Vec<Pin> = match &node.kind {
+            NodeKind::Tool(tool) => self
+                .registry
+                .get(&tool.tool, tool.version)
+                .map(|found| {
+                    found
+                        .descriptor()
+                        .outputs
+                        .iter()
+                        .map(|port| Pin {
+                            name: port.name.clone(),
+                            port_type: port.port_type.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            NodeKind::Block(instance) => self
+                .job
+                .blocks
+                .get(&instance.block)
+                .map(|block| block.body.outputs.clone())
+                .unwrap_or_default(),
+            NodeKind::Folder(folder) => folder.body.outputs.clone(),
+        };
+        let mut values = Values::new();
+        for pin in ports {
+            if let Some(value) = default_value(&pin.port_type) {
+                values.insert(&pin.name, value);
+            }
+        }
+        let has_values = values.iter().next().is_some();
+        has_values.then_some(values)
+    }
+}
+
+fn default_value(port_type: &PortType) -> Option<Value> {
+    match port_type {
+        PortType::Bool => Some(Value::Bool(false)),
+        PortType::Text => Some(Value::Text(String::new())),
+        PortType::Real => Some(Value::Real(0.0)),
+        PortType::LReal => Some(Value::LReal(0.0)),
+        PortType::Integer(kind) => Value::integer(*kind, 0).ok(),
+        _ => None,
+    }
+}
+
+fn report(node: &Node, path: NodePath, status: NodeStatus, outputs: Option<Values>) -> NodeReport {
+    NodeReport {
+        path,
+        name: node.name.clone(),
+        status,
+        duration: Duration::ZERO,
+        cached: false,
+        outputs,
+        overlay: Vec::new(),
+    }
+}
+
+fn finish(scan: &mut Scan, report: NodeReport) {
+    if let NodeStatus::Failed(message) = &report.status {
+        scan.failed += 1;
+        if scan.first_failure.is_none() {
+            scan.first_failure = Some((report.name.clone(), message.clone()));
+        }
+    }
+    (scan.sink)(&Event::NodeFinished(Box::new(report)));
+}
+
+/// Why a node did not produce a result.
+enum Stop {
+    Skipped,
+    Failed(String),
+}
+
+/// A node's result.
+struct Done {
+    outputs: Option<Values>,
+    overlay: Vec<OverlayItem>,
+    duration: Duration,
+    cached: bool,
+}
+
+/// What reading a binding gave.
+enum Read<'b, Literal> {
+    Literal(&'b Literal),
+    Value(Value),
+    /// A wire, tag or pin with no value.
+    Missing,
+}
+
+/// Reads bindings from the nodes already run in this graph, the pins and the tags.
+struct Reader<'r> {
+    outcomes: &'r Outcomes,
+    pins: &'r BTreeMap<String, Value>,
+    tags: &'r TagSnapshot,
+}
+
+impl Reader<'_> {
+    fn read<'b, Literal>(&self, binding: &'b Binding<Literal>) -> Read<'b, Literal> {
+        let found = match binding {
+            Binding::Literal(literal) => return Read::Literal(literal),
+            Binding::Wire { node, output } => self
+                .outcomes
+                .get(node)
+                .and_then(|outcome| outcome.outputs.as_ref())
+                .and_then(|values| values.get(output))
+                .cloned(),
+            Binding::Tag(id) => self.tags.get(id).cloned(),
+            Binding::Pin(name) => self.pins.get(name).cloned(),
+        };
+        found.map_or(Read::Missing, Read::Value)
+    }
+}
+
+/// Turns a value that arrived through a wire, tag or pin into a parameter value.
+fn param_from_value(spec: &ParamSpec, value: &Value) -> Result<ParamValue, String> {
+    let converted = match (&spec.kind, value) {
+        (ParamKind::Number { .. }, Value::LReal(number)) => ParamValue::Number(*number),
+        (ParamKind::Number { .. }, Value::Real(number)) => ParamValue::Number(f64::from(*number)),
+        (ParamKind::Number { .. }, Value::Integer(integer)) => {
+            ParamValue::Number(integer.value() as f64)
+        }
+        (ParamKind::Integer { .. }, Value::Integer(integer)) => {
+            let number = i64::try_from(integer.value())
+                .map_err(|_| "the integer is too large".to_owned())?;
+            ParamValue::Integer(number)
+        }
+        (ParamKind::Bool, Value::Bool(flag)) => ParamValue::Bool(*flag),
+        (ParamKind::Text, Value::Text(text)) => ParamValue::Text(text.clone()),
+        (ParamKind::Choice { .. }, Value::Text(text)) => ParamValue::Choice(text.clone()),
+        (ParamKind::Point, Value::Point(point)) => ParamValue::Point(*point),
+        (ParamKind::Line, Value::Line(line)) => ParamValue::Line(*line),
+        (ParamKind::Circle, Value::Circle(circle)) => ParamValue::Circle(*circle),
+        (ParamKind::Region, Value::Region(region)) => ParamValue::Region(region.clone()),
+        _ => {
+            return Err(format!(
+                "parameter '{}' cannot take a {}",
+                spec.name,
+                value.port_type()
+            ));
+        }
+    };
+    Ok(converted)
+}
+
+/// The node ids in an order where every node comes after the nodes it reads from. Nodes
+/// caught in a wire loop come last, and read nothing from each other.
+fn wire_order(graph: &Graph) -> Vec<NodeId> {
+    let sources = |id: &NodeId| -> Vec<NodeId> {
+        graph
+            .nodes
+            .get(id)
+            .map(|node| {
+                node.wire_sources()
+                    .into_iter()
+                    .filter(|source| graph.nodes.contains_key(source) && source != id)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut order = Vec::new();
+    let mut done = BTreeSet::new();
+    loop {
+        let ready: Vec<NodeId> = graph
+            .nodes
+            .keys()
+            .filter(|id| {
+                !done.contains(*id) && sources(id).iter().all(|source| done.contains(source))
+            })
+            .copied()
+            .collect();
+        if ready.is_empty() {
+            break;
+        }
+        for id in ready {
+            done.insert(id);
+            order.push(id);
+        }
+    }
+    order.extend(graph.nodes.keys().filter(|id| !done.contains(*id)));
+    order
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use tool_api::{Descriptor, PortSpec, Tool, ToolError, ToolOutput};
+
+    use super::*;
+    use crate::graph::{BlockNode, FolderNode, FunctionBlock, InputBinding};
+    use crate::id::BlockId;
+
+    /// Adds `a` and `b`, counting how often it ran. Fails while `broken` is set.
+    struct Add {
+        descriptor: Descriptor,
+        runs: Arc<AtomicUsize>,
+        broken: Arc<AtomicBool>,
+    }
+
+    impl Add {
+        fn new(runs: &Arc<AtomicUsize>, broken: &Arc<AtomicBool>) -> Self {
+            let port = |name: &str| PortSpec::required(name, PortType::LReal);
+            let descriptor = Descriptor {
+                id: "math.add".to_owned(),
+                version: 1,
+                name: "Add".to_owned(),
+                category: "Math".to_owned(),
+                keywords: Vec::new(),
+                inputs: vec![port("a"), port("b")],
+                outputs: vec![port("sum")],
+                params: Vec::new(),
+                sheet: Vec::new(),
+                changelog: String::new(),
+            };
+            Self {
+                descriptor,
+                runs: runs.clone(),
+                broken: broken.clone(),
+            }
+        }
+    }
+
+    impl Tool for Add {
+        fn descriptor(&self) -> &Descriptor {
+            &self.descriptor
+        }
+
+        fn run(&self, inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            if self.broken.load(Ordering::SeqCst) {
+                return Err(ToolError::Failed("broken".to_owned()));
+            }
+            let sum = inputs.number("a")? + inputs.number("b")?;
+            Ok(ToolOutput {
+                values: Values::new().with("sum", Value::LReal(sum)),
+                overlay: Vec::new(),
+            })
+        }
+    }
+
+    struct Fixture {
+        registry: Registry,
+        runs: Arc<AtomicUsize>,
+        broken: Arc<AtomicBool>,
+    }
+
+    fn fixture() -> Result<Fixture, ToolError> {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let broken = Arc::new(AtomicBool::new(false));
+        let mut registry = Registry::new();
+        registry.register(Arc::new(Add::new(&runs, &broken)))?;
+        Ok(Fixture {
+            registry,
+            runs,
+            broken,
+        })
+    }
+
+    fn number(value: f64) -> InputBinding {
+        Binding::Literal(Value::LReal(value))
+    }
+
+    fn wire(node: NodeId) -> InputBinding {
+        Binding::Wire {
+            node,
+            output: "sum".to_owned(),
+        }
+    }
+
+    fn add(name: &str, a: InputBinding, b: InputBinding) -> Node {
+        let mut tool = ToolNode {
+            tool: "math.add".to_owned(),
+            version: 1,
+            ..ToolNode::default()
+        };
+        tool.inputs.insert("a".to_owned(), a);
+        tool.inputs.insert("b".to_owned(), b);
+        Node::new(name, NodeKind::Tool(tool))
+    }
+
+    /// Runs a scan and returns the reports by node name (the last one wins).
+    fn scan(
+        executor: &mut Executor,
+        tags: &TagSnapshot,
+    ) -> (ScanSummary, BTreeMap<String, NodeReport>, Vec<Event>) {
+        let mut events = Vec::new();
+        let summary = executor.scan(tags, ScanOptions::default(), &mut |event| {
+            events.push(event.clone())
+        });
+        let mut reports = BTreeMap::new();
+        for event in &events {
+            if let Event::NodeFinished(report) = event {
+                reports.insert(report.name.clone(), (**report).clone());
+            }
+        }
+        (summary, reports, events)
+    }
+
+    fn sum(report: &NodeReport) -> Option<f64> {
+        report
+            .outputs
+            .as_ref()
+            .and_then(|values| values.number("sum").ok())
+    }
+
+    #[test]
+    fn nodes_run_in_wire_order_and_pass_values() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("order");
+        // Added in the wrong order on purpose: the executor sorts by wires.
+        let first = add("first", number(1.0), number(2.0));
+        let second = add("second", wire(first.id), number(10.0));
+        job.graph.add(second);
+        job.graph.add(first);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (summary, reports, events) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(sum(&reports["first"]), Some(3.0));
+        assert_eq!(sum(&reports["second"]), Some(13.0));
+        assert_eq!(summary.failed_nodes, 0);
+        assert_eq!(events.first(), Some(&Event::ScanStarted));
+        assert!(matches!(events.last(), Some(Event::ScanEnded(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn unchanged_inputs_use_the_cache() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("cache");
+        job.graph.add(add("sum", number(1.0), number(2.0)));
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (_, first, _) = scan(&mut executor, &TagSnapshot::new());
+        let (_, second, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 1);
+        assert!(!first["sum"].cached);
+        assert!(second["sum"].cached);
+        assert_eq!(sum(&second["sum"]), Some(3.0));
+
+        // A tag-bound input that changes makes the node run again.
+        let tag = TagId::new();
+        let mut job = Job::new("cache");
+        job.graph.add(add("sum", Binding::Tag(tag), number(2.0)));
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let mut tags = TagSnapshot::new();
+        tags.insert(tag, Value::LReal(1.0));
+        scan(&mut executor, &tags);
+        tags.insert(tag, Value::LReal(5.0));
+        let (_, reports, _) = scan(&mut executor, &tags);
+        assert_eq!(sum(&reports["sum"]), Some(7.0));
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_node_skips_its_readers_but_not_independent_nodes() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        fixture.broken.store(true, Ordering::SeqCst);
+        let mut job = Job::new("failure");
+        let bad = add("bad", number(1.0), number(1.0));
+        let reader = add("reader", wire(bad.id), number(1.0));
+        job.graph.add(bad);
+        job.graph.add(reader);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (summary, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(
+            reports["bad"].status,
+            NodeStatus::Failed("broken".to_owned())
+        );
+        assert_eq!(reports["reader"].status, NodeStatus::Skipped);
+        assert_eq!(summary.failed_nodes, 1);
+        assert_eq!(
+            summary.first_failure,
+            Some(("bad".to_owned(), "broken".to_owned()))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn keep_last_holds_the_old_outputs_after_a_failure() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("keep");
+        let mut node = add("node", Binding::Tag(TagId::new()), number(0.0));
+        node.on_failure = Some(FailurePolicy::KeepLast);
+        let tag = match &node.kind {
+            NodeKind::Tool(tool) => match tool.inputs.get("a") {
+                Some(Binding::Tag(tag)) => *tag,
+                _ => TagId::new(),
+            },
+            _ => TagId::new(),
+        };
+        job.graph.add(node);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let mut tags = TagSnapshot::new();
+        tags.insert(tag, Value::LReal(4.0));
+        let (_, good, _) = scan(&mut executor, &tags);
+        assert_eq!(sum(&good["node"]), Some(4.0));
+        fixture.broken.store(true, Ordering::SeqCst);
+        tags.insert(tag, Value::LReal(9.0));
+        let (_, bad, _) = scan(&mut executor, &tags);
+        assert!(matches!(bad["node"].status, NodeStatus::Failed(_)));
+        assert_eq!(sum(&bad["node"]), Some(4.0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_tag_skips_the_node() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("tag");
+        job.graph
+            .add(add("node", Binding::Tag(TagId::new()), number(1.0)));
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(reports["node"].status, NodeStatus::Skipped);
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_disabled_node_holds_its_outputs_and_starts_with_defaults() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("disabled");
+        let switch = TagId::new();
+        let mut node = add("node", number(2.0), number(3.0));
+        node.enabled = Binding::Tag(switch);
+        job.graph.add(node);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let mut tags = TagSnapshot::new();
+        tags.insert(switch, Value::Bool(false));
+        let (_, never, _) = scan(&mut executor, &tags);
+        assert_eq!(never["node"].status, NodeStatus::Disabled);
+        assert_eq!(sum(&never["node"]), Some(0.0));
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 0);
+        tags.insert(switch, Value::Bool(true));
+        let (_, ran, _) = scan(&mut executor, &tags);
+        assert_eq!(sum(&ran["node"]), Some(5.0));
+        tags.insert(switch, Value::Bool(false));
+        let (_, held, _) = scan(&mut executor, &tags);
+        assert_eq!(held["node"].status, NodeStatus::Disabled);
+        assert_eq!(sum(&held["node"]), Some(5.0));
+        Ok(())
+    }
+
+    #[test]
+    fn function_block_instances_and_folders_run_their_bodies() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let pin = |name: &str| Pin {
+            name: name.to_owned(),
+            port_type: PortType::LReal,
+        };
+        let mut body = Subgraph {
+            inputs: vec![pin("in")],
+            outputs: vec![pin("out")],
+            ..Subgraph::default()
+        };
+        let inner = body
+            .graph
+            .add(add("inner", Binding::Pin("in".to_owned()), number(100.0)));
+        body.output_bindings.insert("out".to_owned(), wire(inner));
+        let block = FunctionBlock {
+            id: BlockId::new(),
+            name: "Plus100".to_owned(),
+            body: body.clone(),
+        };
+
+        let mut job = Job::new("blocks");
+        let instance = |value: f64| BlockNode {
+            block: block.id,
+            inputs: BTreeMap::from([("in".to_owned(), number(value))]),
+        };
+        job.blocks.insert(block.id, block.clone());
+        let one = job
+            .graph
+            .add(Node::new("one", NodeKind::Block(instance(1.0))));
+        job.graph
+            .add(Node::new("two", NodeKind::Block(instance(2.0))));
+        let folder = FolderNode {
+            inputs: BTreeMap::from([("in".to_owned(), number(3.0))]),
+            body,
+        };
+        job.graph.add(Node::new("folder", NodeKind::Folder(folder)));
+        let read = add(
+            "read",
+            Binding::Wire {
+                node: one,
+                output: "out".to_owned(),
+            },
+            number(0.0),
+        );
+        job.graph.add(read);
+
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (summary, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        let out = |name: &str| {
+            reports[name]
+                .outputs
+                .as_ref()
+                .and_then(|v| v.number("out").ok())
+        };
+        assert_eq!(out("one"), Some(101.0));
+        assert_eq!(out("two"), Some(102.0));
+        assert_eq!(out("folder"), Some(103.0));
+        assert_eq!(sum(&reports["read"]), Some(101.0));
+        assert_eq!(summary.failed_nodes, 0);
+        // Each instance has its own cache: a second scan runs nothing again.
+        let before = fixture.runs.load(Ordering::SeqCst);
+        scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), before);
+        Ok(())
+    }
+
+    #[test]
+    fn wire_loops_do_not_hang_the_scan() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("loop");
+        let mut first = add("first", number(0.0), number(0.0));
+        let second = add("second", wire(first.id), number(0.0));
+        if let NodeKind::Tool(tool) = &mut first.kind {
+            tool.inputs.insert("a".to_owned(), wire(second.id));
+        }
+        job.graph.add(first);
+        job.graph.add(second);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(reports["first"].status, NodeStatus::Skipped);
+        assert_eq!(reports["second"].status, NodeStatus::Skipped);
+        Ok(())
+    }
+}

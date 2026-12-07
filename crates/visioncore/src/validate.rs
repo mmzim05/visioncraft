@@ -101,27 +101,6 @@ fn output_pins<'a>(
     }
 }
 
-fn wire_source<Literal>(binding: &Binding<Literal>) -> Option<NodeId> {
-    match binding {
-        Binding::Wire { node, .. } => Some(*node),
-        _ => None,
-    }
-}
-
-/// The nodes this node reads from through wires.
-fn wire_sources(node: &Node) -> Vec<NodeId> {
-    let mut sources: Vec<NodeId> = wire_source(&node.enabled).into_iter().collect();
-    match &node.kind {
-        NodeKind::Tool(tool) => {
-            sources.extend(tool.inputs.values().filter_map(wire_source));
-            sources.extend(tool.params.values().filter_map(wire_source));
-        }
-        NodeKind::Block(block) => sources.extend(block.inputs.values().filter_map(wire_source)),
-        NodeKind::Folder(folder) => sources.extend(folder.inputs.values().filter_map(wire_source)),
-    }
-    sources
-}
-
 impl Checker<'_> {
     fn problem(&mut self, node: Option<NodeId>, message: String) {
         self.problems.push(Problem { node, message });
@@ -463,7 +442,7 @@ fn wire_sources_in(graph: &Graph, id: NodeId) -> Vec<NodeId> {
         .nodes
         .get(&id)
         .map(|node| {
-            wire_sources(node)
+            node.wire_sources()
                 .into_iter()
                 .filter(|source| graph.nodes.contains_key(source))
                 .collect()

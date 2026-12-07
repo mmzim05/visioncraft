@@ -47,6 +47,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The build needs a C compiler for the target (via `psm`). Decision: accept it and use a native ARM CI runner when Monty enters the workspace. |
 | #6 | `tool-api` | Done. Follow-ups in #31. |
 | #7 | `visioncore` | Done, see below. |
+| #8 | Executor | Done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
@@ -90,13 +91,36 @@ Built and tested (15 tests):
 Not done, by design: tag table and data types (#9), statics, temps and constants of
 function blocks (#9), the spreadsheet sidecar (#19), enable-mode runtime behaviour (#8).
 
+### Executor (#8, done)
+
+`Executor::new(&job, &registry)`, then `scan(&tags, options, &mut sink)` per scan. In
+`crates/visioncore/src/executor.rs`, 8 tests.
+
+- Runs nodes in wire order (wire loops leave the nodes skipped). Single-threaded.
+- Per-node result cache keyed by node path (so each function block instance and folder
+  has its own): unchanged inputs and parameters reuse the result, `cached` is reported.
+- Tags are a snapshot passed to `scan`. Writing tags at the end of a scan is not done:
+  how a node writes a tag is not decided in DESIGN.md (no write-tag nodes). Decide it
+  with #9.
+- Events: `ScanStarted`, `NodeStarted`, `NodeFinished(NodeReport)`, `ScanEnded` with
+  failed count and the first failure. Overlays only with `ScanOptions::overlays`.
+- Failure: a failed node's readers are skipped, independent nodes still run. Outputs
+  become "no value", or keep the last value with `FailurePolicy::KeepLast` (job default,
+  per-node override).
+- Disabled nodes hold their last outputs. A node that never ran returns defaults for
+  numbers, flags and text and no value for the rest.
+- Function block instances and folders run their body with the bound pins.
+
+Not done: run modes and triggers (runtime, #12), the dropped-trigger counter, system
+tags, parallel branches, writing tags, statics and retentive values (#9).
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
-1. The executor (#8): scans, events, failure handling, enable modes, function blocks and
-   folders. Then tags (#9).
+1. Tags (#9): types, folders, System tags, retentive values, the tag table in the job,
+   statics of function blocks, and how a scan writes tags.
 2. `vision-ops` and the Tier 1 tools (#10). Start with the tools that need no camera.
 3. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
    both). Decide when to ask for access.
@@ -129,3 +153,5 @@ close the issue.
   and a panic catch in `execute`. Closed.
 - 2026-12-07: #7 done. `visioncore` with typed ids, graph model, deterministic JSON,
   `validate` and the layout sidecar.
+- 2026-12-07: #8 done. Executor with scans, events, cache, failure handling, enable modes,
+  function blocks and folders.

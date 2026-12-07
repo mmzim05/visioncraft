@@ -3,12 +3,16 @@
 //! The graph is the single source of truth. Editors are views of it, and their layout
 //! data lives in separate sidecar files, never in the job.
 
+mod executor;
 mod graph;
 mod id;
 mod job;
 mod layout;
 mod validate;
 
+pub use executor::{
+    Event, Executor, NodePath, NodeReport, NodeStatus, ScanOptions, ScanSummary, TagSnapshot,
+};
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,
     NodeKind, ParamBinding, Pin, Subgraph, ToolNode,

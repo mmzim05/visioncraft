@@ -133,6 +133,27 @@ pub struct Node {
 }
 
 impl Node {
+    /// The nodes this node reads from through wires, in its enable setting, inputs and
+    /// parameters. Wires from nodes outside the graph are not filtered out.
+    pub fn wire_sources(&self) -> Vec<NodeId> {
+        fn wire<Literal>(binding: &Binding<Literal>) -> Option<NodeId> {
+            match binding {
+                Binding::Wire { node, .. } => Some(*node),
+                _ => None,
+            }
+        }
+        let mut sources: Vec<NodeId> = wire(&self.enabled).into_iter().collect();
+        match &self.kind {
+            NodeKind::Tool(tool) => {
+                sources.extend(tool.inputs.values().filter_map(wire));
+                sources.extend(tool.params.values().filter_map(wire));
+            }
+            NodeKind::Block(instance) => sources.extend(instance.inputs.values().filter_map(wire)),
+            NodeKind::Folder(folder) => sources.extend(folder.inputs.values().filter_map(wire)),
+        }
+        sources
+    }
+
     /// A new enabled node with a fresh id.
     pub fn new(name: &str, kind: NodeKind) -> Self {
         Self {

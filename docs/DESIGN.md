@@ -165,9 +165,10 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 
 ### Scripting
 
-- Python, run by a pure-Rust interpreter. The choice is Monty (Pydantic), subject
-  to a spike that checks its Rust API, time and memory limits, call overhead and
-  an aarch64 build.
+- Python, run by a pure-Rust interpreter: Monty (Pydantic), confirmed by the spike in
+  [spikes/monty.md](spikes/monty.md). Every run gets a time limit and a recursion limit,
+  and the runtime isolates scripts with `monty-pool`. Its aarch64 build still has to be
+  verified (the build needs a C compiler for the target).
 - Scripts do logic and data only: pins and tags in and out, static state, math,
   loops, lists, dictionaries, classes, string formatting and iteration over vision
   results. No file, network or OS access, no threads, no pixel access, and every
@@ -562,10 +563,10 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Deep learning: the training spike (Burn, fully convolutional crops, edge OCR
   feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
-- Spikes: Monty, filter artifact format. Done: stable-ABI tool loading
-  (see `spikes/abi.md`), Burn training (`spikes/burn.md`: Burn 0.22 on Vulkan; OCR and
-  pretrained-weight loading still untested) and camera support (`spikes/cameras.md`: `viva-genicam` for GigE
-  Vision and USB3 Vision, `cameleon` as the USB3 fallback). Signing
-  and Windows or aarch64 builds of a tool library are still untested.
+- Spikes: filter artifact format. Done: stable-ABI tool loading (`spikes/abi.md`), Burn
+  training (`spikes/burn.md`: Burn 0.22 on Vulkan; OCR and pretrained-weight loading still
+  untested), camera support (`spikes/cameras.md`: `viva-genicam` for GigE Vision and USB3
+  Vision, `cameleon` as the USB3 fallback) and Monty (`spikes/monty.md`). Still
+  untested: tool signing, Windows builds of a tool library, and Monty on aarch64.
 - Work is tracked as GitHub issues in this repository, one per area (see
   [PLAN.md](PLAN.md)).

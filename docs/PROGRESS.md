@@ -44,7 +44,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #2 | Spike: stable ABI | Done: go with `abi_stable`. Result in [spikes/abi.md](spikes/abi.md), demo in `spikes/abi/`. |
 | #4 | Spike: cameras | Done: go with `viva-genicam`, GigE first. Result in [spikes/cameras.md](spikes/cameras.md). No real camera has been tried. |
 | #5 | Spike: Burn | Done: go with Burn 0.22 on Vulkan, OCR conditional. Result in [spikes/burn.md](spikes/burn.md). |
-| #3 | Spike: Monty | Not started. |
+| #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The aarch64 build needs a C cross compiler and is unverified. |
 | #6 | `tool-api` | Partly done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -76,12 +76,16 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 
 ## Next steps, in order
 
-1. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
-   split the rest into a new issue.
-2. Run the Monty spike (#3). They carry the technical risk, and the
-   plan puts spikes before core. Spike #2 is done. When a spike ends, write
-   `docs/spikes/<name>.md`, record the decision in DESIGN.md and close the issue.
-3. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
+All four spikes (#2 to #5) are done. When a spike or feature ends, write the result in
+`docs/spikes/` or DESIGN.md, push, and close the issue.
+
+1. Finish #6 (the gaps above): 16-bit, float and Bayer images, the IEC types, geometry
+   parameters and default sheet cells. Wrap each tool body in `catch_unwind` in the tool
+   shim (spike #2).
+2. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
+3. Then the executor (#8) and tags (#9), then `vision-ops` and the Tier 1 tools (#10).
+4. Questions for the user: which real cameras exist for the driver tests (GigE and
+   USB3 Vision), and whether the `tool-api` shim should adopt `abi_stable` types now.
 
 ## Log
 
@@ -101,3 +105,6 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 - 2026-12-07: spike #5 done. Burn 0.22 trains a fully convolutional net on mixed crop sizes
   on Vulkan (44 steps/s, toy model). Burn 0.22 has no backend type parameter: old
   examples do not compile. Pretrained weights and OCR are untested.
+- 2026-12-07: spike #3 done. Monty 1.7 runs scripts with a 20 ms time limit, a recursion
+  limit, no file or network access and 550 ns call overhead. Its aarch64 build could not be
+  checked here (needs a C cross compiler).

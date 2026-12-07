@@ -13,7 +13,7 @@ mod value;
 mod values;
 
 pub use error::ToolError;
-pub use image::{Image, PixelFormat};
+pub use image::{BayerPattern, Image, Layout, PixelFormat, SampleType, Samples};
 pub use overlay::{OverlayItem, OverlayRole, OverlayShape};
 pub use params::{ParamKind, ParamSpec, ParamValue, Params};
 pub use registry::Registry;

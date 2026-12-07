@@ -23,6 +23,7 @@ impl Registry {
     /// Adds a tool. Fails when the same id and version are already registered.
     pub fn register(&mut self, tool: Arc<dyn Tool>) -> Result<(), ToolError> {
         let descriptor = tool.descriptor();
+        descriptor.validate()?;
         let key = (descriptor.id.clone(), descriptor.version);
         if self.tools.contains_key(&key) {
             return Err(ToolError::DuplicateTool(format!("{}@{}", key.0, key.1)));
@@ -114,5 +115,16 @@ mod tests {
         // The test tool has no migration from version 1.
         assert!(registry.upgrade("test.scale", 1, Params::new()).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn rejects_an_invalid_descriptor() {
+        let mut registry = Registry::new();
+        let mut tool = Scale::new(1, false);
+        tool.descriptor_mut().sheet[0].output = "nothing".to_owned();
+        assert!(matches!(
+            registry.register(Arc::new(tool)),
+            Err(ToolError::Contract(_))
+        ));
     }
 }

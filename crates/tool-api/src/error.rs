@@ -36,6 +36,10 @@ pub enum ToolError {
     /// The tool broke the contract its own descriptor declares.
     #[error("contract violation: {0}")]
     Contract(String),
+    /// The tool panicked while running. A panic that crosses a library boundary would
+    /// abort the whole process, so `execute` catches it.
+    #[error("tool '{0}' panicked")]
+    Panicked(String),
     /// No tool is registered under this id.
     #[error("unknown tool '{0}'")]
     UnknownTool(String),

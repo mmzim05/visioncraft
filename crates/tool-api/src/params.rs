@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ToolError;
+use crate::value::{Circle, Line, Point, Region};
 
 /// A parameter value saved in a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -17,6 +18,14 @@ pub enum ParamValue {
     Text(String),
     /// One of the options a [`ParamKind::Choice`] offers.
     Choice(String),
+    /// A point, edited on the image.
+    Point(Point),
+    /// A line, edited on the image.
+    Line(Line),
+    /// A circle, edited on the image.
+    Circle(Circle),
+    /// A region, edited on the image.
+    Region(Region),
 }
 
 /// What a parameter accepts. The studio builds its parameter panel from this.
@@ -45,6 +54,14 @@ pub enum ParamKind {
         /// The accepted options.
         options: Vec<String>,
     },
+    /// A point. The studio shows a handle on the image.
+    Point,
+    /// A line. The studio shows two handles on the image.
+    Line,
+    /// A circle. The studio shows a circle with handles on the image.
+    Circle,
+    /// A region. The studio shows a region picker and handles on the image.
+    Region,
 }
 
 /// Describes one parameter of a tool.
@@ -74,6 +91,23 @@ impl ParamSpec {
             (ParamKind::Choice { options }, ParamValue::Choice(choice)) => {
                 (!options.contains(choice)).then(|| format!("'{choice}' is not an option"))
             }
+            (ParamKind::Point, ParamValue::Point(point)) => (!(point.x.is_finite()
+                && point.y.is_finite()))
+            .then(|| "the point is not finite".to_owned()),
+            (ParamKind::Line, ParamValue::Line(line)) => {
+                let finite = [line.a.x, line.a.y, line.b.x, line.b.y]
+                    .iter()
+                    .all(|v| v.is_finite());
+                (!finite).then(|| "the line is not finite".to_owned())
+            }
+            (ParamKind::Circle, ParamValue::Circle(circle)) => {
+                let finite = [circle.center.x, circle.center.y, circle.radius]
+                    .iter()
+                    .all(|v| v.is_finite());
+                (!(finite && circle.radius > 0.0))
+                    .then(|| "a circle needs a positive radius".to_owned())
+            }
+            (ParamKind::Region, ParamValue::Region(region)) => region.validate().err(),
             _ => Some(format!("{value:?} is the wrong kind of value")),
         };
         match problem {
@@ -171,6 +205,38 @@ impl Params {
         }
     }
 
+    /// The point stored under `name`.
+    pub fn point(&self, name: &str) -> Result<Point, ToolError> {
+        match self.0.get(name) {
+            Some(ParamValue::Point(point)) => Ok(*point),
+            _ => Err(Self::missing_or_wrong(name, "point")),
+        }
+    }
+
+    /// The line stored under `name`.
+    pub fn line(&self, name: &str) -> Result<Line, ToolError> {
+        match self.0.get(name) {
+            Some(ParamValue::Line(line)) => Ok(*line),
+            _ => Err(Self::missing_or_wrong(name, "line")),
+        }
+    }
+
+    /// The circle stored under `name`.
+    pub fn circle(&self, name: &str) -> Result<Circle, ToolError> {
+        match self.0.get(name) {
+            Some(ParamValue::Circle(circle)) => Ok(*circle),
+            _ => Err(Self::missing_or_wrong(name, "circle")),
+        }
+    }
+
+    /// The region stored under `name`.
+    pub fn region(&self, name: &str) -> Result<&Region, ToolError> {
+        match self.0.get(name) {
+            Some(ParamValue::Region(region)) => Ok(region),
+            _ => Err(Self::missing_or_wrong(name, "region")),
+        }
+    }
+
     /// The text or choice stored under `name`.
     pub fn text(&self, name: &str) -> Result<&str, ToolError> {
         match self.0.get(name) {
@@ -183,6 +249,7 @@ impl Params {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::Rect;
 
     fn threshold_spec() -> ParamSpec {
         ParamSpec {
@@ -241,5 +308,30 @@ mod tests {
             default: ParamValue::Number(0.5),
         };
         assert!(spec.check(&ParamValue::Number(f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn geometry_params_are_checked() -> Result<(), ToolError> {
+        let spec = ParamSpec {
+            name: "roi".to_owned(),
+            label: "Region".to_owned(),
+            kind: ParamKind::Region,
+            default: ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 10.0, 10.0))),
+        };
+        let resolved = Params::new().resolve(std::slice::from_ref(&spec))?;
+        assert!(resolved.region("roi").is_ok());
+        let flat = ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 0.0, 10.0)));
+        assert!(spec.check(&flat).is_err());
+        let ring = ParamValue::Region(Region::Ring {
+            center: Point::new(0.0, 0.0),
+            inner_radius: 5.0,
+            outer_radius: 2.0,
+        });
+        assert!(spec.check(&ring).is_err());
+        assert!(
+            spec.check(&ParamValue::Point(Point::new(1.0, 1.0)))
+                .is_err()
+        );
+        Ok(())
     }
 }

@@ -163,6 +163,55 @@ pub enum Region {
 }
 
 impl Region {
+    /// Checks that the region has finite numbers and a real shape: rectangles and ellipses
+    /// with a positive size, rings with `0 <= inner < outer`, polygons with three corners.
+    pub fn validate(&self) -> Result<(), String> {
+        let finite = |values: &[f64]| values.iter().all(|value| value.is_finite());
+        match self {
+            Self::Rect(rect) => {
+                let ok = finite(&[
+                    rect.center.x,
+                    rect.center.y,
+                    rect.width,
+                    rect.height,
+                    rect.angle_deg,
+                ]) && rect.width > 0.0
+                    && rect.height > 0.0;
+                ok.then_some(())
+                    .ok_or_else(|| "a rectangle needs a positive size".to_owned())
+            }
+            Self::Ellipse(ellipse) => {
+                let ok = finite(&[
+                    ellipse.center.x,
+                    ellipse.center.y,
+                    ellipse.radius_x,
+                    ellipse.radius_y,
+                    ellipse.angle_deg,
+                ]) && ellipse.radius_x > 0.0
+                    && ellipse.radius_y > 0.0;
+                ok.then_some(())
+                    .ok_or_else(|| "an ellipse needs positive radii".to_owned())
+            }
+            Self::Ring {
+                center,
+                inner_radius,
+                outer_radius,
+            } => {
+                let ok = finite(&[center.x, center.y, *inner_radius, *outer_radius])
+                    && *inner_radius >= 0.0
+                    && inner_radius < outer_radius;
+                ok.then_some(())
+                    .ok_or_else(|| "a ring needs 0 <= inner < outer".to_owned())
+            }
+            Self::Polygon(points) => {
+                let ok =
+                    points.len() >= 3 && points.iter().all(|point| finite(&[point.x, point.y]));
+                ok.then_some(())
+                    .ok_or_else(|| "a polygon needs three finite corners".to_owned())
+            }
+        }
+    }
+
     /// Whether a point lies inside the region.
     pub fn contains(&self, point: Point) -> bool {
         match self {

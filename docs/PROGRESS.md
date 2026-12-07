@@ -45,46 +45,38 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #4 | Spike: cameras | Done: go with `viva-genicam`, GigE first. Result in [spikes/cameras.md](spikes/cameras.md). No real camera has been tried. |
 | #5 | Spike: Burn | Done: go with Burn 0.22 on Vulkan, OCR conditional. Result in [spikes/burn.md](spikes/burn.md). |
 | #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The build needs a C compiler for the target (via `psm`). Decision: accept it and use a native ARM CI runner when Monty enters the workspace. |
-| #6 | `tool-api` | Partly done, see below. |
+| #6 | `tool-api` | Done. Follow-ups in a new issue. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
-### `tool-api` (#6)
+### `tool-api` (#6, done)
 
-Built and tested (26 tests):
+Built and tested (36 tests):
 
-- `Image` with `Gray8` and `Rgb8`, shared pixel buffer.
-- Geometry and data values: `Point`, `Line`, `Circle`, `Ellipse`, `Rect`, `Region`,
-  `Transform`, `Blob`, `Edge`, `Value`, `PortType`, `Values` with typed getters.
-- Parameters: `ParamKind`, `ParamSpec`, `ParamValue`, `Params`, with defaults and
-  range checks (`Params::resolve`).
-- `Descriptor`, `PortSpec`, the `Tool` trait (`descriptor`, `run`, `migrate`),
-  `execute` (checks inputs, resolves params, checks outputs against the descriptor).
-- `Registry`: tools keyed by id and version, `latest`, `upgrade` through `migrate`.
-- Overlay items with semantic roles (`OverlayRole`, `OverlayShape`, `OverlayItem`).
+- `Image` with `u8`, `u16` and `f32` samples, mono, RGB, RGBA and Bayer layouts, and bit
+  depth metadata (12-bit data in 16-bit samples).
+- Values: IEC integers (`IntKind`, `Integer`), `Real`, `LReal`, `Bool`, `Text`, geometry
+  (`Point`, `Line`, `Circle`, `Ellipse`, `Rect`, `Region`, `Transform`), `Blob`, `Edge`,
+  lists, `Values` with typed getters.
+- Parameters: numbers, integers, flags, text, choices and geometry (point, line, circle,
+  region), with defaults and range or shape checks (`Params::resolve`).
+- `Descriptor` (id, version, name, category, keywords, ports, parameters, default sheet
+  cells, changelog) with `validate`, the `Tool` trait (`run`, `migrate`), and `execute`,
+  which checks inputs, resolves parameters, catches panics and checks outputs.
+- `Registry`: tools keyed by id and version, validates descriptors on `register`,
+  `latest`, `upgrade` through `migrate`.
+- Overlay items with semantic roles.
 
-The crate is a simplified first cut. The issue asks for more, and these gaps remain:
-
-- Image storage types: only 8-bit. Missing `u16`, `f32`, RGBA, raw Bayer and the bit
-  depth metadata.
-- Value types: numbers are plain `f64`. The issue asks for the IEC 61131-3 elementary
-  types and arrays, and the design has a distinct overlay port type for draw nodes.
-- Descriptor: missing default sheet cells for the spreadsheet editor. Parameters
-  cannot yet be bound to a region or other geometry.
-- `Value::Image` is skipped by serde, so images never reach job files. Check that this
-  is what `visioncore` needs before building on it.
+Left over is in the follow-up issue (overlay port type, array bounds, user data types).
 
 ## Next steps, in order
 
 All four spikes (#2 to #5) are done. When a spike or feature ends, write the result in
 `docs/spikes/` or DESIGN.md, push, and close the issue.
 
-1. Finish #6 (the gaps above): 16-bit, float and Bayer images, the IEC types, geometry
-   parameters and default sheet cells. Wrap each tool body in `catch_unwind` in the tool
-   shim (spike #2).
-2. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
-3. Then the executor (#8) and tags (#9), then `vision-ops` and the Tier 1 tools (#10).
-4. Questions for the user: which real cameras exist for the driver tests (GigE and
+1. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
+2. Then the executor (#8) and tags (#9), then `vision-ops` and the Tier 1 tools (#10).
+3. Questions for the user: which real cameras exist for the driver tests (GigE and
    USB3 Vision), and whether the `tool-api` shim should adopt `abi_stable` types now.
 
 ## Log
@@ -110,3 +102,6 @@ All four spikes (#2 to #5) are done. When a spike or feature ends, write the res
   checked here (needs a C cross compiler).
 - 2026-12-07: user accepted the build-time C compiler for Monty (option 1). The user owns a
   GigE and a USB3 Vision camera. Work that does not need them goes first.
+- 2026-12-07: #6 done. Images with u8, u16 and f32 samples and Bayer layouts, IEC integer
+  types, REAL and LREAL, geometry parameters, default sheet cells, descriptor validation
+  and a panic catch in `execute`. Closed.

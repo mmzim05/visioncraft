@@ -6,6 +6,8 @@
 mod graph;
 mod id;
 mod job;
+mod layout;
+mod validate;
 
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,
@@ -16,3 +18,5 @@ pub use id::{
     ScreenMark, TagId, TagMark,
 };
 pub use job::{JobError, SCHEMA_VERSION};
+pub use layout::{LAYOUT_SCHEMA_VERSION, NodeLayout, NodePosition};
+pub use validate::{Problem, validate};

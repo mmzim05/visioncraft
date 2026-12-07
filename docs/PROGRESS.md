@@ -45,7 +45,8 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #4 | Spike: cameras | Done: go with `viva-genicam`, GigE first. Result in [spikes/cameras.md](spikes/cameras.md). No real camera has been tried. |
 | #5 | Spike: Burn | Done: go with Burn 0.22 on Vulkan, OCR conditional. Result in [spikes/burn.md](spikes/burn.md). |
 | #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The build needs a C compiler for the target (via `psm`). Decision: accept it and use a native ARM CI runner when Monty enters the workspace. |
-| #6 | `tool-api` | Done. Follow-ups in a new issue. |
+| #6 | `tool-api` | Done. Follow-ups in #31. |
+| #7 | `visioncore` | Done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
@@ -69,15 +70,36 @@ Built and tested (36 tests):
 
 Left over is in the follow-up issue (overlay port type, array bounds, user data types).
 
+### `visioncore` (#7, done)
+
+Built and tested (15 tests):
+
+- Typed permanent ids (`NodeId`, `TagId`, `BlockId`, `DataTypeId`, `ScreenId`): random
+  UUIDs, saved as text. A tag id cannot be used where a node id is expected.
+- Graph model: `Job` (blocks, graph, failure policy), `Graph`, `Node` (tool, function
+  block instance, folder), `Binding` (literal, wire, tag, pin) for inputs, parameters
+  and the enable setting, `Subgraph` (pins, output bindings, nodes).
+- Deterministic JSON with a schema version (`Job::to_json`, `Job::from_json`, a file from
+  a newer version is refused).
+- `validate(job, registry)`: unknown or uninstalled tools, missing and unknown inputs,
+  literal and wire type mismatches, bad parameters, wires to nodes or outputs that do not
+  exist, wire loops, pins, unconnected output pins, function blocks that contain
+  themselves. Tag bindings are not checked yet: the tag table comes with #9.
+- `NodeLayout`: the node editor's positions in a sidecar file, with `prune`.
+
+Not done, by design: tag table and data types (#9), statics, temps and constants of
+function blocks (#9), the spreadsheet sidecar (#19), enable-mode runtime behaviour (#8).
+
 ## Next steps, in order
 
-All four spikes (#2 to #5) are done. When a spike or feature ends, write the result in
-`docs/spikes/` or DESIGN.md, push, and close the issue.
+When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
+close the issue.
 
-1. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
-2. Then the executor (#8) and tags (#9), then `vision-ops` and the Tier 1 tools (#10).
-3. Questions for the user: which real cameras exist for the driver tests (GigE and
-   USB3 Vision), and whether the `tool-api` shim should adopt `abi_stable` types now.
+1. The executor (#8): scans, events, failure handling, enable modes, function blocks and
+   folders. Then tags (#9).
+2. `vision-ops` and the Tier 1 tools (#10). Start with the tools that need no camera.
+3. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
+   both). Decide when to ask for access.
 
 ## Log
 
@@ -105,3 +127,5 @@ All four spikes (#2 to #5) are done. When a spike or feature ends, write the res
 - 2026-12-07: #6 done. Images with u8, u16 and f32 samples and Bayer layouts, IEC integer
   types, REAL and LREAL, geometry parameters, default sheet cells, descriptor validation
   and a panic catch in `execute`. Closed.
+- 2026-12-07: #7 done. `visioncore` with typed ids, graph model, deterministic JSON,
+  `validate` and the layout sidecar.

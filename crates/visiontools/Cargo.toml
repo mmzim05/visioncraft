@@ -12,10 +12,13 @@ publish = false
 tool-arithmetic = { path = "../../tools/arithmetic" }
 tool-blob = { path = "../../tools/blob" }
 tool-blur = { path = "../../tools/blur" }
+tool-calibrate = { path = "../../tools/calibrate" }
 tool-compare = { path = "../../tools/compare" }
 tool-convert = { path = "../../tools/convert" }
 tool-crop = { path = "../../tools/crop" }
 tool-equalize = { path = "../../tools/equalize" }
+tool-fit = { path = "../../tools/fit" }
+tool-fixture = { path = "../../tools/fixture" }
 tool-logic = { path = "../../tools/logic" }
 tool-math = { path = "../../tools/math" }
 tool-morphology = { path = "../../tools/morphology" }
@@ -24,6 +27,7 @@ tool-resize = { path = "../../tools/resize" }
 tool-rotate = { path = "../../tools/rotate" }
 tool-sobel = { path = "../../tools/sobel" }
 tool-threshold = { path = "../../tools/threshold" }
+tool-transform = { path = "../../tools/transform" }
 tool-api.workspace = true
 
 [lints]

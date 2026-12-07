@@ -489,6 +489,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-calibrate"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-compare"
 version = "0.0.1"
 dependencies = [
@@ -517,6 +525,22 @@ name = "tool-equalize"
 version = "0.0.1"
 dependencies = [
  "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-fit"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-fixture"
+version = "0.0.1"
+dependencies = [
  "tool-api",
  "vision-ops",
 ]
@@ -591,6 +615,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-transform"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -639,10 +671,13 @@ dependencies = [
  "tool-arithmetic",
  "tool-blob",
  "tool-blur",
+ "tool-calibrate",
  "tool-compare",
  "tool-convert",
  "tool-crop",
  "tool-equalize",
+ "tool-fit",
+ "tool-fixture",
  "tool-logic",
  "tool-math",
  "tool-morphology",
@@ -651,6 +686,7 @@ dependencies = [
  "tool-rotate",
  "tool-sobel",
  "tool-threshold",
+ "tool-transform",
 ]
 
 [[package]]

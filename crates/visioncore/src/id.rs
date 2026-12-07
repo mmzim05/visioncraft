@@ -19,12 +19,17 @@ pub enum DataTypeMark {}
 /// Marks the ids of HMI screens.
 pub enum ScreenMark {}
 
+/// Marks the ids of tag folders.
+pub enum FolderMark {}
+
 /// The id of a node.
 pub type NodeId = Id<NodeMark>;
 /// The id of a tag.
 pub type TagId = Id<TagMark>;
 /// The id of a function block.
 pub type BlockId = Id<BlockMark>;
+/// The id of a tag folder.
+pub type FolderId = Id<FolderMark>;
 /// The id of a user-defined data type.
 pub type DataTypeId = Id<DataTypeMark>;
 /// The id of an HMI screen.
@@ -49,6 +54,11 @@ impl<Mark> Id<Mark> {
     /// A new random id.
     pub fn new() -> Self {
         Self::from_uuid(Uuid::new_v4())
+    }
+
+    /// An id with a fixed value, for things every job has, such as the System tags.
+    pub const fn from_u128(value: u128) -> Self {
+        Self::from_uuid(Uuid::from_u128(value))
     }
 
     const fn from_uuid(uuid: Uuid) -> Self {

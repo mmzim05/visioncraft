@@ -122,6 +122,14 @@ impl Values {
         }
     }
 
+    /// The members of the record stored under `name`.
+    pub fn record(&self, name: &str) -> Result<&BTreeMap<String, Value>, ToolError> {
+        match self.required(name)? {
+            Value::Record(members) => Ok(members),
+            other => Err(Self::wrong_type(name, "a record", other)),
+        }
+    }
+
     /// The items of the list stored under `name`.
     pub fn list(&self, name: &str) -> Result<&[Value], ToolError> {
         match self.required(name)? {

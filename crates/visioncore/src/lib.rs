@@ -8,6 +8,7 @@ mod graph;
 mod id;
 mod job;
 mod layout;
+mod types;
 mod validate;
 
 pub use executor::{
@@ -18,9 +19,10 @@ pub use graph::{
     NodeKind, ParamBinding, Pin, Subgraph, ToolNode,
 };
 pub use id::{
-    BlockId, BlockMark, DataTypeId, DataTypeMark, Id, IdError, NodeId, NodeMark, ScreenId,
-    ScreenMark, TagId, TagMark,
+    BlockId, BlockMark, DataTypeId, DataTypeMark, FolderId, FolderMark, Id, IdError, NodeId,
+    NodeMark, ScreenId, ScreenMark, TagId, TagMark,
 };
 pub use job::{JobError, SCHEMA_VERSION};
 pub use layout::{LAYOUT_SCHEMA_VERSION, NodeLayout, NodePosition};
+pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};
 pub use validate::{Problem, validate};

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -557,12 +558,24 @@ pub enum PortType {
     Edge,
     /// A list whose items all have the given type.
     List(Box<PortType>),
+    /// A record: named members, as in a user-defined data type.
+    Record(BTreeMap<String, PortType>),
 }
 
 impl fmt::Display for PortType {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::List(item) => write!(formatter, "list<{item}>"),
+            Self::Record(members) => {
+                formatter.write_str("record{")?;
+                for (index, (name, member)) in members.iter().enumerate() {
+                    if index > 0 {
+                        formatter.write_str(", ")?;
+                    }
+                    write!(formatter, "{name}: {member}")?;
+                }
+                formatter.write_str("}")
+            }
             Self::Image => formatter.write_str("image"),
             Self::Integer(kind) => formatter.write_str(kind.name()),
             Self::Real => formatter.write_str("REAL"),
@@ -613,6 +626,8 @@ pub enum Value {
     Blob(Blob),
     /// An edge.
     Edge(Edge),
+    /// A record of named members.
+    Record(BTreeMap<String, Value>),
     /// A list of values that all share one type.
     List {
         /// Type of every item.
@@ -641,6 +656,12 @@ impl Value {
             Self::Blob(_) => PortType::Blob,
             Self::Edge(_) => PortType::Edge,
             Self::List { item_type, .. } => PortType::List(Box::new(item_type.clone())),
+            Self::Record(members) => PortType::Record(
+                members
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.port_type()))
+                    .collect(),
+            ),
         }
     }
 
@@ -746,5 +767,22 @@ mod tests {
     fn real_and_lreal_are_different_types() {
         assert_eq!(Value::Real(1.0).port_type(), PortType::Real);
         assert_eq!(Value::LReal(1.0).port_type(), PortType::LReal);
+    }
+
+    #[test]
+    fn records_have_a_structural_type() {
+        let record = Value::Record(BTreeMap::from([
+            ("count".to_owned(), Value::Bool(true)),
+            ("label".to_owned(), Value::Text("a".to_owned())),
+        ]));
+        assert_eq!(
+            record.port_type().to_string(),
+            "record{count: BOOL, label: STRING}"
+        );
+        let same = Value::Record(BTreeMap::from([
+            ("label".to_owned(), Value::Text("b".to_owned())),
+            ("count".to_owned(), Value::Bool(false)),
+        ]));
+        assert_eq!(record.port_type(), same.port_type());
     }
 }

@@ -16,7 +16,10 @@ cargo nextest run --workspace      # or: cargo test --workspace
 cargo deny check
 ```
 
-All four pass as of the last update. Tools installed on this machine: `cargo-deny`,
+All four pass as of the last update, and CI is green on `main`. Push after every step.
+
+This repository uses SHA-256 object ids. `actions/checkout` cannot fetch such a repository,
+so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools installed on this machine: `cargo-deny`,
 `cargo-nextest`, `vulkan-swrast`. The user does not allow desktop access (no `grim`,
 `ydotool`, `wtype`). UI checks go through `egui_kittest` and the studio's own
 `--screenshot` option (see Testing in DESIGN.md), never through the desktop.
@@ -37,7 +40,7 @@ All four pass as of the last update. Tools installed on this machine: `cargo-den
 
 | Issue | Area | State |
 | --- | --- | --- |
-| #1 | Foundations | Workspace, lints, `deny.toml` and the CI workflow are written and pass locally. The workflow has never run on GitHub, and the aarch64 check has not run at all. Not pushed. |
+| #1 | Foundations | Done. CI is green on GitHub (fmt, clippy, tests, cargo-deny, aarch64 check) and fails on a deliberate lint violation. |
 | #6 | `tool-api` | Partly done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -69,13 +72,12 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 
 ## Next steps, in order
 
-1. Push the branch and check that CI is green. Then close the gaps in #1: confirm it
-   fails on a deliberate lint and licence violation, as the acceptance says.
-2. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
+1. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
    split the rest into a new issue.
-3. Run the stable-ABI spike (#2) and the camera spike (#4). They carry the technical
-   risk, and the plan puts spikes before core.
-4. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
+2. Run the stable-ABI spike (#2) and the camera spike (#4). They carry the technical
+   risk, and the plan puts spikes before core. None of the four spikes (#2 to #5) has
+   started.
+3. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
 
 ## Log
 
@@ -83,3 +85,6 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
   exist) and the workspace broken by empty crate directories. Finished the missing
   modules, fixed the workspace, added `deny.toml` and the CI workflow, and cleaned the
   tests of `unwrap()`.
+- 2026-12-07: pushed. CI failed at checkout because the repository uses SHA-256
+  object ids. Replaced `actions/checkout` with a manual checkout. CI is green and was
+  shown to fail on a deliberate lint violation. Closed #1.

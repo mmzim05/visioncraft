@@ -50,6 +50,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #8 | Executor | Done, see below. |
 | #9 | Tags | Done, see below. One decision needs the user (see below). |
 | #10 | `vision-ops` and Tier 1 tools | In progress, see below. |
+| #13 | Drivers | Started: contract, device holder, file and folder camera, acquire tool. See below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
@@ -171,14 +172,42 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
 - Tools work on 8-bit data for now: other formats are converted to 8-bit first. Native
   16-bit and float processing is a later improvement.
 
+### Drivers and devices (#13, started)
+
+- `crates/driver-api`: the camera driver contract (`CameraDriver`, `Camera`,
+  `DriverDescriptor` with a configuration schema and a settings schema, `DriverRegistry`
+  keyed by id and version). Separate from `tool-api` because drivers are stateful and do I/O.
+- `crates/devices`: `Devices::open(&drivers, &camera_configs)` opens the cameras a runtime
+  is configured with (`CameraConfig`: driver, exact version, configuration) and serves
+  images to tools as a `tool_api::Environment`. A camera that fails to open stays "failed"
+  and the others keep working. Settings from the program are checked against the driver's
+  settings schema.
+- `drivers/file-camera`: images from a file or a folder (PNG, JPEG, BMP, TIFF), name order,
+  optional repeat, a `gray` setting. Lets a program run with no hardware.
+- `tool-api` changes that came with it: `Environment` (what a running tool can reach:
+  `grab(device, settings)`), `Tool::run` takes it, `execute_in`, `FnTool::with_devices`,
+  `ParamKind::Settings` and `ParamValue::Map` for settings whose schema comes from the
+  driver, and `Tool::cacheable` (a tool that reads a device must not be cached: the
+  executor skips its cache. This was found by the end-to-end test).
+- `tools/acquire`: the Acquire tool. `crates/devices/tests/pipeline.rs` runs a folder camera
+  through acquire, threshold and blob with the executor, scan by scan.
+- **Decision for the user:** `driver-api` has the workspace licence (AGPL-3.0). Third parties
+  will write drivers just as they write tools, so consider Apache-2.0 for `driver-api`, as for
+  `tool-api` (issue #30). Not changed without the user's word.
+- Not done: V4L2, GigE Vision and USB3 Vision drivers (the user has a GigE and a USB3
+  camera: spikes #4 chose `viva-genicam`), Modbus TCP and OPC UA, tag-to-address mapping,
+  the published device and tag list, discovery for the Devices pane, driver packaging
+  as native libraries.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
 1. Finish the Tier 1 tools (#10): the list above, starting with those that need no camera.
-2. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
-   both). Decide when to ask for access.
+2. The rest of the drivers (#13): V4L2 first (no special hardware: any webcam), then the
+   GigE Vision and USB3 Vision drivers on the user's cameras, then Modbus TCP and OPC UA.
+3. The runtime (#11, #12, #14): package format and deploy, the service, the operator page.
 
 ## Log
 

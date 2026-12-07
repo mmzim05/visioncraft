@@ -1,0 +1,25 @@
+[package]
+name = "devices"
+description = "The cameras of a runtime: opens them from their configuration and serves images to tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+driver-api.workspace = true
+serde.workspace = true
+tool-api.workspace = true
+
+[dev-dependencies]
+driver-file-camera = { path = "../../drivers/file-camera" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+tool-acquire = { path = "../../tools/acquire" }
+tool-blob = { path = "../../tools/blob" }
+tool-threshold = { path = "../../tools/threshold" }
+visioncore.workspace = true
+
+[lints]
+workspace = true

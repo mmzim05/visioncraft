@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+tool-acquire = { path = "../../tools/acquire" }
 tool-arithmetic = { path = "../../tools/arithmetic" }
 tool-blob = { path = "../../tools/blob" }
 tool-blur = { path = "../../tools/blur" }

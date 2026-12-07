@@ -320,8 +320,10 @@ impl<'a> Executor<'a> {
                 Read::Missing => return Err(Stop::Skipped),
             }
         }
+        let cacheable = found.cacheable();
         let state = self.state.entry(path.clone()).or_default();
-        if let Some((old_inputs, old_params, output)) = &state.cache
+        if cacheable
+            && let Some((old_inputs, old_params, output)) = &state.cache
             && *old_inputs == inputs
             && *old_params == params
         {
@@ -348,7 +350,9 @@ impl<'a> Executor<'a> {
             Vec::new()
         };
         let values = output.values.clone();
-        state.cache = Some((inputs, params, output));
+        if cacheable {
+            state.cache = Some((inputs, params, output));
+        }
         Ok(Done {
             outputs: Some(values),
             overlay,
@@ -1004,6 +1008,62 @@ mod tests {
             Some(&Value::LReal(3.0)),
             "a failed node writes nothing"
         );
+        Ok(())
+    }
+
+    /// A tool that reads from a device: it gives a new result every time it runs.
+    struct Counter(Descriptor, Arc<AtomicUsize>);
+
+    impl Tool for Counter {
+        fn descriptor(&self) -> &Descriptor {
+            &self.0
+        }
+
+        fn cacheable(&self) -> bool {
+            false
+        }
+
+        fn run(
+            &self,
+            _: &Values,
+            _: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
+            let count = self.1.fetch_add(1, Ordering::SeqCst) + 1;
+            Ok(ToolOutput {
+                values: Values::new().with("sum", Value::LReal(count as f64)),
+                overlay: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_tool_that_is_not_cacheable_runs_in_every_scan() -> Result<(), ToolError> {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let mut descriptor = fixture()?
+            .registry
+            .descriptors()
+            .next()
+            .cloned()
+            .ok_or(ToolError::UnknownTool("add".to_owned()))?;
+        descriptor.id = "test.counter".to_owned();
+        descriptor.inputs.clear();
+        let mut registry = Registry::new();
+        registry.register(Arc::new(Counter(descriptor, runs.clone())))?;
+        let mut job = Job::new("source");
+        let tool = ToolNode {
+            tool: "test.counter".to_owned(),
+            version: 1,
+            ..ToolNode::default()
+        };
+        job.graph.add(Node::new("source", NodeKind::Tool(tool)));
+        let mut executor = Executor::new(&job, &registry);
+        let (_, first, _) = scan(&mut executor, &TagSnapshot::new());
+        let (_, second, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        assert_eq!(sum(&first["source"]), Some(1.0));
+        assert_eq!(sum(&second["source"]), Some(2.0));
+        assert!(!second["source"].cached);
         Ok(())
     }
 }

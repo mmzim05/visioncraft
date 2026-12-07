@@ -5,6 +5,7 @@ use tool_api::{Registry, ToolError};
 /// Registers every built-in tool in the registry.
 pub fn register_all(registry: &mut Registry) -> Result<(), ToolError> {
     for tool in [
+        tool_acquire::tool(),
         tool_arithmetic::tool(),
         tool_blob::tool(),
         tool_blur::tool(),
@@ -48,7 +49,7 @@ mod tests {
     fn every_tool_registers_with_a_valid_descriptor() -> Result<(), ToolError> {
         let mut registry = Registry::new();
         register_all(&mut registry)?;
-        assert_eq!(registry.descriptors().count(), 29);
+        assert_eq!(registry.descriptors().count(), 30);
         for descriptor in registry.descriptors() {
             descriptor.validate()?;
             assert!(descriptor.id.starts_with("vision."), "{}", descriptor.id);

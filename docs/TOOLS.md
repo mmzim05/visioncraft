@@ -19,7 +19,7 @@ same commit that changes a tool's status. The tiers are defined in
 
 | Tool | Status | Notes |
 | --- | --- | --- |
-| Acquire | Planned | Camera settings from the driver's schema |
+| Acquire | Testing | Grabs from a camera of the runtime by name. Works with the file and folder camera driver. Other drivers (V4L2, GigE Vision, USB3 Vision) still to do |
 | Convert (format and layout) | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Crop | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Resize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |

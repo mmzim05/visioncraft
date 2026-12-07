@@ -26,6 +26,9 @@ pub enum ParamValue {
     Circle(Circle),
     /// A region, edited on the image.
     Region(Region),
+    /// A bag of named values whose schema comes from somewhere else, such as the settings
+    /// of the selected camera.
+    Map(BTreeMap<String, ParamValue>),
 }
 
 /// What a parameter accepts. The studio builds its parameter panel from this.
@@ -62,6 +65,10 @@ pub enum ParamKind {
     Circle,
     /// A region. The studio shows a region picker and handles on the image.
     Region,
+    /// Named settings that the tool does not know in advance, such as the settings of the
+    /// selected camera. The studio builds the panel from the device's own schema, and the
+    /// device checks the values.
+    Settings,
 }
 
 /// Describes one parameter of a tool.
@@ -108,6 +115,7 @@ impl ParamSpec {
                     .then(|| "a circle needs a positive radius".to_owned())
             }
             (ParamKind::Region, ParamValue::Region(region)) => region.validate().err(),
+            (ParamKind::Settings, ParamValue::Map(_)) => None,
             _ => Some(format!("{value:?} is the wrong kind of value")),
         };
         match problem {
@@ -237,6 +245,14 @@ impl Params {
         }
     }
 
+    /// The settings stored under `name`, as a set of parameters.
+    pub fn settings(&self, name: &str) -> Result<Self, ToolError> {
+        match self.0.get(name) {
+            Some(ParamValue::Map(map)) => Ok(Self(map.clone())),
+            _ => Err(Self::missing_or_wrong(name, "settings")),
+        }
+    }
+
     /// The text or choice stored under `name`.
     pub fn text(&self, name: &str) -> Result<&str, ToolError> {
         match self.0.get(name) {
@@ -332,6 +348,25 @@ mod tests {
             spec.check(&ParamValue::Point(Point::new(1.0, 1.0)))
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn settings_hold_named_values_the_tool_does_not_know() -> Result<(), ToolError> {
+        let spec = ParamSpec {
+            name: "settings".to_owned(),
+            label: "Camera settings".to_owned(),
+            kind: ParamKind::Settings,
+            default: ParamValue::Map(BTreeMap::new()),
+        };
+        let given = ParamValue::Map(BTreeMap::from([(
+            "exposure".to_owned(),
+            ParamValue::Number(5000.0),
+        )]));
+        assert!(spec.check(&given).is_ok());
+        assert!(spec.check(&ParamValue::Bool(true)).is_err());
+        let params = Params::new().with("settings", given).resolve(&[spec])?;
+        assert_eq!(params.settings("settings")?.number("exposure")?, 5000.0);
         Ok(())
     }
 }

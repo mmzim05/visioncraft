@@ -147,6 +147,13 @@ pub trait Tool: Send + Sync {
         environment: &dyn Environment,
     ) -> Result<ToolOutput, ToolError>;
 
+    /// Whether the executor may reuse the last result when the inputs and parameters did
+    /// not change. A tool that reads from a device returns a new result every time, so it
+    /// must say `false`. The default is `true`.
+    fn cacheable(&self) -> bool {
+        true
+    }
+
     /// Converts parameters saved by an older version of this tool.
     ///
     /// The default accepts only the tool's own version and rejects the rest, so a
@@ -201,6 +208,10 @@ impl FnTool {
 impl Tool for FnTool {
     fn descriptor(&self) -> &Descriptor {
         &self.descriptor
+    }
+
+    fn cacheable(&self) -> bool {
+        matches!(self.body, Body::Pure(_))
     }
 
     fn run(

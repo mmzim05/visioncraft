@@ -54,6 +54,9 @@ pub struct ScanSummary {
     pub failed_nodes: usize,
     /// The name and message of the first node that failed.
     pub first_failure: Option<(String, String)>,
+    /// The tag writes of the scan. They are published together at the end, see
+    /// [`crate::TagStore::end_scan`]. When two nodes write one tag, the later one wins.
+    pub writes: BTreeMap<TagId, Value>,
 }
 
 /// What the executor tells its listener, in order.
@@ -109,6 +112,7 @@ struct Scan<'s> {
     sink: &'s mut dyn FnMut(&Event),
     failed: usize,
     first_failure: Option<(String, String)>,
+    writes: BTreeMap<TagId, Value>,
 }
 
 impl<'a> Executor<'a> {
@@ -137,6 +141,7 @@ impl<'a> Executor<'a> {
             sink,
             failed: 0,
             first_failure: None,
+            writes: BTreeMap::new(),
         };
         let job = self.job;
         self.graph(&job.graph, &[], &BTreeMap::new(), &mut scan);
@@ -144,6 +149,7 @@ impl<'a> Executor<'a> {
             duration: started.elapsed(),
             failed_nodes: scan.failed,
             first_failure: scan.first_failure.take(),
+            writes: std::mem::take(&mut scan.writes),
         };
         (scan.sink)(&Event::ScanEnded(summary.clone()));
         summary
@@ -240,6 +246,15 @@ impl<'a> Executor<'a> {
             && let Some(values) = &outputs
         {
             self.state.entry(path.clone()).or_default().last = Some(values.clone());
+        }
+        if status == NodeStatus::Ok
+            && let Some(values) = &outputs
+        {
+            for (output, tag) in &node.writes {
+                if let Some(value) = values.get(output) {
+                    scan.writes.insert(*tag, value.clone());
+                }
+            }
         }
         let mut node_report = report(node, path, status, outputs.clone());
         node_report.overlay = overlay;
@@ -910,6 +925,70 @@ mod tests {
         let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
         assert_eq!(reports["first"].status, NodeStatus::Skipped);
         assert_eq!(reports["second"].status, NodeStatus::Skipped);
+        Ok(())
+    }
+
+    #[test]
+    fn tag_writes_and_system_tags_are_published_at_the_end_of_a_scan() -> Result<(), ToolError> {
+        use crate::tags::{Tag, TagStore, system};
+        use crate::types::DataType;
+
+        let fixture = fixture()?;
+        let result = Tag {
+            id: TagId::new(),
+            name: "Result".to_owned(),
+            folder: None,
+            data_type: DataType::Scalar(PortType::LReal),
+            retentive: false,
+            initial: None,
+            comment: String::new(),
+        };
+        let result_id = result.id;
+        let mut job = Job::new("writes");
+        job.tags.tags.insert(result.id, result);
+        let mut node = add("sum", number(1.0), number(2.0));
+        node.writes.insert("sum".to_owned(), result_id);
+        job.graph.add(node);
+        let mut store = TagStore::new(&job.tags, &job.types);
+        let mut executor = Executor::new(&job, &fixture.registry);
+
+        let (summary, _, _) = scan(&mut executor, store.snapshot());
+        assert_eq!(
+            store.get(&result_id),
+            Some(&Value::LReal(0.0)),
+            "not published yet"
+        );
+        assert!(store.end_scan(&job.tags, &job.types, &summary).is_empty());
+        assert_eq!(store.get(&result_id), Some(&Value::LReal(3.0)));
+        assert_eq!(store.get(&system::HEARTBEAT), Some(&Value::Bool(true)));
+        assert_eq!(store.get(&system::FAULT), Some(&Value::Bool(false)));
+
+        fixture.broken.store(true, Ordering::SeqCst);
+        // Change an input so the cache does not hide the failure.
+        let mut job = job.clone();
+        if let Some(node) = job.graph.nodes.values_mut().next()
+            && let NodeKind::Tool(tool) = &mut node.kind
+        {
+            tool.inputs.insert("a".to_owned(), number(5.0));
+        }
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (summary, _, _) = scan(&mut executor, store.snapshot());
+        store.end_scan(&job.tags, &job.types, &summary);
+        assert_eq!(store.get(&system::HEARTBEAT), Some(&Value::Bool(false)));
+        assert_eq!(store.get(&system::FAULT), Some(&Value::Bool(true)));
+        assert_eq!(
+            store.get(&system::FIRST_FAILED_NODE),
+            Some(&Value::Text("sum".to_owned()))
+        );
+        assert_eq!(
+            store.get(&system::FAILED_SCANS),
+            Value::integer(tool_api::IntKind::UDInt, 1).ok().as_ref()
+        );
+        assert_eq!(
+            store.get(&result_id),
+            Some(&Value::LReal(3.0)),
+            "a failed node writes nothing"
+        );
         Ok(())
     }
 }

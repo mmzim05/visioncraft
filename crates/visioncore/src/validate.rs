@@ -35,6 +35,7 @@ pub fn validate(job: &Job, registry: &Registry) -> Vec<Problem> {
         registry,
         problems: Vec::new(),
     };
+    checker.tables();
     checker.graph(&job.graph, &[]);
     for (key, block) in &job.blocks {
         if *key != block.id {
@@ -148,8 +149,63 @@ impl Checker<'_> {
         }
     }
 
+    /// Checks the tag table and the user-defined data types.
+    fn tables(&mut self) {
+        for definition in self.job.types.values() {
+            for member in &definition.members {
+                if let Err(error) = member.data_type.port_type(&self.job.types) {
+                    self.problem(
+                        None,
+                        format!(
+                            "data type '{}', member '{}': {error}",
+                            definition.name, member.name
+                        ),
+                    );
+                }
+            }
+        }
+        for message in self.job.tags.problems(&self.job.types) {
+            self.problem(None, message);
+        }
+    }
+
+    /// Checks the tags a node writes: the output exists and the types match.
+    fn writes(&mut self, node: &Node) {
+        let offered = output_pins(self.job, self.registry, node);
+        for (output, tag_id) in &node.writes {
+            let found = offered.iter().find(|(name, _)| name == output);
+            let tag = self.job.tags.get(tag_id);
+            match (found, tag) {
+                (None, _) => self.problem(
+                    Some(node.id),
+                    format!("'{}' has no output '{output}' to write to a tag", node.name),
+                ),
+                (_, None) => self.problem(
+                    Some(node.id),
+                    format!(
+                        "'{}' writes '{output}' to a tag that does not exist",
+                        node.name
+                    ),
+                ),
+                (Some((_, port_type)), Some(tag)) => match tag.data_type.port_type(&self.job.types)
+                {
+                    Ok(tag_type) if tag_type == *port_type => {}
+                    Ok(tag_type) => self.problem(
+                        Some(node.id),
+                        format!(
+                            "'{}' writes '{output}' ({port_type}) to tag '{}' ({tag_type})",
+                            node.name, tag.name
+                        ),
+                    ),
+                    Err(_) => {}
+                },
+            }
+        }
+    }
+
     fn node(&mut self, graph: &Graph, pins: &[Pin], node: &Node) {
         let id = Some(node.id);
+        self.writes(node);
         let enabled_what = format!("enable setting of '{}'", node.name);
         let scope = Scope {
             node: id,
@@ -317,7 +373,25 @@ impl Checker<'_> {
     ) {
         let found = match binding {
             Binding::Literal(literal) => literal_type(literal),
-            Binding::Tag(_) => None,
+            Binding::Tag(id) => match self.job.tags.get(id) {
+                Some(tag) => match tag.data_type.port_type(&self.job.types) {
+                    Ok(port_type) => Some(port_type),
+                    Err(error) => {
+                        self.problem(
+                            scope.node,
+                            format!("{what} reads tag '{}': {error}", tag.name),
+                        );
+                        None
+                    }
+                },
+                None => {
+                    self.problem(
+                        scope.node,
+                        format!("{what} reads a tag that does not exist"),
+                    );
+                    None
+                }
+            },
             Binding::Pin(name) => match scope.pins.iter().find(|pin| &pin.name == name) {
                 Some(pin) => Some(pin.port_type.clone()),
                 None => {
@@ -740,5 +814,67 @@ mod tests {
                 .any(|m| m.contains("contains itself"))
         );
         Ok(())
+    }
+
+    #[test]
+    fn checks_tag_bindings_and_tag_writes() -> Result<(), ToolError> {
+        use crate::tags::Tag;
+        use crate::types::DataType;
+
+        let tag = |name: &str, port_type: PortType| Tag {
+            id: crate::id::TagId::new(),
+            name: name.to_owned(),
+            folder: None,
+            data_type: DataType::Scalar(port_type),
+            retentive: false,
+            initial: None,
+            comment: String::new(),
+        };
+        let number = tag("Number", PortType::LReal);
+        let flag = tag("Flag", PortType::Bool);
+        let (number_id, flag_id) = (number.id, flag.id);
+        let mut job = Job::new("tags");
+        job.tags.tags.insert(number.id, number);
+        job.tags.tags.insert(flag.id, flag);
+        let mut good = scale_node("good", Binding::Tag(number_id));
+        good.writes.insert("result".to_owned(), number_id);
+        job.graph.add(good);
+        assert_eq!(messages(&job)?, Vec::<String>::new());
+
+        job.graph.add(scale_node("wrong", Binding::Tag(flag_id)));
+        job.graph
+            .add(scale_node("lost", Binding::Tag(crate::id::TagId::new())));
+        let mut bad_write = scale_node("bad write", number_wire());
+        bad_write.writes.insert("result".to_owned(), flag_id);
+        bad_write.writes.insert("nothing".to_owned(), number_id);
+        job.graph.add(bad_write);
+        let found = messages(&job)?;
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("needs LREAL but gets BOOL")),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("reads a tag that does not exist")),
+            "{found:?}"
+        );
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("writes 'result' (LREAL) to tag 'Flag' (BOOL)")),
+            "{found:?}"
+        );
+        assert!(
+            found.iter().any(|m| m.contains("no output 'nothing'")),
+            "{found:?}"
+        );
+        Ok(())
+    }
+
+    fn number_wire() -> InputBinding {
+        Binding::Literal(Value::LReal(1.0))
     }
 }

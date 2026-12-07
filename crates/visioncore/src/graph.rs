@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use tool_api::{ParamValue, PortType, Value};
 
 use crate::id::{BlockId, NodeId, TagId};
+use crate::tags::TagTable;
+use crate::types::UserTypes;
 
 /// Where a node input, parameter or enable setting gets its value.
 ///
@@ -128,6 +130,9 @@ pub struct Node {
     pub enabled: Binding<bool>,
     /// Overrides the job's failure policy for this node.
     pub on_failure: Option<FailurePolicy>,
+    /// Tags that receive this node's outputs at the end of the scan, by output name.
+    #[serde(default)]
+    pub writes: BTreeMap<String, TagId>,
     /// What the node does.
     pub kind: NodeKind,
 }
@@ -161,6 +166,7 @@ impl Node {
             name: name.to_owned(),
             enabled: Binding::Literal(true),
             on_failure: None,
+            writes: BTreeMap::new(),
             kind,
         }
     }
@@ -196,6 +202,12 @@ pub struct Job {
     pub name: String,
     /// What happens to the outputs of a failed node, unless a node says otherwise.
     pub on_failure: FailurePolicy,
+    /// The user-defined data types.
+    #[serde(default)]
+    pub types: UserTypes,
+    /// The tags.
+    #[serde(default)]
+    pub tags: TagTable,
     /// The function block definitions.
     pub blocks: BTreeMap<BlockId, FunctionBlock>,
     /// The top-level nodes.

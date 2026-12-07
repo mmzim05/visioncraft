@@ -48,6 +48,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #6 | `tool-api` | Done. Follow-ups in #31. |
 | #7 | `visioncore` | Done, see below. |
 | #8 | Executor | Done, see below. |
+| #9 | Tags | Done, see below. One decision needs the user (see below). |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
@@ -114,15 +115,37 @@ function blocks (#9), the spreadsheet sidecar (#19), enable-mode runtime behavio
 Not done: run modes and triggers (runtime, #12), the dropped-trigger counter, system
 tags, parallel branches, writing tags, statics and retentive values (#9).
 
+### Tags (#9, done)
+
+In `crates/visioncore/src/tags.rs` and `types.rs`.
+
+- `DataType`: IEC scalars and the vision types, arrays with bounds, user-defined data
+  types (`UserDataType`, a table of members that can nest). Arrays become list port types
+  and user types become record port types in `tool-api` (`PortType::Record`,
+  `Value::Record`). `default_value` and `check` per type.
+- `TagTable`: user tags and folders in the job, plus the built-in System tags with fixed ids
+  (`system::HEARTBEAT` and so on). `problems` checks names, folders, types and starting
+  values.
+- `TagStore`: live values. `end_scan` applies a scan's writes together and updates the
+  System tags (heartbeat, fault, failed scans, first failure). `count_missed_trigger` for
+  the runtime. `retentive_values` to save, `restore` to load.
+- `carry_over`: retentive values kept across a deploy, by id and then by path and type.
+- Validation now checks tag bindings, tag writes, the tag table and user types.
+
+**Needs the user:** DESIGN.md said writes are published at the end of a scan but not how a
+node writes a tag. I added a `writes` map on the node (output name to tag) and recorded it
+in DESIGN.md as "to be confirmed". Reversible: it is one field on `Node`.
+
+Not done: statics, temps and constants of function blocks (the tag-like sections of a
+block interface), tag permissions and address mappings (runtime, #12 and #13).
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
-1. Tags (#9): types, folders, System tags, retentive values, the tag table in the job,
-   statics of function blocks, and how a scan writes tags.
-2. `vision-ops` and the Tier 1 tools (#10). Start with the tools that need no camera.
-3. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
+1. `vision-ops` and the Tier 1 tools (#10). Start with the tools that need no camera.
+2. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
    both). Decide when to ask for access.
 
 ## Log
@@ -155,3 +178,5 @@ close the issue.
   `validate` and the layout sidecar.
 - 2026-12-07: #8 done. Executor with scans, events, cache, failure handling, enable modes,
   function blocks and folders.
+- 2026-12-07: #9 done. Data types, tag table, System tags, tag store with end-of-scan
+  publishing, retentive carry-over, tag validation, records in `tool-api`.

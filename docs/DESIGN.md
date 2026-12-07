@@ -160,6 +160,13 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   no inheritance. Members can be elementary types, arrays or other data types, so
   they nest. A tag picks a data type in the type column. Python scripts see them
   as plain structures.
+- **Writing tags** (decided while building #9, to be confirmed): a node writes tags
+  through a list on the node that maps an output name to a tag. The writes of one scan
+  are collected and published together at its end. A node that failed, was skipped or is
+  disabled writes nothing. When two nodes write one tag, the one that runs later wins.
+  The tag's type must equal the output's type.
+- **System tags** have fixed ids in every job: Heartbeat (flips every scan), Fault,
+  FailedScans, FirstFailedNode, FirstFailedMessage, MissedTriggers and ProgramRequest.
 - Mapping a tag to a protocol address is per device, not part of the program, so
   the same program runs on different systems.
 

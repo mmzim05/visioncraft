@@ -28,6 +28,8 @@ impl Job {
             schema_version: SCHEMA_VERSION,
             name: name.to_owned(),
             on_failure: FailurePolicy::default(),
+            types: Default::default(),
+            tags: Default::default(),
             blocks: Default::default(),
             graph: Graph::new(),
         }
@@ -115,5 +117,52 @@ mod tests {
     #[test]
     fn garbage_is_an_error() {
         assert!(matches!(Job::from_json("{"), Err(JobError::Invalid(_))));
+    }
+
+    #[test]
+    fn tags_and_data_types_survive_a_round_trip() -> Result<(), JobError> {
+        use tool_api::{IntKind, PortType};
+
+        use crate::id::{DataTypeId, TagId};
+        use crate::tags::Tag;
+        use crate::types::{DataType, Member, UserDataType};
+
+        let mut job = sample();
+        let recipe = UserDataType {
+            id: DataTypeId::new(),
+            name: "Recipe".to_owned(),
+            members: vec![Member {
+                name: "limits".to_owned(),
+                data_type: DataType::array(DataType::Scalar(PortType::Real), 0, 3),
+                default: None,
+                comment: "four limits".to_owned(),
+            }],
+        };
+        let tag = Tag {
+            id: TagId::new(),
+            name: "Recipe".to_owned(),
+            folder: None,
+            data_type: DataType::Udt(recipe.id),
+            retentive: true,
+            initial: None,
+            comment: String::new(),
+        };
+        job.tags.tags.insert(tag.id, tag);
+        job.types.insert(recipe.id, recipe);
+        let count = Tag {
+            id: TagId::new(),
+            name: "Count".to_owned(),
+            folder: None,
+            data_type: DataType::integer(IntKind::DInt),
+            retentive: false,
+            initial: Value::integer(IntKind::DInt, 3).ok(),
+            comment: String::new(),
+        };
+        job.tags.tags.insert(count.id, count);
+        let text = job.to_json()?;
+        let again = Job::from_json(&text)?;
+        assert_eq!(again, job);
+        assert_eq!(again.to_json()?, text);
+        Ok(())
     }
 }

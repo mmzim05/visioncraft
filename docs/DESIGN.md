@@ -495,6 +495,18 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   grid), later in an arithmetic canvas or Python-like text, and compiled in the
   studio into an artifact that ships in the package.
 
+## Licensing
+
+- All code is AGPL-3.0-only except the `tool-api` crate, which is Apache-2.0. Third
+  parties can then write closed tools and drivers against `tool-api` without the
+  AGPL reaching their code. The studio, runtime, `visioncore`, `vision-ops` and the
+  built-in tools stay AGPL, so a closed fork of the product is not possible.
+- `tool-api` may depend only on crates with Apache-2.0 compatible licenses (MIT,
+  Apache-2.0, BSD). It must never depend on an AGPL crate of this project.
+- Open: a CLA or copyright assignment before outside contributions are accepted,
+  so commercial licenses stay possible. A trademark policy for the name and logo,
+  and AGPL section 7 attribution terms. Tracked in issue #30.
+
 ## Platforms
 
 - Studio: Linux on x86_64 first, then Windows. macOS is not planned.
@@ -514,7 +526,7 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   checked before use.
 
 - Dependencies must have licenses compatible with AGPL-3.0 (MIT, Apache-2.0, BSD,
-  MPL, LGPL or AGPL). CI checks this with `cargo-deny` and fails the build on
+  MPL, LGPL or AGPL), and with Apache-2.0 for `tool-api`. CI checks this with `cargo-deny` and fails the build on
   anything else. The licenses of pretrained weights are checked separately.
 
 ## CI

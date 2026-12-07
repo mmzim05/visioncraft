@@ -402,13 +402,31 @@ Ommata, and the studio can update runtimes.
   factory runtime may have no internet, so the studio downloads and the runtime never has to.
   The runtime keeps its previous build for rollback by hand, and a runtime update needs
   its own permission and, on an activated runtime, an extra confirmation.
-- Proposed, to be confirmed by the user:
-  - Release builds are signed, and the studio and the runtime both verify the signature
-    against a public key built into the program. The runtime checks it itself and does not
-    trust the studio, because a runtime controls machines. A release asset is also checked
-    against its SHA-256 from the release notes.
-  - A runtime is never updated without a person pressing the button, and a studio never
-    updates a runtime that is running a scan job without confirmation.
+- Decided by the user (modeled on SolidCraft's updater):
+  - **Check:** at start and once a day while open, a background request to the GitHub API
+    for `releases/latest` (nightlies and release candidates are never "latest"). Development
+    builds never check. The request is the only thing sent: no identifiers, no usage data.
+    A failed check stays silent and retries later. A preference turns the automatic checks
+    off, and Check now still works.
+  - **Window:** an Update button opens a window with the version, the release notes, Update,
+    Skip this version and Remind me later.
+  - **Signing:** CI writes `SHA256SUMS.txt` for the release files and signs it with
+    `minisign` (Ed25519), using a key that lives in a CI secret and never in the repository.
+    The public key is built into the studio and the runtime, together with a backup key
+    kept offline so the key can be rotated. The release workflow fails when the program
+    expects signed updates and the signing secret is missing. The program only accepts
+    release URLs under its own repository (the trailing slash rules out look-alike names).
+  - **Runtime:** the runtime verifies the signature itself and does not trust the studio,
+    because a runtime controls machines. A runtime is never updated unless a person presses
+    the button, and an activated runtime asks for an extra confirmation.
+  - **Linux packaging:** the AppImage carries zsync update information and replaces itself.
+    Other packages (deb, rpm, Flatpak, Snap, winget) wait until users ask.
+  - **Launchers:** a launcher can manage an installation (the environment variable
+    `VISIONCRAFT_MANAGED_BY=<name>`, or the launcher's `installed.json`). The checks still
+    run, but the window then says to update in the launcher: no Update, no replacement, no
+    download. ArtCraft Launcher is one such launcher.
+  - **OS signing:** Windows Authenticode and macOS Developer ID with notarization are added
+    only if users hit SmartScreen or Gatekeeper warnings and the certificates are bought.
   - Updates of tool and driver versions follow their own rules (pinned versions in a
     package, Tools menu and Drivers tab), not this section.
 

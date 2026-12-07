@@ -15,5 +15,5 @@ pub use edges::{
     EdgeSearch, Pick, Polarity, ProfileEdge, edge_points_in_rect, edge_points_on_rays, find_edges,
     pick_edge, profile_along, rect_axes, rect_of, rect_profile, ring_of, sample,
 };
-pub use geometry::{fit_affine, fit_circle, fit_line, robust_circle, robust_line};
+pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use mask::Mask;

@@ -1,4 +1,4 @@
-use tool_api::{Circle, Line, Point, Transform};
+use tool_api::{Circle, Ellipse, Line, Point, Transform};
 
 /// Solves `matrix * x = rhs` for a 3x3 system by Gaussian elimination with pivoting.
 /// Returns `None` when the matrix is singular.
@@ -143,6 +143,214 @@ pub fn fit_affine(from: &[Point], to: &[Point]) -> Option<(Transform, f64)> {
         / from.len() as f64)
         .sqrt();
     Some((transform, error))
+}
+
+type Matrix3 = [[f64; 3]; 3];
+
+fn multiply(a: &Matrix3, b: &Matrix3) -> Matrix3 {
+    let mut out = [[0.0; 3]; 3];
+    for (row, out_row) in out.iter_mut().enumerate() {
+        for (column, cell) in out_row.iter_mut().enumerate() {
+            *cell = (0..3).map(|k| a[row][k] * b[k][column]).sum();
+        }
+    }
+    out
+}
+
+fn inverse3(m: &Matrix3) -> Option<Matrix3> {
+    let cofactor = |r: usize, c: usize| {
+        let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+        let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+        m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+    };
+    let determinant: f64 = (0..3).map(|c| m[0][c] * cofactor(0, c)).sum();
+    if determinant.abs() < 1e-14 {
+        return None;
+    }
+    let mut out = [[0.0; 3]; 3];
+    for (r, out_row) in out.iter_mut().enumerate() {
+        for (c, cell) in out_row.iter_mut().enumerate() {
+            *cell = cofactor(c, r) / determinant;
+        }
+    }
+    Some(out)
+}
+
+/// The real roots of a 3x3 matrix's characteristic polynomial.
+fn real_eigenvalues(m: &Matrix3) -> Vec<f64> {
+    let trace = m[0][0] + m[1][1] + m[2][2];
+    let minors = m[0][0] * m[1][1] - m[0][1] * m[1][0] + m[0][0] * m[2][2] - m[0][2] * m[2][0]
+        + m[1][1] * m[2][2]
+        - m[1][2] * m[2][1];
+    let determinant = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    // l^3 - trace l^2 + minors l - determinant = 0, as t^3 + p t + q = 0 with l = t + trace / 3.
+    let shift = trace / 3.0;
+    let p = minors - trace * trace / 3.0;
+    let q = -2.0 * trace.powi(3) / 27.0 + trace * minors / 3.0 - determinant;
+    let discriminant = (q / 2.0).powi(2) + (p / 3.0).powi(3);
+    if discriminant > 0.0 {
+        let root = discriminant.sqrt();
+        vec![(-q / 2.0 + root).cbrt() + (-q / 2.0 - root).cbrt() + shift]
+    } else {
+        let radius = (-p / 3.0).max(0.0).sqrt();
+        if radius < 1e-300 {
+            return vec![shift];
+        }
+        let angle = (-q / (2.0 * radius.powi(3))).clamp(-1.0, 1.0).acos();
+        (0..3)
+            .map(|k| {
+                2.0 * radius * ((angle + std::f64::consts::TAU * f64::from(k)) / 3.0).cos() + shift
+            })
+            .collect()
+    }
+}
+
+/// A vector `v` with `(m - lambda I) v = 0`, from the cross product of two of its rows.
+fn eigenvector(m: &Matrix3, lambda: f64) -> Option<[f64; 3]> {
+    let rows = [
+        [m[0][0] - lambda, m[0][1], m[0][2]],
+        [m[1][0], m[1][1] - lambda, m[1][2]],
+        [m[2][0], m[2][1], m[2][2] - lambda],
+    ];
+    let cross = |a: &[f64; 3], b: &[f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let candidates = [
+        cross(&rows[0], &rows[1]),
+        cross(&rows[0], &rows[2]),
+        cross(&rows[1], &rows[2]),
+    ];
+    candidates
+        .into_iter()
+        .max_by(|a, b| {
+            a.iter()
+                .map(|v| v * v)
+                .sum::<f64>()
+                .total_cmp(&b.iter().map(|v| v * v).sum::<f64>())
+        })
+        .filter(|v| v.iter().map(|x| x * x).sum::<f64>() > 1e-24)
+}
+
+/// Fits an ellipse by direct least squares (Fitzgibbon, in the numerically stable form of
+/// Halir and Flusser). Needs five points. The second value is the root mean square of the
+/// first-order (Sampson) distance of the points from the ellipse.
+pub fn fit_ellipse(points: &[Point]) -> Option<(Ellipse, f64)> {
+    if points.len() < 5 {
+        return None;
+    }
+    let count = points.len() as f64;
+    let (mean_x, mean_y) = (
+        points.iter().map(|p| p.x).sum::<f64>() / count,
+        points.iter().map(|p| p.y).sum::<f64>() / count,
+    );
+    let scale = (points
+        .iter()
+        .map(|p| (p.x - mean_x).powi(2) + (p.y - mean_y).powi(2))
+        .sum::<f64>()
+        / count)
+        .sqrt();
+    if scale < 1e-12 {
+        return None;
+    }
+    let normalized: Vec<(f64, f64)> = points
+        .iter()
+        .map(|p| ((p.x - mean_x) / scale, (p.y - mean_y) / scale))
+        .collect();
+    let (mut s1, mut s2, mut s3) = ([[0.0; 3]; 3], [[0.0; 3]; 3], [[0.0; 3]; 3]);
+    for (x, y) in &normalized {
+        let quadratic = [x * x, x * y, y * y];
+        let linear = [*x, *y, 1.0];
+        for i in 0..3 {
+            for j in 0..3 {
+                s1[i][j] += quadratic[i] * quadratic[j];
+                s2[i][j] += quadratic[i] * linear[j];
+                s3[i][j] += linear[i] * linear[j];
+            }
+        }
+    }
+    let t = {
+        let s3_inverse = inverse3(&s3)?;
+        let s2_transposed = [
+            [s2[0][0], s2[1][0], s2[2][0]],
+            [s2[0][1], s2[1][1], s2[2][1]],
+            [s2[0][2], s2[1][2], s2[2][2]],
+        ];
+        let product = multiply(&s3_inverse, &s2_transposed);
+        product.map(|row| row.map(|value| -value))
+    };
+    let s2_t = multiply(&s2, &t);
+    let mut reduced = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for j in 0..3 {
+            reduced[i][j] = s1[i][j] + s2_t[i][j];
+        }
+    }
+    // Multiply by the inverse of the constraint matrix [[0, 0, 2], [0, -1, 0], [2, 0, 0]].
+    let constrained = [
+        [
+            reduced[2][0] / 2.0,
+            reduced[2][1] / 2.0,
+            reduced[2][2] / 2.0,
+        ],
+        [-reduced[1][0], -reduced[1][1], -reduced[1][2]],
+        [
+            reduced[0][0] / 2.0,
+            reduced[0][1] / 2.0,
+            reduced[0][2] / 2.0,
+        ],
+    ];
+    let quadratic = real_eigenvalues(&constrained)
+        .into_iter()
+        .filter_map(|lambda| eigenvector(&constrained, lambda))
+        .find(|v| 4.0 * v[0] * v[2] - v[1] * v[1] > 0.0)?;
+    let linear: [f64; 3] = std::array::from_fn(|i| (0..3).map(|j| t[i][j] * quadratic[j]).sum());
+    let [a, b, c] = quadratic;
+    let [d, e, f] = linear;
+    // Conic a x^2 + b x y + c y^2 + d x + e y + f = 0 in normalized coordinates.
+    let determinant = 4.0 * a * c - b * b;
+    let (x0, y0) = (
+        (b * e - 2.0 * c * d) / determinant,
+        (b * d - 2.0 * a * e) / determinant,
+    );
+    let value_at_center = a * x0 * x0 + b * x0 * y0 + c * y0 * y0 + d * x0 + e * y0 + f;
+    let (trace, difference) = (a + c, ((a - c).powi(2) + b * b).sqrt());
+    let (lambda_1, lambda_2) = ((trace + difference) / 2.0, (trace - difference) / 2.0);
+    let (radius_1, radius_2) = (
+        (-value_at_center / lambda_1).sqrt(),
+        (-value_at_center / lambda_2).sqrt(),
+    );
+    if !(radius_1.is_finite() && radius_2.is_finite()) || radius_1 <= 0.0 || radius_2 <= 0.0 {
+        return None;
+    }
+    // radius_1 goes with the larger eigenvalue, so it is the shorter semi-axis.
+    let (major, minor) = (radius_1.max(radius_2), radius_1.min(radius_2));
+    let minor_angle = 0.5 * b.atan2(a - c);
+    let major_angle = if radius_1 >= radius_2 {
+        minor_angle
+    } else {
+        minor_angle + std::f64::consts::FRAC_PI_2
+    };
+    let ellipse = Ellipse {
+        center: Point::new(mean_x + scale * x0, mean_y + scale * y0),
+        radius_x: major * scale,
+        radius_y: minor * scale,
+        angle_deg: major_angle.to_degrees().rem_euclid(180.0),
+    };
+    let sampson = normalized
+        .iter()
+        .map(|(x, y)| {
+            let value = a * x * x + b * x * y + c * y * y + d * x + e * y + f;
+            let (gx, gy) = (2.0 * a * x + b * y + d, b * x + 2.0 * c * y + e);
+            (value / gx.hypot(gy).max(1e-300) * scale).powi(2)
+        })
+        .sum::<f64>();
+    Some((ellipse, (sampson / count).sqrt()))
 }
 
 fn distance_to_line(line: &Line, point: Point) -> f64 {
@@ -393,5 +601,47 @@ mod tests {
         assert!(
             result.is_some_and(|(circle, _, kept)| kept.len() == 12 && close(circle.radius, 8.0))
         );
+    }
+
+    #[test]
+    fn a_rotated_ellipse_is_recovered() {
+        let (center, a, b, angle) = (Point::new(40.0, 25.0), 20.0, 8.0, 30.0_f64.to_radians());
+        let points: Vec<Point> = (0..24)
+            .map(|i| {
+                let t = f64::from(i) * std::f64::consts::TAU / 24.0;
+                let (u, v) = (a * t.cos(), b * t.sin());
+                Point::new(
+                    center.x + u * angle.cos() - v * angle.sin(),
+                    center.y + u * angle.sin() + v * angle.cos(),
+                )
+            })
+            .collect();
+        let fitted = fit_ellipse(&points);
+        assert!(fitted.is_some_and(|(ellipse, rms)| {
+            rms < 1e-9
+                && ellipse.center.distance_to(center) < 1e-6
+                && close(ellipse.radius_x, a)
+                && close(ellipse.radius_y, b)
+                && close(ellipse.angle_deg, 30.0)
+        }));
+    }
+
+    #[test]
+    fn a_circle_is_a_round_ellipse_and_bad_points_fail() {
+        let points: Vec<Point> = (0..12)
+            .map(|i| {
+                let t = f64::from(i) * std::f64::consts::TAU / 12.0;
+                Point::new(5.0 + 3.0 * t.cos(), 5.0 + 3.0 * t.sin())
+            })
+            .collect();
+        let fitted = fit_ellipse(&points);
+        assert!(fitted.is_some_and(
+            |(ellipse, _)| close(ellipse.radius_x, 3.0) && close(ellipse.radius_y, 3.0)
+        ));
+        assert!(fit_ellipse(&points[..4]).is_none());
+        let line: Vec<Point> = (0..8)
+            .map(|i| Point::new(f64::from(i), f64::from(i)))
+            .collect();
+        assert!(fit_ellipse(&line).is_none());
     }
 }

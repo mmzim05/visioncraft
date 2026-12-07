@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use tool_api::{
     Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec, ParamValue,
-    Params, PortSpec, PortType, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Params, PortSpec, PortType, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
-use vision_ops::{fit_circle, fit_line};
+use vision_ops::{fit_circle, fit_ellipse, fit_line};
 
 /// The tool id.
 pub const ID: &str = "vision.fit";
@@ -27,13 +27,14 @@ fn descriptor() -> Descriptor {
         outputs: vec![
             PortSpec::optional("line", PortType::Line),
             PortSpec::optional("circle", PortType::Circle),
+            PortSpec::optional("ellipse", PortType::Ellipse),
             PortSpec::required("rms", PortType::LReal),
         ],
         params: vec![ParamSpec {
             name: "shape".to_owned(),
             label: "Shape".to_owned(),
             kind: ParamKind::Choice {
-                options: vec!["line".to_owned(), "circle".to_owned()],
+                options: ["line", "circle", "ellipse"].map(str::to_owned).to_vec(),
             },
             default: ParamValue::Choice("line".to_owned()),
         }],
@@ -43,9 +44,10 @@ fn descriptor() -> Descriptor {
             dx: 1,
             dy: 0,
         }],
-        changelog: "First version. Least squares line (any direction) and circle. Only the output \
-                    for the chosen shape is set. The ellipse fit is not built yet. rms is the root \
-                    mean square distance of the points from the shape."
+        changelog: "First version. Least squares line (any direction), circle and ellipse. Only the output \
+                    for the chosen shape is set. The ellipse needs five points. rms is the root \
+                    mean square distance of the points from the shape (first-order distance for \
+                    the ellipse)."
             .to_owned(),
     }
 }
@@ -53,7 +55,19 @@ fn descriptor() -> Descriptor {
 fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let points = inputs.points("points")?;
     let mut values = Values::new();
-    let (rms, overlay) = if params.text("shape")? == "circle" {
+    let shape = params.text("shape")?;
+    let (rms, overlay) = if shape == "ellipse" {
+        let (ellipse, rms) = fit_ellipse(&points)
+            .ok_or_else(|| ToolError::Failed("the points do not define an ellipse".to_owned()))?;
+        values.insert("ellipse", Value::Ellipse(ellipse));
+        (
+            rms,
+            OverlayItem::new(
+                OverlayRole::Found,
+                OverlayShape::Region(Region::Ellipse(ellipse)),
+            ),
+        )
+    } else if shape == "circle" {
         let (circle, rms) = fit_circle(&points)
             .ok_or_else(|| ToolError::Failed("the points do not define a circle".to_owned()))?;
         values.insert("circle", Value::Circle(circle));
@@ -135,5 +149,22 @@ mod tests {
     fn too_few_points_fail() {
         assert!(fit("line", &[Point::new(0.0, 0.0)]).is_err());
         assert!(fit("circle", &[Point::new(0.0, 0.0), Point::new(1.0, 1.0)]).is_err());
+    }
+
+    #[test]
+    fn an_ellipse_is_fitted() -> Result<(), ToolError> {
+        let points: Vec<Point> = (0..16)
+            .map(|i| {
+                let t = f64::from(i) * std::f64::consts::TAU / 16.0;
+                Point::new(10.0 + 6.0 * t.cos(), 20.0 + 3.0 * t.sin())
+            })
+            .collect();
+        let output = fit("ellipse", &points)?;
+        let Some(Value::Ellipse(ellipse)) = output.values.get("ellipse") else {
+            return Err(ToolError::Failed("no ellipse".to_owned()));
+        };
+        assert!((ellipse.radius_x - 6.0).abs() < 1e-6 && (ellipse.radius_y - 3.0).abs() < 1e-6);
+        assert!(fit("ellipse", &points[..4]).is_err());
+        Ok(())
     }
 }

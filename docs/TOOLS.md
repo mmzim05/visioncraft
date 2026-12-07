@@ -40,7 +40,7 @@ same commit that changes a tool's status. The tiers are defined in
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Find line | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Find circle | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Fit line, circle and ellipse | Testing | Line and circle done, ellipse still to do. Unit tests with synthetic images |
+| Fit line, circle and ellipse | Testing | Line, circle and ellipse. Unit tests with synthetic images |
 | Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Golden-template compare | Testing | Needs aligned images, edge tolerance. Alignment is the job of fixture or pattern match. Unit tests |

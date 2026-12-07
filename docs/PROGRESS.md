@@ -153,12 +153,12 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   list and to `register_all`: a test fails when a crate in `tools/` is missing.**
 - Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
   resize, rotate and flip, convert, image arithmetic, blob, region statistics, math, compare,
-  logic, fit (line and circle), point calibration, transform, fixture, caliper, edge points,
+  logic, fit (line, circle and ellipse), point calibration, transform, fixture, caliper, edge points,
   find line, find circle, pattern match (correlation), ID (barcodes and 2D codes, `rxing`), convolve, pixel map,
   golden-template compare, region. Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
 - Still to build: acquire (needs the drivers, #13), pattern match (edge-based, and rotation and
-  scale search for the correlation one), the ellipse fit, golden-image tests for the tools
+  scale search for the correlation one), golden-image tests for the tools
   above, native 16-bit and float processing.
 - Note on correlation: `imageproc`'s normalized cross-correlation does not subtract the
   mean and scores random bright noise above 0.75, so `vision-ops::match_zncc` implements the

@@ -1,0 +1,182 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use tool_api::{ParamValue, PortType, Value};
+
+use crate::id::{BlockId, NodeId, TagId};
+
+/// Where a node input, parameter or enable setting gets its value.
+///
+/// There are no read-tag or write-tag nodes: any field can be a literal, a wire from
+/// another node's output, a tag or a pin of the enclosing function block or folder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "source", content = "value")]
+pub enum Binding<Literal> {
+    /// A value saved with the job.
+    Literal(Literal),
+    /// An output of another node in the same graph.
+    Wire {
+        /// The source node.
+        node: NodeId,
+        /// The output port of the source node.
+        output: String,
+    },
+    /// A tag, read as a snapshot at the start of a scan.
+    Tag(TagId),
+    /// An input pin of the enclosing function block or folder.
+    Pin(String),
+}
+
+/// A binding that carries a [`Value`] as its literal.
+pub type InputBinding = Binding<Value>;
+/// A binding that carries a [`ParamValue`] as its literal.
+pub type ParamBinding = Binding<ParamValue>;
+
+/// What happens to a failed node's outputs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FailurePolicy {
+    /// The outputs become "no value".
+    #[default]
+    NoValue,
+    /// The outputs keep the last value.
+    KeepLast,
+}
+
+/// An input or output pin of a function block or folder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    /// Name of the pin.
+    pub name: String,
+    /// Type of the data the pin carries.
+    pub port_type: PortType,
+}
+
+/// A graph with its own pins: the body of a function block or a folder.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Subgraph {
+    /// Input pins. Nodes inside read them with [`Binding::Pin`].
+    pub inputs: Vec<Pin>,
+    /// Output pins.
+    pub outputs: Vec<Pin>,
+    /// What drives each output pin, by pin name.
+    pub output_bindings: BTreeMap<String, InputBinding>,
+    /// The nodes inside.
+    pub graph: Graph,
+}
+
+/// A reusable definition with many instances, shareable between jobs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FunctionBlock {
+    /// Permanent id.
+    pub id: BlockId,
+    /// Label.
+    pub name: String,
+    /// Pins and nodes.
+    pub body: Subgraph,
+}
+
+/// A node that runs a vision tool.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ToolNode {
+    /// Tool id.
+    pub tool: String,
+    /// The exact tool version. It never changes on its own.
+    pub version: u32,
+    /// Input bindings by port name.
+    pub inputs: BTreeMap<String, InputBinding>,
+    /// Parameter bindings by parameter name.
+    pub params: BTreeMap<String, ParamBinding>,
+}
+
+/// An instance of a function block.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BlockNode {
+    /// The function block this node instantiates.
+    pub block: BlockId,
+    /// Input bindings by pin name.
+    pub inputs: BTreeMap<String, InputBinding>,
+}
+
+/// A node that groups other nodes in place. It is not reusable and uses the job's tags.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FolderNode {
+    /// Input bindings by pin name.
+    pub inputs: BTreeMap<String, InputBinding>,
+    /// Pins and nodes.
+    pub body: Subgraph,
+}
+
+/// What a node does.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum NodeKind {
+    /// Runs a vision tool.
+    Tool(ToolNode),
+    /// An instance of a function block.
+    Block(BlockNode),
+    /// A folder of nodes.
+    Folder(FolderNode),
+}
+
+/// One node of a graph.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    /// Permanent id.
+    pub id: NodeId,
+    /// Label. Renaming never breaks a reference.
+    pub name: String,
+    /// Enable setting. A disabled node does not run and holds its last outputs.
+    pub enabled: Binding<bool>,
+    /// Overrides the job's failure policy for this node.
+    pub on_failure: Option<FailurePolicy>,
+    /// What the node does.
+    pub kind: NodeKind,
+}
+
+impl Node {
+    /// A new enabled node with a fresh id.
+    pub fn new(name: &str, kind: NodeKind) -> Self {
+        Self {
+            id: NodeId::new(),
+            name: name.to_owned(),
+            enabled: Binding::Literal(true),
+            on_failure: None,
+            kind,
+        }
+    }
+}
+
+/// A set of nodes. Wires live in the nodes' bindings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Graph {
+    /// The nodes by id.
+    pub nodes: BTreeMap<NodeId, Node>,
+}
+
+impl Graph {
+    /// An empty graph.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a node and returns its id.
+    pub fn add(&mut self, node: Node) -> NodeId {
+        let id = node.id;
+        self.nodes.insert(id, node);
+        id
+    }
+}
+
+/// A program: a graph, the function blocks it uses and its settings.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    /// Version of the file format.
+    pub schema_version: u32,
+    /// Label.
+    pub name: String,
+    /// What happens to the outputs of a failed node, unless a node says otherwise.
+    pub on_failure: FailurePolicy,
+    /// The function block definitions.
+    pub blocks: BTreeMap<BlockId, FunctionBlock>,
+    /// The top-level nodes.
+    pub graph: Graph,
+}

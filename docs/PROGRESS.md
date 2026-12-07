@@ -44,7 +44,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #2 | Spike: stable ABI | Done: go with `abi_stable`. Result in [spikes/abi.md](spikes/abi.md), demo in `spikes/abi/`. |
 | #4 | Spike: cameras | Done: go with `viva-genicam`, GigE first. Result in [spikes/cameras.md](spikes/cameras.md). No real camera has been tried. |
 | #5 | Spike: Burn | Done: go with Burn 0.22 on Vulkan, OCR conditional. Result in [spikes/burn.md](spikes/burn.md). |
-| #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The aarch64 build needs a C cross compiler and is unverified. |
+| #3 | Spike: Monty | Done: go with Monty 1.7. Result in [spikes/monty.md](spikes/monty.md). The build needs a C compiler for the target (via `psm`). Decision: accept it and use a native ARM CI runner when Monty enters the workspace. |
 | #6 | `tool-api` | Partly done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -108,3 +108,5 @@ All four spikes (#2 to #5) are done. When a spike or feature ends, write the res
 - 2026-12-07: spike #3 done. Monty 1.7 runs scripts with a 20 ms time limit, a recursion
   limit, no file or network access and 550 ns call overhead. Its aarch64 build could not be
   checked here (needs a C cross compiler).
+- 2026-12-07: user accepted the build-time C compiler for Monty (option 1). The user owns a
+  GigE and a USB3 Vision camera. Work that does not need them goes first.

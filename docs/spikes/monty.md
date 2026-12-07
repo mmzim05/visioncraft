@@ -18,7 +18,10 @@ The demo is in `spikes/monty/` (its own Cargo project, `#![forbid(unsafe_code)]`
 | Raw speed | A loop of one million integer additions and multiplications took 43 ms. |
 | Language features DESIGN.md asks for | Classes, f-strings with format specs, dict iteration, list comprehensions, `import math`, `sorted` all worked. |
 | Unsafe code | None in the spike. |
-| aarch64 build | **Not verified.** `cargo check --target aarch64-unknown-linux-gnu` failed here only because the dependency `psm` (stack switching) compiles assembly with a C compiler, and this machine has no aarch64 cross compiler. The crate has no C dependency at run time, but the build needs a C compiler for the target. On a native aarch64 machine, or with `gcc-aarch64-linux-gnu` installed, it should build. Add the cross compiler to the CI aarch64 job when Monty enters the workspace. |
+| aarch64 build | **Not verified.** `cargo check --target aarch64-unknown-linux-gnu` failed here only because the dependency `psm` (stack switching) compiles assembly with a C compiler, and this machine has no aarch64 cross compiler. The crate has no C dependency at run time, but the build needs a C compiler for the target. On a native aarch64 machine, or with `gcc-aarch64-linux-gnu` installed, it should build. Decision (user, 2026-12-07): accept the build-time C compiler. Build the aarch64 runtime
+  in CI on a native ARM runner (`ubuntu-24.04-arm`) or install `gcc-aarch64-linux-gnu`
+  when Monty enters the workspace. Patching `stacker` out of the parser or switching to
+  RustPython were considered and not chosen. |
 
 ## Licence
 

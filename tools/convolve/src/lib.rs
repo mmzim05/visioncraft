@@ -231,4 +231,22 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn golden_convolve_laplacian_on_the_scene() -> Result<(), ToolError> {
+        let params = Params::new()
+            .with(
+                "kernel",
+                ParamValue::Text("0 -1 0; -1 4 -1; 0 -1 0".to_owned()),
+            )
+            .with("divisor", ParamValue::Number(1.0))
+            .with("offset", ParamValue::Number(128.0));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(
+            output.values.image("image")?,
+            "convolve_laplacian_on_the_scene"
+        );
+        Ok(())
+    }
 }

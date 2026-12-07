@@ -138,4 +138,15 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn golden_rotate_and_flip_the_scene() -> Result<(), ToolError> {
+        let params = Params::new()
+            .with("rotate", ParamValue::Choice("90".to_owned()))
+            .with("flip", ParamValue::Choice("horizontal".to_owned()));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(output.values.image("image")?, "rotate_and_flip_the_scene");
+        Ok(())
+    }
 }

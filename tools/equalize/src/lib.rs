@@ -74,4 +74,12 @@ mod tests {
         assert!(max - min > 150, "{min}..{max}");
         Ok(())
     }
+
+    #[test]
+    fn golden_equalize_on_the_scene() -> Result<(), ToolError> {
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &Params::new())?;
+        testkit::assert_golden!(output.values.image("image")?, "equalize_on_the_scene");
+        Ok(())
+    }
 }

@@ -143,4 +143,13 @@ mod tests {
         assert_eq!(pixels(&output)?, vec![0, 0, 0, 0, 255, 255, 255, 255]);
         Ok(())
     }
+
+    #[test]
+    fn golden_threshold_otsu_on_the_scene() -> Result<(), ToolError> {
+        let params = Params::new().with("mode", ParamValue::Choice("otsu".to_owned()));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(output.values.image("image")?, "threshold_otsu_on_the_scene");
+        Ok(())
+    }
 }

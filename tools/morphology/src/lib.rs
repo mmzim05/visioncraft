@@ -130,4 +130,18 @@ mod tests {
         assert_eq!(white_pixels("close")?, 9);
         Ok(())
     }
+
+    #[test]
+    fn golden_morphology_open_on_the_binary_scene() -> Result<(), ToolError> {
+        let params = Params::new()
+            .with("operation", ParamValue::Choice("dilate".to_owned()))
+            .with("radius", ParamValue::Integer(2));
+        let inputs = Values::new().with("image", Value::Image(testkit::binary_scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(
+            output.values.image("image")?,
+            "morphology_open_on_the_binary_scene"
+        );
+        Ok(())
+    }
 }

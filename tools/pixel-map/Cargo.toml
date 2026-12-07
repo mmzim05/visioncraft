@@ -12,5 +12,8 @@ publish = false
 tool-api.workspace = true
 vision-ops.workspace = true
 
+[dev-dependencies]
+testkit.workspace = true
+
 [lints]
 workspace = true

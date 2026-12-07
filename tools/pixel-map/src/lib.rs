@@ -171,4 +171,18 @@ mod tests {
         assert!(map(vec![1], bad).is_err());
         Ok(())
     }
+
+    #[test]
+    fn golden_pixel_map_gamma_on_the_scene() -> Result<(), ToolError> {
+        let params = Params::new()
+            .with("mode", ParamValue::Choice("gamma".to_owned()))
+            .with("gamma", ParamValue::Number(2.0));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(
+            output.values.image("image")?,
+            "pixel_map_gamma_on_the_scene"
+        );
+        Ok(())
+    }
 }

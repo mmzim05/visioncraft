@@ -129,4 +129,13 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn golden_blur_sigma_two_on_the_scene() -> Result<(), ToolError> {
+        let params = Params::new().with("sigma", ParamValue::Number(2.0));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(output.values.image("image")?, "blur_sigma_two_on_the_scene");
+        Ok(())
+    }
 }

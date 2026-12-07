@@ -181,4 +181,13 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn golden_convert_the_scene_to_color() -> Result<(), ToolError> {
+        let params = Params::new().with("layout", ParamValue::Choice("rgb".to_owned()));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(output.values.image("image")?, "convert_the_scene_to_color");
+        Ok(())
+    }
 }

@@ -158,8 +158,13 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   golden-template compare, region. Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
 - Still to build: acquire (needs the drivers, #13), pattern match (edge-based, and rotation and
-  scale search for the correlation one), golden-image tests for the tools
-  above, native 16-bit and float processing.
+  scale search for the correlation one), golden-image tests for tools
+  that return pictures and are not covered yet (golden-template compare), native 16-bit and float processing.
+- `crates/testkit`: golden-image helper. `testkit::assert_golden!(&image, "name")` compares
+  with `tests/golden/name.png` of the calling crate; `UPDATE_GOLDEN=1` writes or replaces the
+  file (look at the picture before committing it). `testkit::scene()` and `binary_scene()` are
+  generated test pictures. 12 image tools have golden tests; the others (blob, caliper, find
+  line and so on) return numbers and are covered by unit tests with synthetic images.
 - Note on correlation: `imageproc`'s normalized cross-correlation does not subtract the
   mean and scores random bright noise above 0.75, so `vision-ops::match_zncc` implements the
   zero-mean version with a pyramid search.

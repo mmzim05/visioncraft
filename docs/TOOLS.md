@@ -20,18 +20,18 @@ same commit that changes a tool's status. The tiers are defined in
 | Tool | Status | Notes |
 | --- | --- | --- |
 | Acquire | Planned | Camera settings from the driver's schema |
-| Convert (format and layout) | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Crop | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Resize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Rotate and flip | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Blur and sharpen | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Convolve | Testing | Custom kernels up to 15 x 15. Unit tests |
-| Morphology | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Threshold | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Image arithmetic | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Equalize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Pixel map | Testing | Linear, gamma, levels and invert. Unit tests |
-| Sobel | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Convert (format and layout) | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Crop | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Resize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Rotate and flip | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Blur and sharpen | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Convolve | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Morphology | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Threshold | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Image arithmetic | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Equalize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Pixel map | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
+| Sobel | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Regions and geometry | Testing | Region tool: define, move with a transform, measure. Unit tests |
 | Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Pattern match (correlation) | Testing | Zero-mean NCC, shift only, pyramid search. Unit tests. Rotation and scale search still to do |

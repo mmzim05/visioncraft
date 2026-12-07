@@ -77,4 +77,12 @@ mod tests {
         assert_eq!(flat, 0);
         Ok(())
     }
+
+    #[test]
+    fn golden_sobel_on_the_scene() -> Result<(), ToolError> {
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &Params::new())?;
+        testkit::assert_golden!(output.values.image("image")?, "sobel_on_the_scene");
+        Ok(())
+    }
 }

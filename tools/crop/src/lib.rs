@@ -170,4 +170,17 @@ mod tests {
         assert_eq!(result.format().bit_depth(), 12);
         Ok(())
     }
+
+    #[test]
+    fn golden_crop_a_window_of_the_scene() -> Result<(), ToolError> {
+        let region = Region::Rect(Rect::axis_aligned(10.0, 8.0, 30.0, 24.0));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(
+            tool().as_ref(),
+            &inputs,
+            &Params::new().with("region", ParamValue::Region(region)),
+        )?;
+        testkit::assert_golden!(output.values.image("image")?, "crop_a_window_of_the_scene");
+        Ok(())
+    }
 }

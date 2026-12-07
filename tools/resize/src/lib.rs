@@ -121,4 +121,15 @@ mod tests {
         assert_eq!(result.data_u8().map(<[u8]>::len), Some(12));
         Ok(())
     }
+
+    #[test]
+    fn golden_resize_the_scene_to_half() -> Result<(), ToolError> {
+        let params = Params::new()
+            .with("width", ParamValue::Integer(32))
+            .with("height", ParamValue::Integer(24));
+        let inputs = Values::new().with("image", Value::Image(testkit::scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(output.values.image("image")?, "resize_the_scene_to_half");
+        Ok(())
+    }
 }

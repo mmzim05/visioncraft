@@ -135,4 +135,18 @@ mod tests {
         assert!(execute(tool().as_ref(), &inputs, &Params::new()).is_err());
         Ok(())
     }
+
+    #[test]
+    fn golden_arithmetic_difference_of_scene_and_shapes() -> Result<(), ToolError> {
+        let params = Params::new().with("operation", ParamValue::Choice("difference".to_owned()));
+        let inputs = Values::new()
+            .with("a", Value::Image(testkit::scene()))
+            .with("b", Value::Image(testkit::binary_scene()));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        testkit::assert_golden!(
+            output.values.image("image")?,
+            "arithmetic_difference_of_scene_and_shapes"
+        );
+        Ok(())
+    }
 }

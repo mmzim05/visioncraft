@@ -43,7 +43,8 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #1 | Foundations | Done. CI is green on GitHub (fmt, clippy, tests, cargo-deny, aarch64 check) and fails on a deliberate lint violation. |
 | #2 | Spike: stable ABI | Done: go with `abi_stable`. Result in [spikes/abi.md](spikes/abi.md), demo in `spikes/abi/`. |
 | #4 | Spike: cameras | Done: go with `viva-genicam`, GigE first. Result in [spikes/cameras.md](spikes/cameras.md). No real camera has been tried. |
-| #3, #5 | Other spikes | Not started. |
+| #5 | Spike: Burn | Done: go with Burn 0.22 on Vulkan, OCR conditional. Result in [spikes/burn.md](spikes/burn.md). |
+| #3 | Spike: Monty | Not started. |
 | #6 | `tool-api` | Partly done, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -77,7 +78,7 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 
 1. Finish #6 (the gaps above), or agree with the user to ship the simplified cut and
    split the rest into a new issue.
-2. Run the Burn spike (#5), then Monty (#3). They carry the technical risk, and the
+2. Run the Monty spike (#3). They carry the technical risk, and the
    plan puts spikes before core. Spike #2 is done. When a spike ends, write
    `docs/spikes/<name>.md`, record the decision in DESIGN.md and close the issue.
 3. Start `visioncore` (#7): the graph model, permanent IDs and the JSON format.
@@ -97,3 +98,6 @@ The crate is a simplified first cut. The issue asks for more, and these gaps rem
 - 2026-12-07: spike #4 done. `viva-genicam` (pure Rust, MIT) ran its fake GigE camera on
   this machine. USB3 Vision on Linux is unproven, with `cameleon` as the fallback. Need a
   real GigE and a real USB3 Vision camera before the drivers (#13) are called done.
+- 2026-12-07: spike #5 done. Burn 0.22 trains a fully convolutional net on mixed crop sizes
+  on Vulkan (44 steps/s, toy model). Burn 0.22 has no backend type parameter: old
+  examples do not compile. Pretrained weights and OCR are untested.

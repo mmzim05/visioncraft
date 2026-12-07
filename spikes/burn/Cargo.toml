@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "burn-spike"
+version = "0.0.1"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+burn = { version = "0.22.1", default-features = false, features = ["std", "optim", "vulkan", "flex"] }

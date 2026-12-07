@@ -603,6 +603,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-pattern-match"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-region-stats"
 version = "0.0.1"
 dependencies = [
@@ -717,6 +726,7 @@ dependencies = [
  "tool-logic",
  "tool-math",
  "tool-morphology",
+ "tool-pattern-match",
  "tool-region-stats",
  "tool-resize",
  "tool-rotate",

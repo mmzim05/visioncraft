@@ -34,7 +34,7 @@ same commit that changes a tool's status. The tiers are defined in
 | Sobel | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Regions and geometry | Planned | |
 | Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Pattern match (correlation) | Planned | |
+| Pattern match (correlation) | Testing | Zero-mean NCC, shift only, pyramid search. Unit tests. Rotation and scale search still to do |
 | Pattern match (edge-based) | Planned | PatMax-quality matching is a main risk |
 | Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |

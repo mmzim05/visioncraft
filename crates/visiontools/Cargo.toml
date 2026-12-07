@@ -26,6 +26,7 @@ tool-fixture = { path = "../../tools/fixture" }
 tool-logic = { path = "../../tools/logic" }
 tool-math = { path = "../../tools/math" }
 tool-morphology = { path = "../../tools/morphology" }
+tool-pattern-match = { path = "../../tools/pattern-match" }
 tool-region-stats = { path = "../../tools/region-stats" }
 tool-resize = { path = "../../tools/resize" }
 tool-rotate = { path = "../../tools/rotate" }

@@ -4,11 +4,13 @@
 //! only in here, so they can be replaced without touching a tool.
 
 mod convert;
+mod correlate;
 mod edges;
 mod geometry;
 mod mask;
 
 pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
+pub use correlate::{Match, match_zncc};
 pub use edges::{
     EdgeSearch, Pick, Polarity, ProfileEdge, edge_points_in_rect, edge_points_on_rays, find_edges,
     pick_edge, profile_along, rect_axes, rect_of, rect_profile, ring_of, sample,

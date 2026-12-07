@@ -1,0 +1,17 @@
+[package]
+name = "tool-pattern-match"
+description = "VisionCraft tool: pattern match (correlation)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false }
+tool-api.workspace = true
+vision-ops.workspace = true
+
+[lints]
+workspace = true

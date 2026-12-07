@@ -154,11 +154,15 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
 - Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
   resize, rotate and flip, convert, image arithmetic, blob, region statistics, math, compare,
   logic, fit (line and circle), point calibration, transform, fixture, caliper, edge points,
-  find line, find circle. Statuses
+  find line, find circle, pattern match (correlation). Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
 - Still to build: acquire (needs the drivers, #13), convolve, pixel map, regions and
-  geometry, pattern match (correlation, then edge-based), the ellipse fit, golden-template
+  geometry, pattern match (edge-based, and rotation and scale search for the correlation one),
+  the ellipse fit, golden-template
   compare, ID with `rxing`.
+- Note on correlation: `imageproc`'s normalized cross-correlation does not subtract the
+  mean and scores random bright noise above 0.75, so `vision-ops::match_zncc` implements the
+  zero-mean version with a pyramid search.
 - Tools work on 8-bit data for now: other formats are converted to 8-bit first. Native
   16-bit and float processing is a later improvement.
 

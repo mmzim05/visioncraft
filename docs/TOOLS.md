@@ -25,14 +25,14 @@ same commit that changes a tool's status. The tiers are defined in
 | Resize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Rotate and flip | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Blur and sharpen | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Convolve | Planned | |
+| Convolve | Testing | Custom kernels up to 15 x 15. Unit tests |
 | Morphology | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Threshold | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Image arithmetic | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Equalize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Pixel map | Planned | |
+| Pixel map | Testing | Linear, gamma, levels and invert. Unit tests |
 | Sobel | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Regions and geometry | Planned | |
+| Regions and geometry | Testing | Region tool: define, move with a transform, measure. Unit tests |
 | Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Pattern match (correlation) | Testing | Zero-mean NCC, shift only, pyramid search. Unit tests. Rotation and scale search still to do |
 | Pattern match (edge-based) | Planned | PatMax-quality matching is a main risk |
@@ -43,7 +43,7 @@ same commit that changes a tool's status. The tiers are defined in
 | Fit line, circle and ellipse | Testing | Line and circle done, ellipse still to do. Unit tests with synthetic images |
 | Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Golden-template compare | Planned | |
+| Golden-template compare | Testing | Needs aligned images, edge tolerance. Alignment is the job of fixture or pattern match. Unit tests |
 | Point calibration | Testing | Affine from point pairs. The transform tool applies it. Unit tests |
 | ID (barcodes and 2D codes) | Testing | Uses `rxing`. QR and Code 128 read in unit tests. Tests with damaged and small codes still to do |
 | Math, compare and logic | Testing | Three tools: math, compare, logic. Unit tests |

@@ -764,6 +764,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-convolve"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-crop"
 version = "0.0.1"
 dependencies = [
@@ -821,6 +830,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-golden-compare"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-id"
 version = "0.0.1"
 dependencies = [
@@ -859,6 +877,22 @@ name = "tool-pattern-match"
 version = "0.0.1"
 dependencies = [
  "image",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-pixel-map"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-region"
+version = "0.0.1"
+dependencies = [
  "tool-api",
  "vision-ops",
 ]
@@ -974,6 +1008,7 @@ dependencies = [
  "tool-caliper",
  "tool-compare",
  "tool-convert",
+ "tool-convolve",
  "tool-crop",
  "tool-edge-points",
  "tool-equalize",
@@ -981,11 +1016,14 @@ dependencies = [
  "tool-find-line",
  "tool-fit",
  "tool-fixture",
+ "tool-golden-compare",
  "tool-id",
  "tool-logic",
  "tool-math",
  "tool-morphology",
  "tool-pattern-match",
+ "tool-pixel-map",
+ "tool-region",
  "tool-region-stats",
  "tool-resize",
  "tool-rotate",

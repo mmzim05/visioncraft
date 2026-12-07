@@ -50,6 +50,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #8 | Executor | Done, see below. |
 | #9 | Tags | Done, see below. One decision needs the user (see below). |
 | #10 | `vision-ops` and Tier 1 tools | In progress, see below. |
+| #11 | Package store | Started: content-addressed store, manifests, delta, activation, history, log, bundles. See below. |
 | #13 | Drivers | Started: contract, device holder, file and folder camera, acquire tool. See below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
@@ -199,6 +200,24 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   the published device and tag list, discovery for the Devices pane, driver packaging
   as native libraries.
 
+### Packages (#11, started)
+
+`crates/package`:
+
+- `Hash` (SHA-256, lowercase hex), `Manifest` (schema version plus a path-to-hash map, with
+  deterministic JSON; the manifest hash is the package identity), `PackageBuilder`
+  (`add_file`, `add_job`, `build`). Manifest paths are checked: relative, `/` only, no `..`.
+- `Store` on disk (`objects/`, `manifests/`, `state/`): `put`, `put_verified` (for uploads),
+  `get` (verifies the hash), `missing(manifest)` (what a deploy must send), `activate` (only
+  for a complete package; keeps the last 5, writes a deploy log), `rollback` (only to a
+  retained package, by hand), `prune`, `job`.
+- Offline bundles: `export_bundle` and `import_bundle` (a zip of `manifest.json` and
+  `objects/<hash>`); every file is checked against its hash on import, and a bundle that lacks
+  a file is refused whole.
+- Not done: tool libraries per OS and CPU in the package (tool packaging, #25), rename
+  tracking for tags, the activation between scans and the faulted state (runtime, #12), the
+  upload protocol over HTTPS (#12), the pre-deploy review checks.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
@@ -207,7 +226,8 @@ close the issue.
 1. Finish the Tier 1 tools (#10): the list above, starting with those that need no camera.
 2. The rest of the drivers (#13): V4L2 first (no special hardware: any webcam), then the
    GigE Vision and USB3 Vision drivers on the user's cameras, then Modbus TCP and OPC UA.
-3. The runtime (#11, #12, #14): package format and deploy, the service, the operator page.
+3. The runtime (#12, #14): the service (HTTPS, accounts, deploy protocol, states), the
+   operator page. This needs design decisions on the web stack: ask the user first.
 
 ## Log
 

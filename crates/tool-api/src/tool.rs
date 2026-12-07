@@ -183,8 +183,8 @@ pub(crate) mod tests {
                 name: "Scale".to_owned(),
                 category: "Math".to_owned(),
                 keywords: vec!["multiply".to_owned()],
-                inputs: vec![PortSpec::required("value", PortType::Number)],
-                outputs: vec![PortSpec::required("result", PortType::Number)],
+                inputs: vec![PortSpec::required("value", PortType::LReal)],
+                outputs: vec![PortSpec::required("result", PortType::LReal)],
                 params: vec![ParamSpec {
                     name: "factor".to_owned(),
                     label: "Factor".to_owned(),
@@ -210,7 +210,7 @@ pub(crate) mod tests {
             let value = if self.broken {
                 Value::Text("oops".to_owned())
             } else {
-                Value::Number(result)
+                Value::LReal(result)
             };
             Ok(ToolOutput {
                 values: Values::new().with("result", value),
@@ -225,7 +225,7 @@ pub(crate) mod tests {
     #[test]
     fn execute_runs_with_default_params() -> Result<(), ToolError> {
         let tool = Scale::new(1, false);
-        let inputs = Values::new().with("value", Value::Number(21.0));
+        let inputs = Values::new().with("value", Value::LReal(21.0));
         let output = execute(&tool, &inputs, &Params::new())?;
         assert_eq!(output.values.number("result")?, 42.0);
         assert_eq!(output.overlay.len(), 1);
@@ -246,8 +246,8 @@ pub(crate) mod tests {
             Err(ToolError::WrongType { .. })
         ));
         let extra = Values::new()
-            .with("value", Value::Number(1.0))
-            .with("other", Value::Number(1.0));
+            .with("value", Value::LReal(1.0))
+            .with("other", Value::LReal(1.0));
         assert!(matches!(
             execute(&tool, &extra, &Params::new()),
             Err(ToolError::UnknownInput(_))
@@ -257,7 +257,7 @@ pub(crate) mod tests {
     #[test]
     fn execute_rejects_bad_params() {
         let tool = Scale::new(1, false);
-        let inputs = Values::new().with("value", Value::Number(1.0));
+        let inputs = Values::new().with("value", Value::LReal(1.0));
         let params = Params::new().with("factor", ParamValue::Number(500.0));
         assert!(matches!(
             execute(&tool, &inputs, &params),
@@ -268,7 +268,7 @@ pub(crate) mod tests {
     #[test]
     fn execute_catches_a_tool_that_breaks_its_descriptor() {
         let tool = Scale::new(1, true);
-        let inputs = Values::new().with("value", Value::Number(1.0));
+        let inputs = Values::new().with("value", Value::LReal(1.0));
         assert!(matches!(
             execute(&tool, &inputs, &Params::new()),
             Err(ToolError::Contract(_))

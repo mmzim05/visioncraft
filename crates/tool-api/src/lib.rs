@@ -19,6 +19,7 @@ pub use params::{ParamKind, ParamSpec, ParamValue, Params};
 pub use registry::Registry;
 pub use tool::{Descriptor, PortSpec, Tool, ToolOutput, execute};
 pub use value::{
-    Blob, Circle, Edge, Ellipse, Line, Point, PortType, Rect, Region, Transform, Value,
+    Blob, Circle, Edge, Ellipse, IntKind, Integer, Line, Point, PortType, Rect, Region, Transform,
+    Value,
 };
 pub use values::Values;

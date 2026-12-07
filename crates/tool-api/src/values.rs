@@ -40,7 +40,7 @@ impl Values {
             .ok_or_else(|| ToolError::MissingInput(name.to_string()))
     }
 
-    fn wrong_type(name: &str, expected: PortType, value: &Value) -> ToolError {
+    fn wrong_type(name: &str, expected: impl std::fmt::Display, value: &Value) -> ToolError {
         ToolError::WrongType {
             name: name.to_string(),
             expected: expected.to_string(),
@@ -56,11 +56,21 @@ impl Values {
         }
     }
 
-    /// The number stored under `name`.
+    /// The number stored under `name`, as a float. Accepts integers, REAL and LREAL.
     pub fn number(&self, name: &str) -> Result<f64, ToolError> {
         match self.required(name)? {
-            Value::Number(number) => Ok(*number),
-            other => Err(Self::wrong_type(name, PortType::Number, other)),
+            Value::LReal(number) => Ok(*number),
+            Value::Real(number) => Ok(f64::from(*number)),
+            Value::Integer(integer) => Ok(integer.value() as f64),
+            other => Err(Self::wrong_type(name, "a number", other)),
+        }
+    }
+
+    /// The integer stored under `name`, whatever its IEC type.
+    pub fn integer(&self, name: &str) -> Result<i128, ToolError> {
+        match self.required(name)? {
+            Value::Integer(integer) => Ok(integer.value()),
+            other => Err(Self::wrong_type(name, "an integer", other)),
         }
     }
 
@@ -116,11 +126,7 @@ impl Values {
     pub fn list(&self, name: &str) -> Result<&[Value], ToolError> {
         match self.required(name)? {
             Value::List { items, .. } => Ok(items),
-            other => Err(Self::wrong_type(
-                name,
-                PortType::List(Box::new(PortType::Number)),
-                other,
-            )),
+            other => Err(Self::wrong_type(name, "a list", other)),
         }
     }
 
@@ -181,10 +187,11 @@ impl Values {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::value::IntKind;
 
     #[test]
     fn typed_getters_check_the_type() {
-        let values = Values::new().with("level", Value::Number(3.0));
+        let values = Values::new().with("level", Value::LReal(3.0));
         assert_eq!(values.number("level"), Ok(3.0));
         assert!(matches!(
             values.image("level"),
@@ -198,7 +205,7 @@ mod tests {
 
     #[test]
     fn optional_getters_return_none_when_absent() {
-        let values = Values::new().with("roi", Value::Number(1.0));
+        let values = Values::new().with("roi", Value::LReal(1.0));
         assert_eq!(values.opt_number("gain"), Ok(None));
         assert!(values.opt_region("roi").is_err());
     }
@@ -208,6 +215,20 @@ mod tests {
         let list = Value::points(&[Point::new(1.0, 2.0), Point::new(3.0, 4.0)]);
         let values = Values::new().with("p", list);
         assert_eq!(values.points("p")?.len(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn number_reads_every_numeric_type() -> Result<(), ToolError> {
+        let values = Values::new()
+            .with("a", Value::Real(1.5))
+            .with("b", Value::LReal(2.5))
+            .with("c", Value::integer(IntKind::Int, -3)?);
+        assert_eq!(values.number("a")?, 1.5);
+        assert_eq!(values.number("b")?, 2.5);
+        assert_eq!(values.number("c")?, -3.0);
+        assert_eq!(values.integer("c")?, -3);
+        assert!(values.integer("a").is_err());
         Ok(())
     }
 }

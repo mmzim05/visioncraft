@@ -2,6 +2,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::ToolError;
 use crate::image::Image;
 
 /// A position in image or world coordinates. Image `y` grows downward.
@@ -391,16 +392,103 @@ pub struct Edge {
     pub rising: bool,
 }
 
+/// An IEC 61131-3 integer type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IntKind {
+    /// Signed 8-bit.
+    SInt,
+    /// Signed 16-bit.
+    Int,
+    /// Signed 32-bit.
+    DInt,
+    /// Signed 64-bit.
+    LInt,
+    /// Unsigned 8-bit.
+    USInt,
+    /// Unsigned 16-bit.
+    UInt,
+    /// Unsigned 32-bit.
+    UDInt,
+    /// Unsigned 64-bit.
+    ULInt,
+}
+
+impl IntKind {
+    /// The smallest and largest value of the type.
+    pub const fn range(self) -> (i128, i128) {
+        match self {
+            Self::SInt => (i8::MIN as i128, i8::MAX as i128),
+            Self::Int => (i16::MIN as i128, i16::MAX as i128),
+            Self::DInt => (i32::MIN as i128, i32::MAX as i128),
+            Self::LInt => (i64::MIN as i128, i64::MAX as i128),
+            Self::USInt => (0, u8::MAX as i128),
+            Self::UInt => (0, u16::MAX as i128),
+            Self::UDInt => (0, u32::MAX as i128),
+            Self::ULInt => (0, u64::MAX as i128),
+        }
+    }
+
+    /// The IEC name of the type.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::SInt => "SINT",
+            Self::Int => "INT",
+            Self::DInt => "DINT",
+            Self::LInt => "LINT",
+            Self::USInt => "USINT",
+            Self::UInt => "UINT",
+            Self::UDInt => "UDINT",
+            Self::ULInt => "ULINT",
+        }
+    }
+}
+
+/// An integer together with its IEC type. The value always fits the type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Integer {
+    kind: IntKind,
+    value: i128,
+}
+
+impl Integer {
+    /// Builds an integer, failing when the value does not fit the type.
+    pub fn new(kind: IntKind, value: i128) -> Result<Self, ToolError> {
+        let (min, max) = kind.range();
+        if (min..=max).contains(&value) {
+            Ok(Self { kind, value })
+        } else {
+            Err(ToolError::Failed(format!(
+                "{value} does not fit {}",
+                kind.name()
+            )))
+        }
+    }
+
+    /// The IEC type.
+    pub const fn kind(self) -> IntKind {
+        self.kind
+    }
+
+    /// The value.
+    pub const fn value(self) -> i128 {
+        self.value
+    }
+}
+
 /// The type of data a port carries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PortType {
     /// An [`Image`].
     Image,
-    /// A floating-point number.
-    Number,
+    /// An IEC integer type.
+    Integer(IntKind),
+    /// A 32-bit float (REAL).
+    Real,
+    /// A 64-bit float (LREAL).
+    LReal,
     /// A true or false flag.
     Bool,
-    /// A piece of text.
+    /// A piece of text (STRING).
     Text,
     /// A [`Point`].
     Point,
@@ -427,7 +515,9 @@ impl fmt::Display for PortType {
         match self {
             Self::List(item) => write!(formatter, "list<{item}>"),
             Self::Image => formatter.write_str("image"),
-            Self::Number => formatter.write_str("number"),
+            Self::Integer(kind) => formatter.write_str(kind.name()),
+            Self::Real => formatter.write_str("REAL"),
+            Self::LReal => formatter.write_str("LREAL"),
             Self::Bool => formatter.write_str("bool"),
             Self::Text => formatter.write_str("text"),
             Self::Point => formatter.write_str("point"),
@@ -448,8 +538,12 @@ pub enum Value {
     /// An image. Images are not written to job files.
     #[serde(skip)]
     Image(Image),
-    /// A number.
-    Number(f64),
+    /// An integer of an IEC type.
+    Integer(Integer),
+    /// A 32-bit float.
+    Real(f32),
+    /// A 64-bit float.
+    LReal(f64),
     /// A flag.
     Bool(bool),
     /// Text.
@@ -484,7 +578,9 @@ impl Value {
     pub fn port_type(&self) -> PortType {
         match self {
             Self::Image(_) => PortType::Image,
-            Self::Number(_) => PortType::Number,
+            Self::Integer(integer) => PortType::Integer(integer.kind()),
+            Self::Real(_) => PortType::Real,
+            Self::LReal(_) => PortType::LReal,
             Self::Bool(_) => PortType::Bool,
             Self::Text(_) => PortType::Text,
             Self::Point(_) => PortType::Point,
@@ -497,6 +593,11 @@ impl Value {
             Self::Edge(_) => PortType::Edge,
             Self::List { item_type, .. } => PortType::List(Box::new(item_type.clone())),
         }
+    }
+
+    /// Builds an integer value, failing when it does not fit the type.
+    pub fn integer(kind: IntKind, value: i128) -> Result<Self, ToolError> {
+        Ok(Self::Integer(Integer::new(kind, value)?))
     }
 
     /// Builds a list value.
@@ -578,5 +679,23 @@ mod tests {
         let list = Value::points(&[Point::new(1.0, 2.0)]);
         assert_eq!(list.port_type(), PortType::List(Box::new(PortType::Point)));
         assert_eq!(list.port_type().to_string(), "list<point>");
+    }
+
+    #[test]
+    fn integers_must_fit_their_type() -> Result<(), ToolError> {
+        assert!(Integer::new(IntKind::SInt, 127).is_ok());
+        assert!(Integer::new(IntKind::SInt, 128).is_err());
+        assert!(Integer::new(IntKind::UDInt, -1).is_err());
+        assert!(Integer::new(IntKind::ULInt, i128::from(u64::MAX)).is_ok());
+        let value = Value::integer(IntKind::DInt, -5)?;
+        assert_eq!(value.port_type(), PortType::Integer(IntKind::DInt));
+        assert_eq!(value.port_type().to_string(), "DINT");
+        Ok(())
+    }
+
+    #[test]
+    fn real_and_lreal_are_different_types() {
+        assert_eq!(Value::Real(1.0).port_type(), PortType::Real);
+        assert_eq!(Value::LReal(1.0).port_type(), PortType::LReal);
     }
 }

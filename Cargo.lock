@@ -489,6 +489,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-compare"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-convert"
 version = "0.0.1"
 dependencies = [
@@ -509,6 +517,22 @@ name = "tool-equalize"
 version = "0.0.1"
 dependencies = [
  "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-logic"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-math"
+version = "0.0.1"
+dependencies = [
  "tool-api",
  "vision-ops",
 ]
@@ -615,9 +639,12 @@ dependencies = [
  "tool-arithmetic",
  "tool-blob",
  "tool-blur",
+ "tool-compare",
  "tool-convert",
  "tool-crop",
  "tool-equalize",
+ "tool-logic",
+ "tool-math",
  "tool-morphology",
  "tool-region-stats",
  "tool-resize",

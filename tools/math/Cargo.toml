@@ -1,0 +1,16 @@
+[package]
+name = "tool-math"
+description = "VisionCraft tool: math"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tool-api.workspace = true
+vision-ops.workspace = true
+
+[lints]
+workspace = true

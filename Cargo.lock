@@ -470,6 +470,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-blob"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-blur"
 version = "0.0.1"
 dependencies = [
@@ -508,6 +518,14 @@ name = "tool-morphology"
 version = "0.0.1"
 dependencies = [
  "imageproc",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
+name = "tool-region-stats"
+version = "0.0.1"
+dependencies = [
  "tool-api",
  "vision-ops",
 ]
@@ -587,6 +605,25 @@ dependencies = [
  "thiserror",
  "tool-api",
  "uuid",
+]
+
+[[package]]
+name = "visiontools"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+ "tool-arithmetic",
+ "tool-blob",
+ "tool-blur",
+ "tool-convert",
+ "tool-crop",
+ "tool-equalize",
+ "tool-morphology",
+ "tool-region-stats",
+ "tool-resize",
+ "tool-rotate",
+ "tool-sobel",
+ "tool-threshold",
 ]
 
 [[package]]

@@ -1,0 +1,46 @@
+//! The built-in VisionCraft tools, registered in one call.
+
+use tool_api::{Registry, ToolError};
+
+/// Registers every built-in tool in the registry.
+pub fn register_all(registry: &mut Registry) -> Result<(), ToolError> {
+    for tool in [
+        tool_arithmetic::tool(),
+        tool_blob::tool(),
+        tool_blur::tool(),
+        tool_convert::tool(),
+        tool_crop::tool(),
+        tool_equalize::tool(),
+        tool_morphology::tool(),
+        tool_region_stats::tool(),
+        tool_resize::tool(),
+        tool_rotate::tool(),
+        tool_sobel::tool(),
+        tool_threshold::tool(),
+    ] {
+        registry.register(tool)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_registers_with_a_valid_descriptor() -> Result<(), ToolError> {
+        let mut registry = Registry::new();
+        register_all(&mut registry)?;
+        assert_eq!(registry.descriptors().count(), 12);
+        for descriptor in registry.descriptors() {
+            descriptor.validate()?;
+            assert!(descriptor.id.starts_with("vision."), "{}", descriptor.id);
+            assert!(
+                !descriptor.changelog.is_empty(),
+                "{} has no changelog",
+                descriptor.id
+            );
+        }
+        Ok(())
+    }
+}

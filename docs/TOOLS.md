@@ -20,18 +20,18 @@ same commit that changes a tool's status. The tiers are defined in
 | Tool | Status | Notes |
 | --- | --- | --- |
 | Acquire | Planned | Camera settings from the driver's schema |
-| Convert (format and layout) | Planned | |
-| Crop | Planned | |
-| Resize | Planned | |
-| Rotate and flip | Planned | |
-| Blur and sharpen | Planned | |
+| Convert (format and layout) | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Crop | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Resize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Rotate and flip | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Blur and sharpen | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Convolve | Planned | |
-| Morphology | Planned | |
-| Threshold | Planned | |
-| Image arithmetic | Planned | |
-| Equalize | Planned | |
+| Morphology | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Threshold | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Image arithmetic | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Equalize | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Pixel map | Planned | |
-| Sobel | Planned | |
+| Sobel | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Regions and geometry | Planned | |
 | Fixture | Planned | |
 | Pattern match (correlation) | Planned | |
@@ -41,8 +41,8 @@ same commit that changes a tool's status. The tiers are defined in
 | Find line | Planned | |
 | Find circle | Planned | |
 | Fit line, circle and ellipse | Planned | |
-| Blob | Planned | |
-| Region statistics | Planned | |
+| Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Golden-template compare | Planned | |
 | Point calibration | Planned | |
 | ID (barcodes and 2D codes) | Planned | Uses `rxing` |

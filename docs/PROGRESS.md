@@ -49,6 +49,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #7 | `visioncore` | Done, see below. |
 | #8 | Executor | Done, see below. |
 | #9 | Tags | Done, see below. One decision needs the user (see below). |
+| #10 | `vision-ops` and Tier 1 tools | In progress, see below. |
 | #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | all others | | Not started. |
 
@@ -139,12 +140,33 @@ in DESIGN.md as "to be confirmed". Reversible: it is one field on `Node`.
 Not done: statics, temps and constants of function blocks (the tag-like sections of a
 block interface), tag permissions and address mappings (runtime, #12 and #13).
 
+### Tier 1 tools (#10, in progress)
+
+- `crates/vision-ops`: shared image primitives (conversion of any image to 8-bit mono or
+  RGB, to 0..1 floats, region masks). `image` and `imageproc` are used only here and in
+  tool crates that need an algorithm from them.
+- One crate per tool in `tools/<name>`, each exporting `tool()` and an `ID`, built with
+  `tool_api::FnTool`. They depend only on `tool-api` and `vision-ops`. The native-library
+  packaging with `abi_stable` (spike #2) is not done: tools are linked in for now.
+- `crates/visiontools::register_all` registers every built-in tool. A test checks that
+  every descriptor is valid and has a changelog. **Add each new tool to its dependency
+  list and to `register_all`.**
+- Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
+  resize, rotate and flip, convert, image arithmetic, blob, region statistics. Statuses
+  are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
+- Still to build: acquire (needs the drivers, #13), convolve, pixel map, regions and
+  geometry, fixture, pattern match (correlation, then edge-based), caliper, edge points,
+  find line and circle, fit line, circle and ellipse, golden-template compare, point
+  calibration, ID with `rxing`, math, compare and logic.
+- Tools work on 8-bit data for now: other formats are converted to 8-bit first. Native
+  16-bit and float processing is a later improvement.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
-1. `vision-ops` and the Tier 1 tools (#10). Start with the tools that need no camera.
+1. Finish the Tier 1 tools (#10): the list above, starting with those that need no camera.
 2. The camera drivers (#13) need the user's GigE and USB3 Vision cameras (the user has
    both). Decide when to ask for access.
 
@@ -180,3 +202,5 @@ close the issue.
   function blocks and folders.
 - 2026-12-07: #9 done. Data types, tag table, System tags, tag store with end-of-scan
   publishing, retentive carry-over, tag validation, records in `tool-api`.
+- 2026-12-07: #10 started. `vision-ops`, `FnTool`, 12 tools with unit tests, the
+  `visiontools` registry crate.

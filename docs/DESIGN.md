@@ -562,8 +562,9 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Deep learning: the training spike (Burn, fully convolutional crops, edge OCR
   feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
-- Spikes: Monty, GigE Vision and USB3 Vision camera support, Burn training,
-  filter artifact format. Done: stable-ABI tool loading (see `spikes/abi.md`). Signing
+- Spikes: Monty, Burn training, filter artifact format. Done: stable-ABI tool loading
+  (see `spikes/abi.md`) and camera support (`spikes/cameras.md`: `viva-genicam` for GigE
+  Vision and USB3 Vision, `cameleon` as the USB3 fallback). Signing
   and Windows or aarch64 builds of a tool library are still untested.
 - Work is tracked as GitHub issues in this repository, one per area (see
   [PLAN.md](PLAN.md)).

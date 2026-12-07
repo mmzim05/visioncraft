@@ -529,8 +529,8 @@ mod tests {
     use std::sync::Arc;
 
     use tool_api::{
-        Descriptor, ParamKind, ParamSpec, ParamValue, Params, PortSpec, Tool, ToolError,
-        ToolOutput, Values,
+        Descriptor, Environment, ParamKind, ParamSpec, ParamValue, Params, PortSpec, Tool,
+        ToolError, ToolOutput, Values,
     };
 
     use super::*;
@@ -543,7 +543,12 @@ mod tests {
             &self.0
         }
 
-        fn run(&self, _: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+        fn run(
+            &self,
+            _: &Values,
+            _: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
             Ok(ToolOutput::default())
         }
     }

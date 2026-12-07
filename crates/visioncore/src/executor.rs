@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use tool_api::{
-    OverlayItem, ParamKind, ParamSpec, ParamValue, Params, PortType, Registry, Value, Values,
-    execute,
+    Environment, NoEnvironment, OverlayItem, ParamKind, ParamSpec, ParamValue, Params, PortType,
+    Registry, Value, Values, execute_in,
 };
 
 use crate::graph::{Binding, FailurePolicy, Graph, Job, Node, NodeKind, Pin, Subgraph, ToolNode};
@@ -102,6 +102,7 @@ type Outcomes = BTreeMap<NodeId, Outcome>;
 pub struct Executor<'a> {
     job: &'a Job,
     registry: &'a Registry,
+    environment: &'a dyn Environment,
     state: BTreeMap<NodePath, NodeState>,
 }
 
@@ -122,8 +123,17 @@ impl<'a> Executor<'a> {
         Self {
             job,
             registry,
+            environment: &NoEnvironment,
             state: BTreeMap::new(),
         }
+    }
+
+    /// Gives the tools access to devices, such as cameras. Without it a tool that grabs
+    /// images fails.
+    #[must_use]
+    pub fn with_environment(mut self, environment: &'a dyn Environment) -> Self {
+        self.environment = environment;
+        self
     }
 
     /// Runs one scan and reports through `sink`.
@@ -329,7 +339,7 @@ impl<'a> Executor<'a> {
         }
         (scan.sink)(&Event::NodeStarted(path.clone()));
         let started = Instant::now();
-        let output = execute(found.as_ref(), &inputs, &params)
+        let output = execute_in(found.as_ref(), &inputs, &params, self.environment)
             .map_err(|error| Stop::Failed(error.to_string()))?;
         let duration = started.elapsed();
         let overlay = if scan.options.overlays {
@@ -628,7 +638,12 @@ mod tests {
             &self.descriptor
         }
 
-        fn run(&self, inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+        fn run(
+            &self,
+            inputs: &Values,
+            _: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
             self.runs.fetch_add(1, Ordering::SeqCst);
             if self.broken.load(Ordering::SeqCst) {
                 return Err(ToolError::Failed("broken".to_owned()));

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::environment::{Environment, NoEnvironment};
 use crate::error::ToolError;
 use crate::overlay::OverlayItem;
 use crate::params::{ParamSpec, Params};
@@ -138,8 +139,13 @@ pub trait Tool: Send + Sync {
     fn descriptor(&self) -> &Descriptor;
 
     /// Runs the tool. `execute` has already checked the inputs and resolved the
-    /// parameters, so a tool can rely on both.
-    fn run(&self, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError>;
+    /// parameters, so a tool can rely on both. The environment gives access to devices.
+    fn run(
+        &self,
+        inputs: &Values,
+        params: &Params,
+        environment: &dyn Environment,
+    ) -> Result<ToolOutput, ToolError>;
 
     /// Converts parameters saved by an older version of this tool.
     ///
@@ -158,19 +164,37 @@ pub trait Tool: Send + Sync {
     }
 }
 
+type PureFn = fn(&Values, &Params) -> Result<ToolOutput, ToolError>;
+type DeviceFn = fn(&Values, &Params, &dyn Environment) -> Result<ToolOutput, ToolError>;
+
+/// The function a [`FnTool`] runs.
+enum Body {
+    Pure(PureFn),
+    WithDevices(DeviceFn),
+}
+
 /// A tool made from a descriptor and a plain function, for tools that need no state.
 pub struct FnTool {
     descriptor: Descriptor,
-    run: fn(&Values, &Params) -> Result<ToolOutput, ToolError>,
+    body: Body,
 }
 
 impl FnTool {
     /// Builds a tool from its descriptor and its run function.
-    pub const fn new(
-        descriptor: Descriptor,
-        run: fn(&Values, &Params) -> Result<ToolOutput, ToolError>,
-    ) -> Self {
-        Self { descriptor, run }
+    pub const fn new(descriptor: Descriptor, run: PureFn) -> Self {
+        Self {
+            descriptor,
+            body: Body::Pure(run),
+        }
+    }
+
+    /// Builds a tool whose run function also gets the environment, for tools that grab
+    /// images from devices.
+    pub const fn with_devices(descriptor: Descriptor, run: DeviceFn) -> Self {
+        Self {
+            descriptor,
+            body: Body::WithDevices(run),
+        }
     }
 }
 
@@ -179,8 +203,16 @@ impl Tool for FnTool {
         &self.descriptor
     }
 
-    fn run(&self, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-        (self.run)(inputs, params)
+    fn run(
+        &self,
+        inputs: &Values,
+        params: &Params,
+        environment: &dyn Environment,
+    ) -> Result<ToolOutput, ToolError> {
+        match self.body {
+            Body::Pure(run) => run(inputs, params),
+            Body::WithDevices(run) => run(inputs, params, environment),
+        }
     }
 }
 
@@ -241,12 +273,24 @@ fn check_outputs(ports: &[PortSpec], outputs: &Values) -> Result<(), ToolError> 
 }
 
 /// Runs a tool after checking its inputs and parameters, and checks its outputs
-/// against the descriptor afterwards.
+/// against the descriptor afterwards. The tool sees no devices: see [`execute_in`].
 pub fn execute(tool: &dyn Tool, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    execute_in(tool, inputs, params, &NoEnvironment)
+}
+
+/// Like [`execute`], with an environment that gives the tool access to devices.
+pub fn execute_in(
+    tool: &dyn Tool,
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
     let descriptor = tool.descriptor();
     check_inputs(&descriptor.inputs, inputs)?;
     let params = params.resolve(&descriptor.params)?;
-    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tool.run(inputs, &params)));
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        tool.run(inputs, &params, environment)
+    }));
     let output = run.map_err(|_| ToolError::Panicked(descriptor.id.clone()))??;
     check_outputs(&descriptor.outputs, &output.values)?;
     Ok(output)
@@ -313,7 +357,12 @@ pub(crate) mod tests {
             &self.descriptor
         }
 
-        fn run(&self, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+        fn run(
+            &self,
+            inputs: &Values,
+            params: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
             let result = inputs.number("value")? * params.number("factor")?;
             let value = if self.broken {
                 Value::Text("oops".to_owned())
@@ -391,7 +440,12 @@ pub(crate) mod tests {
                 &self.0
             }
 
-            fn run(&self, _: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+            fn run(
+                &self,
+                _: &Values,
+                _: &Params,
+                _: &dyn Environment,
+            ) -> Result<ToolOutput, ToolError> {
                 panic!("boom");
             }
         }

@@ -1,0 +1,24 @@
+//! The contract between VisionCraft and its vision tools.
+//!
+//! A tool describes itself with a [`Descriptor`] and runs as a pure function from
+//! [`Values`] and [`Params`] to [`Values`]. Tools depend only on this crate.
+
+mod error;
+mod image;
+mod overlay;
+mod params;
+mod registry;
+mod tool;
+mod value;
+mod values;
+
+pub use error::ToolError;
+pub use image::{Image, PixelFormat};
+pub use overlay::{OverlayItem, OverlayRole, OverlayShape};
+pub use params::{ParamKind, ParamSpec, ParamValue, Params};
+pub use registry::Registry;
+pub use tool::{Descriptor, PortSpec, Tool, ToolOutput, execute};
+pub use value::{
+    Blob, Circle, Edge, Ellipse, Line, Point, PortType, Rect, Region, Transform, Value,
+};
+pub use values::Values;

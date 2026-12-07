@@ -1,0 +1,213 @@
+use std::collections::BTreeMap;
+
+use crate::error::ToolError;
+use crate::image::Image;
+use crate::value::{Line, Point, PortType, Region, Transform, Value};
+
+/// A set of named values: the inputs a tool receives or the outputs it returns.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Values(BTreeMap<String, Value>);
+
+impl Values {
+    /// An empty set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a value and returns the set, for chaining.
+    pub fn with(mut self, name: &str, value: Value) -> Self {
+        self.insert(name, value);
+        self
+    }
+
+    /// Adds or replaces a value.
+    pub fn insert(&mut self, name: &str, value: Value) {
+        self.0.insert(name.to_string(), value);
+    }
+
+    /// The value stored under `name`.
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.0.get(name)
+    }
+
+    /// Iterates over names and values in name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.0.iter().map(|(name, value)| (name.as_str(), value))
+    }
+
+    fn required(&self, name: &str) -> Result<&Value, ToolError> {
+        self.get(name)
+            .ok_or_else(|| ToolError::MissingInput(name.to_string()))
+    }
+
+    fn wrong_type(name: &str, expected: PortType, value: &Value) -> ToolError {
+        ToolError::WrongType {
+            name: name.to_string(),
+            expected: expected.to_string(),
+            got: value.port_type().to_string(),
+        }
+    }
+
+    /// The image stored under `name`.
+    pub fn image(&self, name: &str) -> Result<&Image, ToolError> {
+        match self.required(name)? {
+            Value::Image(image) => Ok(image),
+            other => Err(Self::wrong_type(name, PortType::Image, other)),
+        }
+    }
+
+    /// The number stored under `name`.
+    pub fn number(&self, name: &str) -> Result<f64, ToolError> {
+        match self.required(name)? {
+            Value::Number(number) => Ok(*number),
+            other => Err(Self::wrong_type(name, PortType::Number, other)),
+        }
+    }
+
+    /// The flag stored under `name`.
+    pub fn flag(&self, name: &str) -> Result<bool, ToolError> {
+        match self.required(name)? {
+            Value::Bool(flag) => Ok(*flag),
+            other => Err(Self::wrong_type(name, PortType::Bool, other)),
+        }
+    }
+
+    /// The text stored under `name`.
+    pub fn text(&self, name: &str) -> Result<&str, ToolError> {
+        match self.required(name)? {
+            Value::Text(text) => Ok(text),
+            other => Err(Self::wrong_type(name, PortType::Text, other)),
+        }
+    }
+
+    /// The point stored under `name`.
+    pub fn point(&self, name: &str) -> Result<Point, ToolError> {
+        match self.required(name)? {
+            Value::Point(point) => Ok(*point),
+            other => Err(Self::wrong_type(name, PortType::Point, other)),
+        }
+    }
+
+    /// The line stored under `name`.
+    pub fn line(&self, name: &str) -> Result<Line, ToolError> {
+        match self.required(name)? {
+            Value::Line(line) => Ok(*line),
+            other => Err(Self::wrong_type(name, PortType::Line, other)),
+        }
+    }
+
+    /// The region stored under `name`.
+    pub fn region(&self, name: &str) -> Result<&Region, ToolError> {
+        match self.required(name)? {
+            Value::Region(region) => Ok(region),
+            other => Err(Self::wrong_type(name, PortType::Region, other)),
+        }
+    }
+
+    /// The transform stored under `name`.
+    pub fn transform(&self, name: &str) -> Result<Transform, ToolError> {
+        match self.required(name)? {
+            Value::Transform(transform) => Ok(*transform),
+            other => Err(Self::wrong_type(name, PortType::Transform, other)),
+        }
+    }
+
+    /// The items of the list stored under `name`.
+    pub fn list(&self, name: &str) -> Result<&[Value], ToolError> {
+        match self.required(name)? {
+            Value::List { items, .. } => Ok(items),
+            other => Err(Self::wrong_type(
+                name,
+                PortType::List(Box::new(PortType::Number)),
+                other,
+            )),
+        }
+    }
+
+    /// The list of points stored under `name`.
+    pub fn points(&self, name: &str) -> Result<Vec<Point>, ToolError> {
+        self.list(name)?
+            .iter()
+            .map(|item| match item {
+                Value::Point(point) => Ok(*point),
+                other => Err(Self::wrong_type(name, PortType::Point, other)),
+            })
+            .collect()
+    }
+
+    /// Like [`Values::image`], but `None` when the value is absent.
+    pub fn opt_image(&self, name: &str) -> Result<Option<&Image>, ToolError> {
+        self.optional(name, Self::image)
+    }
+
+    /// Like [`Values::number`], but `None` when the value is absent.
+    pub fn opt_number(&self, name: &str) -> Result<Option<f64>, ToolError> {
+        self.optional(name, Self::number)
+    }
+
+    /// Like [`Values::point`], but `None` when the value is absent.
+    pub fn opt_point(&self, name: &str) -> Result<Option<Point>, ToolError> {
+        self.optional(name, Self::point)
+    }
+
+    /// Like [`Values::line`], but `None` when the value is absent.
+    pub fn opt_line(&self, name: &str) -> Result<Option<Line>, ToolError> {
+        self.optional(name, Self::line)
+    }
+
+    /// Like [`Values::region`], but `None` when the value is absent.
+    pub fn opt_region(&self, name: &str) -> Result<Option<&Region>, ToolError> {
+        self.optional(name, Self::region)
+    }
+
+    /// Like [`Values::transform`], but `None` when the value is absent.
+    pub fn opt_transform(&self, name: &str) -> Result<Option<Transform>, ToolError> {
+        self.optional(name, Self::transform)
+    }
+
+    fn optional<'a, T>(
+        &'a self,
+        name: &str,
+        getter: fn(&'a Self, &str) -> Result<T, ToolError>,
+    ) -> Result<Option<T>, ToolError> {
+        if self.0.contains_key(name) {
+            getter(self, name).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_getters_check_the_type() {
+        let values = Values::new().with("level", Value::Number(3.0));
+        assert_eq!(values.number("level"), Ok(3.0));
+        assert!(matches!(
+            values.image("level"),
+            Err(ToolError::WrongType { .. })
+        ));
+        assert_eq!(
+            values.number("missing"),
+            Err(ToolError::MissingInput("missing".to_string()))
+        );
+    }
+
+    #[test]
+    fn optional_getters_return_none_when_absent() {
+        let values = Values::new().with("roi", Value::Number(1.0));
+        assert_eq!(values.opt_number("gain"), Ok(None));
+        assert!(values.opt_region("roi").is_err());
+    }
+
+    #[test]
+    fn points_collects_a_point_list() -> Result<(), ToolError> {
+        let list = Value::points(&[Point::new(1.0, 2.0), Point::new(3.0, 4.0)]);
+        let values = Values::new().with("p", list);
+        assert_eq!(values.points("p")?.len(), 2);
+        Ok(())
+    }
+}

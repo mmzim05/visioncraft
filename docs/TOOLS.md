@@ -45,7 +45,7 @@ same commit that changes a tool's status. The tiers are defined in
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Golden-template compare | Planned | |
 | Point calibration | Testing | Affine from point pairs. The transform tool applies it. Unit tests |
-| ID (barcodes and 2D codes) | Planned | Uses `rxing` |
+| ID (barcodes and 2D codes) | Testing | Uses `rxing`. QR and Code 128 read in unit tests. Tests with damaged and small codes still to do |
 | Math, compare and logic | Testing | Three tools: math, compare, logic. Unit tests |
 
 ## Tier 2

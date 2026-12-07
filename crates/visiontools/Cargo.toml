@@ -23,6 +23,7 @@ tool-find-circle = { path = "../../tools/find-circle" }
 tool-find-line = { path = "../../tools/find-line" }
 tool-fit = { path = "../../tools/fit" }
 tool-fixture = { path = "../../tools/fixture" }
+tool-id = { path = "../../tools/id" }
 tool-logic = { path = "../../tools/logic" }
 tool-math = { path = "../../tools/math" }
 tool-morphology = { path = "../../tools/morphology" }

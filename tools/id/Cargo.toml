@@ -1,0 +1,20 @@
+[package]
+name = "tool-id"
+description = "VisionCraft tool: read barcodes and 2D codes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+rxing = { version = "0.9", default-features = false, features = ["decoders", "full_barcode_format_support", "multi_barcode_readers", "encoding_rs"] }
+tool-api.workspace = true
+vision-ops.workspace = true
+
+[dev-dependencies]
+rxing = { version = "0.9", default-features = false, features = ["decoders", "encoders", "full_barcode_format_support", "multi_barcode_readers", "encoding_rs"] }
+
+[lints]
+workspace = true

@@ -19,6 +19,7 @@ pub fn register_all(registry: &mut Registry) -> Result<(), ToolError> {
         tool_find_line::tool(),
         tool_fit::tool(),
         tool_fixture::tool(),
+        tool_id::tool(),
         tool_logic::tool(),
         tool_math::tool(),
         tool_morphology::tool(),
@@ -43,7 +44,7 @@ mod tests {
     fn every_tool_registers_with_a_valid_descriptor() -> Result<(), ToolError> {
         let mut registry = Registry::new();
         register_all(&mut registry)?;
-        assert_eq!(registry.descriptors().count(), 24);
+        assert_eq!(registry.descriptors().count(), 25);
         for descriptor in registry.descriptors() {
             descriptor.validate()?;
             assert!(descriptor.id.starts_with("vision."), "{}", descriptor.id);

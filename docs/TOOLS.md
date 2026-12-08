@@ -48,7 +48,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Pattern match (edge-based) | Testing | Edge-direction matching with angle and scale search, pyramid, sub-pixel position, occlusion tolerant, optional polarity change. Synthetic-scene tests only: not yet checked on real images, so PatMax quality is unproven |
 | Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Find line | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Find line | Testing | Unit tests with synthetic images; finds the bottom edge of the real circuit-board photograph to within 3 degrees and 8 pixels (truth read off an enlarged crop). Golden-image tests still to do |
 | Find circle | Testing | Unit tests with synthetic images; finds the big coin of the real coins photograph to within 6 pixels (center and radius read off the picture). Golden-image tests still to do |
 | Fit line, circle and ellipse | Testing | Line, circle and ellipse. Unit tests with synthetic images |
 | Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |

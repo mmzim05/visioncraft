@@ -12,6 +12,7 @@ publish = false
 argon2 = "0.6"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
 package.workspace = true
 runtime.workspace = true
 serde.workspace = true
@@ -20,13 +21,13 @@ sha2 = "0.11"
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
 tool-api.workspace = true
+vision-ops.workspace = true
 visioncore.workspace = true
 
 [dev-dependencies]
 devices.workspace = true
 driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
-image = { version = "0.25", default-features = false, features = ["png"] }
 tool-acquire = { path = "../../tools/acquire" }
 tool-blob = { path = "../../tools/blob" }
 tool-threshold = { path = "../../tools/threshold" }

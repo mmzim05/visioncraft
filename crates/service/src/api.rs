@@ -27,6 +27,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/status", get(status))
         .route("/api/state", post(set_state))
         .route("/api/scan", post(scan))
+        .route("/api/image/last", get(last_image))
+        .route("/api/overlay/last", get(last_overlay))
         .route("/api/tags", get(tags))
         .route("/api/tags/{id}", put(write_tag))
         .route("/api/deploy/plan", post(plan))
@@ -431,4 +433,53 @@ async fn make_token(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .create_token(&body.role)?;
     Ok(Json(serde_json::json!({ "token": token })))
+}
+
+/// The last image as a PNG: the open image endpoint, so any HMI can show the camera.
+async fn last_image(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Response, ApiError> {
+    authorize(&app, &headers, Permission::ViewImages)?;
+    let png = blocking(&app, |app| {
+        let frame = app.runtime.last_frame().ok_or_else(|| {
+            ApiError(
+                StatusCode::NOT_FOUND,
+                "no scan has made an image yet".to_owned(),
+            )
+        })?;
+        let broken = |error: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, error);
+        let image = frame.image().map_err(|error| broken(error.to_string()))?;
+        let rgb = vision_ops::to_rgb8(image).map_err(|error| broken(error.to_string()))?;
+        let mut bytes = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut bytes),
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|error| broken(error.to_string()))?;
+        Ok((frame.scan, bytes))
+    })
+    .await?;
+    Ok((
+        [
+            ("content-type", "image/png".to_owned()),
+            ("x-scan", png.0.to_string()),
+        ],
+        png.1,
+    )
+        .into_response())
+}
+
+/// The overlay of the last scan, as data, to draw over the image.
+async fn last_overlay(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ViewImages)?;
+    let frame = app.runtime.last_frame().ok_or_else(|| {
+        ApiError(
+            StatusCode::NOT_FOUND,
+            "no scan has made an image yet".to_owned(),
+        )
+    })?;
+    Ok(Json(
+        serde_json::json!({ "scan": frame.scan, "overlay": frame.overlay }),
+    ))
 }

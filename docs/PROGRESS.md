@@ -418,6 +418,9 @@ login sessions (12 h, in memory), access tokens for tools (persisted as SHA-256 
 files), `PUT objects/{hash}` (verified), `deploy/activate` (needs `confirm` when activated),
 `packages`, `packages/{id}/rollback`, `roles`, `accounts`, `tokens`. Each call checks the
 permission of the caller's role. Tests send requests straight to the router.
+`GET /api/image/last` (PNG, header `x-scan`) and `GET /api/overlay/last` (JSON) are the open image
+endpoint, behind the `view_images` permission; the runtime keeps the last scan's last image (still on
+the GPU until asked for) and every node's overlay (`Runtime::last_frame`).
 Not done: HTTPS (see the open question below), the self-signed certificate and its fingerprint,
 the WebSocket, the operator page, the image endpoint, per-tag write permissions, the pre-deploy
 review checks, a lost-password reset, login rate limiting, a binary.

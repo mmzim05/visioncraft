@@ -350,7 +350,9 @@ first, and it must be very fast.
   control API, the WebSocket for live watching and the read-only web page. The
   web page files are embedded in the binary.
 - **Web stack** (decided by the user on 2026-12-07): `axum` on `tokio`, with `rustls`
-  for HTTPS (no OpenSSL, no C compiler). The scan loop runs on its own plain thread, not
+  for HTTPS (no OpenSSL). The crypto backend of `rustls` is still to be chosen: `ring` and
+  `aws-lc-rs` compile C or assembly at build time, a pure-Rust backend is young (open
+  question for the maintainer, see PROGRESS.md). The scan loop runs on its own plain thread, not
   on the async runtime, so scan timing does not depend on the web server.
 - **Programs:** a runtime holds several programs and can switch between them. A
   program is a manifest in the content-addressed store. A switch is activated

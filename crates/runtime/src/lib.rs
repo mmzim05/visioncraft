@@ -17,9 +17,11 @@ use std::time::Duration;
 use devices::{CameraConfig, Devices};
 use driver_api::DriverRegistry;
 use package::{Hash, Store};
-use tool_api::{Registry, Value};
+use tool_api::{Image, OverlayItem, Registry, ToolError, Value, Values};
 use vision_gpu::{BUNDLE_PATH, Gpu, KernelBundle, Preference};
-use visioncore::{Executor, Job, ScanOptions, StoreError, TagId, TagStore, carry_over, validate};
+use visioncore::{
+    Event, Executor, Job, ScanOptions, StoreError, TagId, TagStore, carry_over, validate,
+};
 
 /// Whether automatic triggers are accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +111,29 @@ pub struct ScanReport {
     pub first_failure: Option<(String, String)>,
 }
 
+/// What the last scan showed: its last image and the overlay of every node.
+///
+/// The image may still be on the GPU: it is read back only when someone asks for it.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    /// The scan this comes from.
+    pub scan: u64,
+    image: Values,
+    /// The overlay items of all nodes, in the order the nodes ran.
+    pub overlay: Vec<OverlayItem>,
+}
+
+impl Frame {
+    /// The image, in host memory.
+    ///
+    /// # Errors
+    ///
+    /// The image could not be read back from the GPU.
+    pub fn image(&self) -> Result<&Image, ToolError> {
+        self.image.image("image")
+    }
+}
+
 /// A program ready to run.
 struct Program {
     id: Hash,
@@ -131,6 +156,7 @@ struct Shared {
     active: Option<Hash>,
     tags: BTreeMap<TagId, Value>,
     kernels_prepared: bool,
+    frame: Option<Arc<Frame>>,
 }
 
 /// A runtime: packages, devices, a GPU and a scan thread.
@@ -298,6 +324,12 @@ impl Runtime {
         let _ = self.commands.send(Command::Continuous(on));
     }
 
+    /// The last image and overlays, if a scan produced an image.
+    #[must_use]
+    pub fn last_frame(&self) -> Option<Arc<Frame>> {
+        locked(&self.shared).frame.clone()
+    }
+
     /// The values of all tags as of the end of the last scan.
     #[must_use]
     pub fn tags(&self) -> BTreeMap<TagId, Value> {
@@ -406,11 +438,39 @@ fn serve(
     let mut scans = 0_u64;
     let mut continuous = false;
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
-        let summary = executor.scan(tags.snapshot(), ScanOptions::default(), &mut |_| {});
+        let mut image: Option<Value> = None;
+        let mut overlay: Vec<OverlayItem> = Vec::new();
+        let summary = executor.scan(
+            tags.snapshot(),
+            ScanOptions { overlays: true },
+            &mut |event| {
+                if let Event::NodeFinished(report) = event {
+                    if let Some(found) = report
+                        .outputs
+                        .as_ref()
+                        .and_then(|outputs| outputs.get("image"))
+                        .filter(|value| matches!(value, Value::Image(_) | Value::Device(_)))
+                    {
+                        image = Some(found.clone());
+                    }
+                    overlay.extend(report.overlay.iter().cloned());
+                }
+            },
+        );
         let refused: Vec<StoreError> = tags.end_scan(&job.tags, &job.types, &summary);
         drop(refused);
         *scans += 1;
-        locked(shared).tags = tags.snapshot().clone();
+        {
+            let mut shared = locked(shared);
+            shared.tags = tags.snapshot().clone();
+            shared.frame = image.map(|image| {
+                Arc::new(Frame {
+                    scan: *scans,
+                    image: Values::new().with("image", image),
+                    overlay,
+                })
+            });
+        }
         ScanReport {
             number: *scans,
             duration: summary.duration,

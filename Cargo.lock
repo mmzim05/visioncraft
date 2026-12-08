@@ -1607,6 +1607,7 @@ dependencies = [
  "tool-threshold",
  "tower",
  "vision-gpu",
+ "vision-ops",
  "visioncore",
 ]
 

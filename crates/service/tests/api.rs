@@ -436,6 +436,24 @@ async fn deploy_uploads_only_what_is_missing_then_runs_and_rolls_back() -> TestR
         tags[tag.to_string()],
         serde_json::to_value(Value::integer(IntKind::DInt, 1)?)?
     );
+    // The open image endpoint gives the last image as a PNG, and the overlay as data.
+    let request = Request::builder()
+        .uri("/api/image/last")
+        .header("authorization", format!("Bearer {admin}"))
+        .body(Body::empty())?;
+    let response = rig.router.clone().oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-type"], "image/png");
+    let bytes = response.into_body().collect().await?.to_bytes();
+    assert_eq!(&bytes[..4], &[0x89, b'P', b'N', b'G']);
+    let decoded = image::load_from_memory(&bytes)?;
+    assert_eq!((decoded.width(), decoded.height()), (40, 30));
+    let (status, overlay) = call(&rig, "GET", "/api/overlay/last", Some(&admin), None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !overlay["overlay"].as_array().ok_or("overlay")?.is_empty(),
+        "{overlay}"
+    );
     // Writing a tag checks its type.
     let uri = format!("/api/tags/{tag}");
     let (status, _) = call(

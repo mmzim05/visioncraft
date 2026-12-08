@@ -296,10 +296,7 @@ impl Runtime {
         let job = self.store.job(&manifest)?;
         let problems = validate(&job, &self.tools);
         if !problems.is_empty() {
-            let text: Vec<String> = problems
-                .iter()
-                .map(|problem| format!("{problem:?}"))
-                .collect();
+            let text: Vec<String> = problems.iter().map(|problem| problem.to_string()).collect();
             return Err(RuntimeError::Program(text.join("; ")));
         }
         let mut prepared = false;

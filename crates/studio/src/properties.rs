@@ -2,7 +2,7 @@
 //! descriptor.
 
 use eframe::egui::{self, Ui};
-use tool_api::{Descriptor, ParamKind, ParamSpec, ParamValue, PortType};
+use tool_api::{Descriptor, ParamKind, ParamSpec, ParamValue, PortType, Region};
 use visioncore::{Binding, DataType, NodeId, NodeKind};
 
 use crate::project::Project;
@@ -141,11 +141,179 @@ fn edit(ui: &mut Ui, spec: &ParamSpec, current: &ParamValue, name: egui::Id) -> 
             combo.response.labelled_by(name);
             (edited != *value).then_some(ParamValue::Choice(edited))
         }
+        (ParamKind::Point, ParamValue::Point(point)) => {
+            let mut edited = *point;
+            let changed = ui.vertical(|ui| point_row(ui, &mut edited, "point")).inner;
+            changed.then_some(ParamValue::Point(edited))
+        }
+        (ParamKind::Line, ParamValue::Line(line)) => {
+            let mut edited = *line;
+            let changed = ui
+                .vertical(|ui| {
+                    let first = point_row(ui, &mut edited.a, "start");
+                    let second = point_row(ui, &mut edited.b, "end");
+                    first || second
+                })
+                .inner;
+            changed.then_some(ParamValue::Line(edited))
+        }
+        (ParamKind::Circle, ParamValue::Circle(circle)) => {
+            let mut edited = *circle;
+            let changed = ui
+                .vertical(|ui| {
+                    let moved = point_row(ui, &mut edited.center, "center");
+                    let sized = number(ui, &mut edited.radius, "radius", 1.0);
+                    edited.radius = edited.radius.max(1.0);
+                    moved || sized
+                })
+                .inner;
+            changed.then_some(ParamValue::Circle(edited))
+        }
+        (ParamKind::Region, ParamValue::Region(region)) => {
+            let mut edited = region.clone();
+            let changed = ui.vertical(|ui| region_editor(ui, &mut edited)).inner;
+            changed.then_some(ParamValue::Region(edited))
+        }
         _ => {
-            // Points, lines, circles and regions are edited on the image; settings come from the
-            // device. Until those editors exist the value is shown as it is.
+            // Settings come from the device. Until that editor exists the value is shown as it is.
             ui.weak(format!("{current:?}"));
             None
         }
+    }
+}
+
+/// A number the user drags or types, named for screen readers. Returns whether it changed.
+fn number(ui: &mut Ui, value: &mut f64, name: &str, speed: f64) -> bool {
+    let response = ui.add(
+        egui::DragValue::new(value)
+            .speed(speed)
+            .prefix(format!("{name} ")),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, name.to_owned()));
+    response.changed()
+}
+
+/// The two coordinates of a point on one line.
+fn point_row(ui: &mut Ui, point: &mut tool_api::Point, name: &str) -> bool {
+    ui.horizontal(|ui| {
+        let x = number(ui, &mut point.x, &format!("{name} x"), 1.0);
+        let y = number(ui, &mut point.y, &format!("{name} y"), 1.0);
+        x || y
+    })
+    .inner
+}
+
+/// The shape of a region and its numbers. Returns whether anything changed.
+fn region_editor(ui: &mut Ui, region: &mut Region) -> bool {
+    let mut changed = false;
+    let name = |region: &Region| match region {
+        Region::Rect(_) => "Rectangle",
+        Region::Ellipse(_) => "Ellipse",
+        Region::Ring { .. } => "Ring",
+        Region::Polygon(_) => "Polygon",
+    };
+    let shape = egui::ComboBox::from_id_salt("region-shape")
+        .selected_text(name(region))
+        .show_ui(ui, |ui| {
+            for wanted in ["Rectangle", "Ellipse", "Ring"] {
+                if ui
+                    .selectable_label(name(region) == wanted, wanted)
+                    .clicked()
+                    && name(region) != wanted
+                {
+                    *region = reshape(region, wanted);
+                    changed = true;
+                }
+            }
+        });
+    shape.response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Region shape".to_owned())
+    });
+    match region {
+        Region::Rect(rect) => {
+            changed |= point_row(ui, &mut rect.center, "center");
+            changed |= number(ui, &mut rect.width, "width", 1.0);
+            changed |= number(ui, &mut rect.height, "height", 1.0);
+            changed |= number(ui, &mut rect.angle_deg, "angle", 0.5);
+            rect.width = rect.width.max(1.0);
+            rect.height = rect.height.max(1.0);
+        }
+        Region::Ellipse(ellipse) => {
+            changed |= point_row(ui, &mut ellipse.center, "center");
+            changed |= number(ui, &mut ellipse.radius_x, "radius x", 1.0);
+            changed |= number(ui, &mut ellipse.radius_y, "radius y", 1.0);
+            changed |= number(ui, &mut ellipse.angle_deg, "angle", 0.5);
+            ellipse.radius_x = ellipse.radius_x.max(1.0);
+            ellipse.radius_y = ellipse.radius_y.max(1.0);
+        }
+        Region::Ring {
+            center,
+            inner_radius,
+            outer_radius,
+        } => {
+            changed |= point_row(ui, center, "center");
+            changed |= number(ui, inner_radius, "inner radius", 1.0);
+            changed |= number(ui, outer_radius, "outer radius", 1.0);
+            *inner_radius = inner_radius.max(0.0);
+            *outer_radius = outer_radius.max(*inner_radius + 1.0);
+        }
+        Region::Polygon(points) => {
+            ui.weak(format!("{} corners: drag them on the image", points.len()));
+        }
+    }
+    changed
+}
+
+/// The region of another shape with the same center and about the same size.
+fn reshape(region: &Region, wanted: &str) -> Region {
+    let (center, half_w, half_h, angle) = match region {
+        Region::Rect(rect) => (
+            rect.center,
+            rect.width / 2.0,
+            rect.height / 2.0,
+            rect.angle_deg,
+        ),
+        Region::Ellipse(ellipse) => (
+            ellipse.center,
+            ellipse.radius_x,
+            ellipse.radius_y,
+            ellipse.angle_deg,
+        ),
+        Region::Ring {
+            center,
+            outer_radius,
+            ..
+        } => (*center, *outer_radius, *outer_radius, 0.0),
+        Region::Polygon(points) => {
+            let count = points.len().max(1) as f64;
+            let center = tool_api::Point::new(
+                points.iter().map(|point| point.x).sum::<f64>() / count,
+                points.iter().map(|point| point.y).sum::<f64>() / count,
+            );
+            (center, 20.0, 20.0, 0.0)
+        }
+    };
+    match wanted {
+        "Ellipse" => Region::Ellipse(tool_api::Ellipse {
+            center,
+            radius_x: half_w,
+            radius_y: half_h,
+            angle_deg: angle,
+        }),
+        "Ring" => {
+            let outer = half_w.max(half_h).max(2.0);
+            Region::Ring {
+                center,
+                inner_radius: outer / 2.0,
+                outer_radius: outer,
+            }
+        }
+        _ => Region::Rect(tool_api::Rect {
+            center,
+            width: half_w * 2.0,
+            height: half_h * 2.0,
+            angle_deg: angle,
+        }),
     }
 }

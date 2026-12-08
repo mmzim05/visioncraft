@@ -2,6 +2,8 @@
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use tool_api::ParamKind;
+use visioncore::{Binding, Node, NodeKind};
 
 /// What a pane shows. The user can change what an area shows, so a layout stores only these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +100,75 @@ impl Behavior {
         }
     }
 
+    /// The geometry parameters of the selected node, which the image pane lets the user drag.
+    fn edit_targets(&self) -> Vec<crate::geometry::Target> {
+        let Some(node) = self
+            .graph
+            .selected
+            .and_then(|id| self.project.job.graph.nodes.get(&id))
+        else {
+            return Vec::new();
+        };
+        let (Some(descriptor), NodeKind::Tool(tool)) =
+            (self.project.descriptor_of(node), &node.kind)
+        else {
+            return Vec::new();
+        };
+        descriptor
+            .params
+            .iter()
+            .filter(|spec| {
+                matches!(
+                    spec.kind,
+                    ParamKind::Point | ParamKind::Line | ParamKind::Circle | ParamKind::Region
+                )
+            })
+            .map(|spec| crate::geometry::Target {
+                param: spec.name.clone(),
+                value: match tool.params.get(&spec.name) {
+                    Some(Binding::Literal(value)) => value.clone(),
+                    _ => spec.default.clone(),
+                },
+            })
+            .collect()
+    }
+
+    /// Applies a handle the user dragged to the selected node's parameter.
+    fn apply_handle_edit(&mut self, edit: &crate::geometry::HandleEdit) {
+        let Some(id) = self.graph.selected else {
+            return;
+        };
+        let Some(node) = self.project.job.graph.nodes.get(&id) else {
+            return;
+        };
+        let default = self
+            .project
+            .descriptor_of(node)
+            .and_then(|descriptor| {
+                descriptor
+                    .params
+                    .iter()
+                    .find(|spec| spec.name == edit.param)
+            })
+            .map(|spec| spec.default.clone());
+        if let Some(Node {
+            kind: NodeKind::Tool(tool),
+            ..
+        }) = self.project.job.graph.nodes.get_mut(&id)
+        {
+            let mut value = match tool.params.get(&edit.param) {
+                Some(Binding::Literal(value)) => value.clone(),
+                _ => match default {
+                    Some(value) => value,
+                    None => return,
+                },
+            };
+            crate::geometry::move_handle(&mut value, edit.handle, edit.to);
+            tool.params
+                .insert(edit.param.clone(), Binding::Literal(value));
+        }
+    }
+
     /// The tool list: a search box, and a click on a tool adds it to the program.
     fn show_tools(&mut self, ui: &mut egui::Ui) {
         let label = ui.label("Search tools").id;
@@ -173,7 +244,12 @@ impl egui_tiles::Behavior<Pane> for Behavior {
             .show(ui, |ui| match pane {
                 Pane::Tools => self.show_tools(ui),
                 Pane::NodeEditor => self.graph.show(ui, &mut self.project),
-                Pane::Viewer => self.viewer.show(ui, &self.palette),
+                Pane::Viewer => {
+                    let targets = self.edit_targets();
+                    if let Some(edit) = self.viewer.show(ui, &self.palette, &targets) {
+                        self.apply_handle_edit(&edit);
+                    }
+                }
                 Pane::Log => {
                     egui::ScrollArea::vertical()
                         .stick_to_bottom(true)

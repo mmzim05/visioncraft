@@ -491,6 +491,13 @@ magnified), dragging pans, a double click fits the picture; a readout shows the 
 cursor. **Run continuously** (toolbar toggle): about 30 scans a second, the program is packaged only
 when it changed (`LocalRun` compares the job), so editing a parameter takes effect on the next scan;
 only failures go to the log, the toolbar shows the last scan.
+**On-image editing** (`geometry.rs`): the geometry parameters (point, line, circle, region: rectangle,
+ellipse, ring, polygon) of the selected node are drawn over the image with square handles; dragging a
+handle changes the parameter (`move_handle`: sizes never drop below one pixel, a ring keeps
+inner < outer, the rectangle and ellipse width handle also turns the shape). The Properties pane has
+the same numbers as drag values (and a shape switch for regions), so exact values can be typed.
+Not done: creating a polygon, adding and deleting polygon corners, snapping, editing when the selected
+node's region is wired from another node, undo.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
 **Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic

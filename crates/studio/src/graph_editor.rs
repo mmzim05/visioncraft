@@ -92,7 +92,7 @@ impl GraphEditor {
         self.snarl.wires().count()
     }
 
-    /// Adds a node for a tool to the project and draws it to the right of the others.
+    /// Adds a node for a tool to the project and draws it in the next free place of the grid.
     ///
     /// # Errors
     ///
@@ -103,17 +103,12 @@ impl GraphEditor {
         tool_id: &str,
     ) -> Result<NodeId, crate::EditError> {
         let node = project.add_tool(tool_id)?;
-        let right = self
-            .snarl
-            .nodes_pos_ids()
-            .map(|(_, position, _)| position.x)
-            .fold(f32::NEG_INFINITY, f32::max);
-        let x = if right.is_finite() {
-            right + 150.0
-        } else {
-            20.0
-        };
-        self.snarl.insert_node(Pos2::new(x, 60.0), node);
+        // A grid of three columns and three rows, which is what the editor shows at first, so the
+        // new node is always in view.
+        let slot = self.snarl.nodes_pos_ids().count();
+        let (column, row) = (slot % 3, (slot / 3) % 3);
+        let at = Pos2::new(20.0 + 150.0 * column as f32, 60.0 + 90.0 * row as f32);
+        self.snarl.insert_node(at, node);
         self.selected = Some(node);
         Ok(node)
     }

@@ -3,6 +3,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui, Vec2};
 use tool_api::{Image, OverlayItem, OverlayRole, OverlayShape, Point, Region};
 
+use crate::geometry::{self, HandleEdit, Target};
 use crate::theme::Palette;
 
 /// How far the picture is zoomed and moved: zoom 1 fits the picture to the pane.
@@ -43,6 +44,8 @@ pub struct ImageViewer {
     size: (u32, u32),
     overlay: Vec<OverlayItem>,
     view: View,
+    /// The handle being dragged: which target, which handle.
+    grab: Option<(usize, usize)>,
     /// The scan the picture comes from.
     pub scan: u64,
 }
@@ -115,11 +118,18 @@ impl ImageViewer {
     }
 
     /// Draws the picture and the overlays over it. The wheel zooms around the cursor, dragging
-    /// moves the picture and a double click fits it to the pane again.
-    pub fn show(&mut self, ui: &mut Ui, palette: &Palette) {
+    /// moves the picture and a double click fits it to the pane again. The `targets` are the
+    /// geometry parameters of the selected node: they are drawn with handles, and dragging a handle
+    /// returns the edit instead of moving the picture.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        palette: &Palette,
+        targets: &[Target],
+    ) -> Option<HandleEdit> {
         let Some(texture) = &self.texture else {
             ui.colored_label(palette.muted, "Run the program to see its image here.");
-            return;
+            return None;
         };
         let texture_id = texture.id();
         let (area, response) =
@@ -135,23 +145,10 @@ impl ImageViewer {
                     .zoom_about(cursor - area.center(), (wheel * 0.004).exp());
             }
         }
-        if response.dragged() {
-            self.view.pan += response.drag_delta();
-        }
-        if response.double_clicked() {
-            self.view = View::default();
-        }
         let scale = fit * self.view.zoom;
         let rect = Rect::from_center_size(
             area.center() + self.view.pan,
             Vec2::new(width * scale, height * scale),
-        );
-        let painter = ui.painter().with_clip_rect(area);
-        painter.image(
-            texture_id,
-            rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
         );
         let to_screen = |point: Point| {
             Pos2::new(
@@ -159,8 +156,68 @@ impl ImageViewer {
                 rect.min.y + point.y as f32 * scale,
             )
         };
+        let to_image = |pos: Pos2| {
+            Point::new(
+                f64::from((pos.x - rect.min.x) / scale),
+                f64::from((pos.y - rect.min.y) / scale),
+            )
+        };
+        let mut edit = None;
+        // A drag starts a few points after the press: look for the handle where the press was.
+        if response.drag_started()
+            && let Some(pos) = ui.input(|input| input.pointer.press_origin())
+        {
+            self.grab = nearest_handle(targets, pos, &to_screen);
+        }
+        if response.dragged() {
+            match (self.grab, response.interact_pointer_pos()) {
+                (Some((target, handle)), Some(pos)) if target < targets.len() => {
+                    edit = Some(HandleEdit {
+                        param: targets[target].param.clone(),
+                        handle,
+                        to: to_image(pos),
+                    });
+                }
+                (Some(_), _) => {}
+                (None, _) => self.view.pan += response.drag_delta(),
+            }
+        }
+        if response.drag_stopped() {
+            self.grab = None;
+        }
+        if response.double_clicked() {
+            self.view = View::default();
+        }
+        let painter = ui.painter().with_clip_rect(area);
+        painter.image(
+            texture_id,
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
         for item in &self.overlay {
             draw(&painter, item, &to_screen);
+        }
+        for (index, target) in targets.iter().enumerate() {
+            if let Some(shape) = geometry::shape(&target.value) {
+                let item = OverlayItem {
+                    role: OverlayRole::Search,
+                    shape,
+                };
+                draw(&painter, &item, &to_screen);
+            }
+            for (handle, point) in geometry::handles(&target.value).into_iter().enumerate() {
+                let held = self.grab == Some((index, handle));
+                let size = if held { 11.0 } else { 8.0 };
+                let square = Rect::from_center_size(to_screen(point), Vec2::splat(size));
+                painter.rect_filled(square, 1.0, role_color(OverlayRole::Search));
+                painter.rect_stroke(
+                    square,
+                    1.0,
+                    Stroke::new(1.0, Color32::BLACK),
+                    egui::StrokeKind::Outside,
+                );
+            }
         }
         // The pixel under the cursor, for reading positions off the picture.
         if let Some(cursor) = response.hover_pos() {
@@ -178,6 +235,7 @@ impl ImageViewer {
                 );
             }
         }
+        edit
     }
 
     /// The zoom, 1 being the picture fitted to the pane.
@@ -185,6 +243,25 @@ impl ImageViewer {
     pub const fn zoom(&self) -> f32 {
         self.view.zoom
     }
+}
+
+/// The handle within reach of a click, the nearest one.
+fn nearest_handle(
+    targets: &[Target],
+    pos: Pos2,
+    to_screen: &impl Fn(Point) -> Pos2,
+) -> Option<(usize, usize)> {
+    const REACH: f32 = 10.0;
+    let mut best: Option<(f32, (usize, usize))> = None;
+    for (target, found) in targets.iter().enumerate() {
+        for (handle, point) in geometry::handles(&found.value).into_iter().enumerate() {
+            let distance = to_screen(point).distance(pos);
+            if distance <= REACH && best.is_none_or(|(nearest, _)| distance < nearest) {
+                best = Some((distance, (target, handle)));
+            }
+        }
+    }
+    best.map(|(_, which)| which)
 }
 
 fn draw(painter: &egui::Painter, item: &OverlayItem, to_screen: &impl Fn(Point) -> Pos2) {

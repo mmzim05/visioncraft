@@ -6,6 +6,7 @@
 
 mod deploy;
 mod files;
+mod geometry;
 mod graph_editor;
 mod local_run;
 mod panes;

@@ -21,6 +21,10 @@ pub struct GraphEditor {
     pub message: Option<String>,
     /// The node the user selected last.
     pub selected: Option<NodeId>,
+    /// The nodes a scan stops before.
+    pub breakpoints: std::collections::BTreeSet<NodeId>,
+    /// The node a running scan is stopped before.
+    pub paused: Option<NodeId>,
 }
 
 impl GraphEditor {
@@ -31,6 +35,8 @@ impl GraphEditor {
             snarl: Snarl::new(),
             message: None,
             selected: None,
+            breakpoints: std::collections::BTreeSet::new(),
+            paused: None,
         }
     }
 
@@ -128,6 +134,8 @@ impl GraphEditor {
         let mut viewer = Viewer {
             project,
             timings,
+            breakpoints: &self.breakpoints,
+            paused: self.paused,
             message: &mut self.message,
             clicked: &mut clicked,
         };
@@ -175,6 +183,8 @@ pub fn type_color(port: &PortType) -> Color32 {
 struct Viewer<'a> {
     project: &'a mut Project,
     timings: &'a crate::Timings,
+    breakpoints: &'a std::collections::BTreeSet<NodeId>,
+    paused: Option<NodeId>,
     message: &'a mut Option<String>,
     /// The node whose title was clicked in this frame.
     clicked: &'a mut Option<NodeId>,
@@ -236,6 +246,28 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             return;
         };
         let title = self.title(&id);
+        // A breakpoint is a red ring; a scan stopped before the node adds a yellow arrow.
+        if self.breakpoints.contains(&id) {
+            let (ring, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+            ui.painter().circle_stroke(
+                ring.center(),
+                4.5,
+                egui::Stroke::new(1.5, Color32::from_rgb(0xff, 0x5a, 0x5a)),
+            );
+        }
+        if self.paused == Some(id) {
+            let (arrow, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+            let c = arrow.center();
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    c + egui::vec2(-3.0, -4.5),
+                    c + egui::vec2(4.5, 0.0),
+                    c + egui::vec2(-3.0, 4.5),
+                ],
+                Color32::from_rgb(0xe0, 0xc0, 0x60),
+                egui::Stroke::NONE,
+            ));
+        }
         // A dot in the color of the node's status in the last scan; the time is in the hover text and
         // the Timings pane, so the header does not grow.
         if let Some(timing) = self.timings.of(&id) {

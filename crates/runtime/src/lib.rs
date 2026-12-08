@@ -8,13 +8,16 @@
 //! The service that wraps this (HTTPS, accounts, the operator page) is a later step.
 
 pub mod crash;
+mod debug;
 mod retentive;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+
+pub use debug::Debugger;
 use std::time::Duration;
 
 use devices::{CameraConfig, Devices, DevicesConfig, Links, ProtocolConfig};
@@ -195,6 +198,7 @@ pub struct Runtime {
     gpu: Option<Gpu>,
     shared: Arc<Mutex<Shared>>,
     links: Arc<Mutex<Links>>,
+    debugger: Arc<Debugger>,
     /// The open cameras; replaced as a whole when the devices are reconfigured.
     devices: Arc<Mutex<Arc<Devices>>>,
     drivers: DriverRegistry,
@@ -260,15 +264,25 @@ impl Runtime {
             ..Shared::default()
         }));
         let tools = Arc::new(tools);
+        let debugger = Arc::new(Debugger::default());
         let (commands, inbox) = mpsc::channel();
         let thread = {
             let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
             let (links, devices) = (Arc::clone(&links), Arc::clone(&devices));
+            let debugger = Arc::clone(&debugger);
             let retentive_path = config.data_dir.join("retentive.json");
             std::thread::Builder::new()
                 .name("scan".to_owned())
                 .spawn(move || {
-                    scan_thread(&inbox, &tools, &devices, &links, &shared, &retentive_path);
+                    scan_thread(
+                        &inbox,
+                        &tools,
+                        &devices,
+                        &links,
+                        &debugger,
+                        &shared,
+                        &retentive_path,
+                    );
                 })
                 .map_err(|error| RuntimeError::Program(error.to_string()))?
         };
@@ -279,6 +293,7 @@ impl Runtime {
             gpu,
             shared,
             links,
+            debugger,
             devices,
             drivers: drivers.clone(),
             devices_config: Mutex::new(devices_config),
@@ -293,6 +308,27 @@ impl Runtime {
             locked(&runtime.shared).fault = Some(error.to_string());
         }
         Ok(runtime)
+    }
+
+    /// Sets the nodes a manual scan stops before, while the runtime is deactivated.
+    pub fn set_breakpoints(&self, nodes: BTreeSet<visioncore::NodeId>) {
+        self.debugger.set_breakpoints(nodes);
+    }
+
+    /// The node a scan is stopped before, if it is.
+    #[must_use]
+    pub fn paused_at(&self) -> Option<visioncore::NodeId> {
+        self.debugger.paused_at()
+    }
+
+    /// Lets a stopped scan go on; with `step` it stops again before the next node.
+    pub fn resume(&self, step: bool) {
+        self.debugger.resume(step);
+    }
+
+    /// Makes the next manual scan stop before its first node, as a step does.
+    pub fn step_next(&self) {
+        self.debugger.step_next();
     }
 
     /// The crash reports nobody has acknowledged: their paths.
@@ -586,6 +622,7 @@ fn scan_thread(
     tools: &Arc<Registry>,
     devices_cell: &Arc<Mutex<Arc<Devices>>>,
     links: &Arc<Mutex<Links>>,
+    debugger: &Arc<Debugger>,
     shared: &Arc<Mutex<Shared>>,
     retentive_path: &std::path::Path,
 ) {
@@ -648,6 +685,7 @@ fn scan_thread(
                     tools,
                     devices: &devices,
                     links,
+                    debugger,
                     inbox,
                     shared,
                     retentive_path,
@@ -700,6 +738,7 @@ struct World<'a> {
     tools: &'a Registry,
     devices: &'a Devices,
     links: &'a Arc<Mutex<Links>>,
+    debugger: &'a Arc<Debugger>,
     inbox: &'a Receiver<Command>,
     shared: &'a Arc<Mutex<Shared>>,
     retentive_path: &'a std::path::Path,
@@ -712,6 +751,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
         tools,
         devices,
         links,
+        debugger,
         inbox,
         shared,
         retentive_path,
@@ -750,6 +790,11 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
             &mut |event| {
                 if let Event::NodeStarted(path) = event {
                     crash::note(format!("scan {}, node {path:?}", *scans + 1));
+                    // Breakpoints only stop a deactivated runtime, at nodes of the top level.
+                    if let [node] = path.as_slice() {
+                        let deactivated = locked(shared).state != Some(State::Activated);
+                        debugger.before_node(*node, deactivated);
+                    }
                 }
                 if let Event::NodeFinished(report) = event {
                     nodes.push(NodeTiming {
@@ -771,6 +816,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
                 }
             },
         );
+        debugger.scan_ended();
         let refused: Vec<StoreError> = tags.end_scan(&job.tags, &job.types, &summary);
         drop(refused);
         *scans += 1;

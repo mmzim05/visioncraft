@@ -213,3 +213,55 @@ fn the_camera_folder_is_chosen_in_the_project_pane() -> Result<(), Box<dyn std::
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_breakpoint_stops_the_scan_before_its_node_until_the_user_goes_on()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("breakpoint")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    // Select the threshold node and put a breakpoint before it.
+    let title = eframe::egui::pos2(791.0, 317.0);
+    harness.hover_at(title);
+    harness.run();
+    harness.drag_at(title);
+    harness.run();
+    harness.drop_at(title);
+    harness.run();
+    harness.get_by_label("Breakpoint before this node").click();
+    harness.run();
+    harness.get_by_label("Run once").click();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while harness.state().paused_at().is_none() && std::time::Instant::now() < end {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let paused = harness.state().paused_at().ok_or("the scan did not stop")?;
+    let name = harness
+        .state()
+        .project()
+        .job
+        .graph
+        .nodes
+        .get(&paused)
+        .map(|node| node.name.clone());
+    assert_eq!(name.as_deref(), Some("Threshold"));
+    harness.step();
+    harness.get_by_label("Stopped before Threshold");
+    assert!(harness.state().running() && !harness.state().has_image());
+    harness.get_by_label("Continue").click();
+    while harness.state().running() && std::time::Instant::now() < end {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!harness.state().running());
+    assert!(harness.state().has_image(), "{:?}", harness.state().log());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

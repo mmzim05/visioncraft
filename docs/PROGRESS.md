@@ -610,6 +610,15 @@ Not done: creating a polygon, adding and deleting polygon corners, snapping, edi
 node's region is wired from another node, undo.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
+**Breakpoints and stepping** (`runtime::Debugger`): `Runtime::set_breakpoints`, `paused_at`, `resume(step)`,
+`step_next`. A manual scan stops before a top-level node that has a breakpoint, or before each node
+while stepping, and waits; only a deactivated runtime stops (an activated one never waits for a
+person); a step ends with its scan. Studio: the Properties pane has "Breakpoint before this node"
+(red ring in the node header), the toolbar has Step (run once, stop before each node), and while a
+scan is stopped shows "Stopped before X" with Continue and Step on; a yellow arrow marks the node.
+A run that can stop is made on its own thread so the window stays alive. Not done: breakpoints inside
+folders and function blocks, inspecting the inputs and outputs of the stopped node, debugging a
+deployed runtime over the API (needs its own permission), conditional breakpoints.
 **Node status and timings** (`timings.rs`): a scan report now lists every node (`ScanReport.nodes`:
 path, name, status ok/failed/skipped/disabled with the message, tool time, whether the result came
 from the cache); the API's scan answer carries the same (`nodes`) and `runtime-client` reads it. The

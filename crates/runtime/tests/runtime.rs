@@ -684,3 +684,61 @@ fn a_program_name_written_to_program_request_switches_the_program() -> TestResul
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_manual_scan_stops_at_breakpoints_and_steps_and_an_activated_runtime_never_waits() -> TestResult
+{
+    let folder = recording("debug")?;
+    let runtime = std::sync::Arc::new(runtime(&folder, "debug", GpuChoice::Software)?);
+    let (job, tag) = program();
+    deploy(&runtime, &job, true)?;
+    let id_of = |name: &str| {
+        job.graph
+            .nodes
+            .iter()
+            .find(|(_, node)| node.name == name)
+            .map(|(id, _)| *id)
+            .ok_or_else(|| format!("no node {name}"))
+    };
+    let (grab, binarize, count) = (id_of("grab")?, id_of("binarize")?, id_of("count")?);
+    let paused = |runtime: &Runtime| runtime.paused_at();
+    let start_scan = |runtime: &std::sync::Arc<Runtime>| {
+        let runtime = std::sync::Arc::clone(runtime);
+        std::thread::spawn(move || runtime.scan_now().map(|report| report.failed_nodes))
+    };
+
+    // A breakpoint stops the scan before that node: the count has not been written yet.
+    runtime.set_breakpoints(std::collections::BTreeSet::from([binarize]));
+    let scan = start_scan(&runtime);
+    wait_for("the stop before binarize", || {
+        paused(&runtime) == Some(binarize)
+    })?;
+    assert!(!scan.is_finished());
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 0).ok());
+    runtime.resume(false);
+    assert_eq!(scan.join().map_err(|_| "scan thread panicked")??, 0);
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
+    assert_eq!(runtime.paused_at(), None);
+
+    // Stepping stops before each node in turn.
+    runtime.set_breakpoints(std::collections::BTreeSet::new());
+    runtime.step_next();
+    let scan = start_scan(&runtime);
+    for expected in [grab, binarize, count] {
+        wait_for("the next stop", || paused(&runtime) == Some(expected))?;
+        runtime.resume(true);
+    }
+    // After the last node the step has nothing left to stop before.
+    assert_eq!(scan.join().map_err(|_| "scan thread panicked")??, 0);
+    // The next scan runs through: the step ended with the scan.
+    runtime.set_breakpoints(std::collections::BTreeSet::new());
+    assert_eq!(runtime.scan_now()?.failed_nodes, 0);
+
+    // An activated runtime is running a process: breakpoints do not stop it.
+    runtime.set_breakpoints(std::collections::BTreeSet::from([binarize]));
+    runtime.set_state(State::Activated);
+    assert_eq!(runtime.scan_now()?.failed_nodes, 0);
+    runtime.set_state(State::Deactivated);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

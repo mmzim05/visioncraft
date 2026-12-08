@@ -13,6 +13,7 @@ pub fn show(
     project: &mut Project,
     selected: Option<NodeId>,
     timings: &crate::Timings,
+    breakpoints: &mut std::collections::BTreeSet<NodeId>,
 ) {
     let Some(id) = selected else {
         ui.weak("Select a node to see its parameters.");
@@ -44,6 +45,18 @@ pub fn show(
                 );
             }
             visioncore::NodeStatus::Ok | visioncore::NodeStatus::Disabled => {}
+        }
+    }
+    let mut stop = breakpoints.contains(&id);
+    if ui
+        .checkbox(&mut stop, "Breakpoint before this node")
+        .on_hover_text("A scan started by hand stops here while the runtime is deactivated.")
+        .changed()
+    {
+        if stop {
+            breakpoints.insert(id);
+        } else {
+            breakpoints.remove(&id);
         }
     }
     ui.separator();

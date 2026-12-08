@@ -13,8 +13,6 @@ use driver_api::DriverRegistry;
 use runtime::{Frame, GpuChoice, Runtime, RuntimeConfig, ScanReport};
 use tool_api::{ParamValue, Params, Registry};
 
-use crate::project::Project;
-
 /// The name programs use for the camera of a local run.
 pub const CAMERA: &str = "cam";
 
@@ -72,6 +70,27 @@ impl LocalRun {
         })
     }
 
+    /// Sets the nodes a scan stops before.
+    pub fn set_breakpoints(&self, nodes: std::collections::BTreeSet<visioncore::NodeId>) {
+        self.runtime.set_breakpoints(nodes);
+    }
+
+    /// The node a scan is stopped before, if it is.
+    #[must_use]
+    pub fn paused_at(&self) -> Option<visioncore::NodeId> {
+        self.runtime.paused_at()
+    }
+
+    /// Lets a stopped scan go on; with `step` it stops again before the next node.
+    pub fn resume(&self, step: bool) {
+        self.runtime.resume(step);
+    }
+
+    /// Makes the next scan stop before its first node.
+    pub fn step_next(&self) {
+        self.runtime.step_next();
+    }
+
     /// The tag values as of the end of the last scan.
     #[must_use]
     pub fn tags(&self) -> std::collections::BTreeMap<visioncore::TagId, tool_api::Value> {
@@ -83,14 +102,14 @@ impl LocalRun {
     /// # Errors
     ///
     /// The package could not be built or activated, or the scan could not run.
-    pub fn run_once(&self, project: &Project) -> Result<RunResult, String> {
+    pub fn run_once(&self, job: &visioncore::Job) -> Result<RunResult, String> {
         let mut deployed = self
             .deployed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if deployed.as_ref() != Some(&project.job) {
+        if deployed.as_ref() != Some(job) {
             // The studio compiles the kernels; the runtime only loads them.
-            let (manifest, objects) = crate::deploy::package(&project.job)?;
+            let (manifest, objects) = crate::deploy::package(job)?;
             let id = self
                 .runtime
                 .store()
@@ -99,7 +118,7 @@ impl LocalRun {
             self.runtime
                 .activate_package(&id)
                 .map_err(|error| error.to_string())?;
-            *deployed = Some(project.job.clone());
+            *deployed = Some(job.clone());
         }
         drop(deployed);
         let report = self.runtime.scan_now().map_err(|error| error.to_string())?;

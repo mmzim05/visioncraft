@@ -408,11 +408,13 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     self.timings.show(ui, &names, &self.palette);
                 }
                 Pane::Properties => {
+                    let selected = self.graph.selected;
                     crate::properties::show(
                         ui,
                         &mut self.project,
-                        self.graph.selected,
+                        selected,
                         &self.timings,
+                        &mut self.graph.breakpoints,
                     );
                 }
                 Pane::Project => self.show_project(ui),

@@ -33,6 +33,9 @@ pub use theme::{Mode, Palette, omarchy_colors_path};
 pub use timings::Timings;
 pub use workspace::Workspaces;
 
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
 use eframe::egui;
 use egui_tiles::{Tiles, Tree};
 
@@ -41,7 +44,9 @@ pub struct Studio {
     tree: Tree<Pane>,
     palette: Palette,
     behavior: panes::Behavior,
-    local: Option<local_run::LocalRun>,
+    local: Option<Arc<local_run::LocalRun>>,
+    /// A run that may stop at a breakpoint is made on its own thread so the window stays alive.
+    pending: Option<PendingRun>,
     /// The camera folder the local runtime was started with.
     started_with: Option<std::path::PathBuf>,
     data_dir: std::path::PathBuf,
@@ -56,6 +61,12 @@ pub struct Studio {
     continuous: bool,
     last_run: Option<std::time::Instant>,
     status: String,
+}
+
+/// A scan under way on its own thread.
+struct PendingRun {
+    done: Receiver<Result<local_run::RunResult, String>>,
+    quiet: bool,
 }
 
 /// A question the window asks: which folder to open or save to.
@@ -82,6 +93,7 @@ impl Studio {
             palette: Palette::visioncraft(Mode::Dark),
             behavior,
             local: None,
+            pending: None,
             started_with: None,
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
@@ -292,8 +304,39 @@ impl Studio {
         self.continuous = on;
     }
 
+    /// Runs the program once and steps through it: the scan stops before the first node.
+    pub fn step_once(&mut self, ctx: &egui::Context) {
+        self.run_with(ctx, false, true);
+    }
+
+    /// Whether a scan is under way on its own thread (it may be stopped at a breakpoint).
+    #[must_use]
+    pub const fn running(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The node a running scan is stopped before.
+    #[must_use]
+    pub fn paused_at(&self) -> Option<visioncore::NodeId> {
+        self.local.as_ref().and_then(|local| local.paused_at())
+    }
+
+    /// Lets a stopped scan go on; with `step` it stops again before the next node.
+    pub fn resume(&mut self, step: bool) {
+        if let Some(local) = &self.local {
+            local.resume(step);
+        }
+    }
+
     /// One run. A continuous run does not write a log line for every scan, only for failures.
     fn run(&mut self, ctx: &egui::Context, quiet: bool) {
+        self.run_with(ctx, quiet, false);
+    }
+
+    fn run_with(&mut self, ctx: &egui::Context, quiet: bool, step: bool) {
+        if self.pending.is_some() {
+            return;
+        }
         self.last_run = Some(std::time::Instant::now());
         let wanted = self.behavior.camera_path();
         // A new camera folder needs a new local runtime: the camera is opened when it starts.
@@ -303,7 +346,7 @@ impl Studio {
         if self.local.is_none() {
             match local_run::LocalRun::start(self.data_dir.clone(), wanted.clone(), self.gpu) {
                 Ok(local) => {
-                    self.local = Some(local);
+                    self.local = Some(Arc::new(local));
                     self.started_with = wanted;
                 }
                 Err(error) => {
@@ -315,10 +358,63 @@ impl Studio {
                 }
             }
         }
-        let Some(local) = &self.local else { return };
-        match local.run_once(&self.behavior.project) {
+        let Some(local) = self.local.clone() else {
+            return;
+        };
+        local.set_breakpoints(self.behavior.graph.breakpoints.clone());
+        if step {
+            local.step_next();
+        }
+        if step || !self.behavior.graph.breakpoints.is_empty() {
+            // The scan may wait for the user, so it runs on its own thread.
+            let (send, done) = std::sync::mpsc::channel();
+            let (job, ctx) = (self.behavior.project.job.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = send.send(local.run_once(&job));
+                ctx.request_repaint();
+            });
+            self.pending = Some(PendingRun { done, quiet });
+            return;
+        }
+        let result = local.run_once(&self.behavior.project.job);
+        self.finish_run(ctx, result, quiet);
+    }
+
+    /// Takes the result of a scan that ran on its own thread, when it is there.
+    fn poll_pending(&mut self, ctx: &egui::Context) {
+        let Some(pending) = &self.pending else {
+            return;
+        };
+        let quiet = pending.quiet;
+        match pending.done.try_recv() {
             Ok(result) => {
-                self.behavior.tag_values = local.tags();
+                self.pending = None;
+                self.finish_run(ctx, result, quiet);
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50))
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.pending = None;
+                self.behavior
+                    .log
+                    .push("The run ended without an answer.".to_owned());
+            }
+        }
+    }
+
+    /// Shows what a scan left in the window.
+    fn finish_run(
+        &mut self,
+        ctx: &egui::Context,
+        result: Result<local_run::RunResult, String>,
+        quiet: bool,
+    ) {
+        match result {
+            Ok(result) => {
+                if let Some(local) = &self.local {
+                    self.behavior.tag_values = local.tags();
+                }
                 let report = &result.report;
                 self.behavior.timings.record(report);
                 let mut line = format!(
@@ -697,17 +793,60 @@ impl Studio {
             });
         });
         let mut run = false;
+        let mut step = false;
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                run = ui.button("Run once").clicked();
+                run = ui
+                    .add_enabled(self.pending.is_none(), egui::Button::new("Run once"))
+                    .clicked();
+                step = ui
+                    .add_enabled(self.pending.is_none(), egui::Button::new("Step"))
+                    .on_hover_text("Run once and stop before each node")
+                    .clicked();
                 ui.toggle_value(&mut self.continuous, "Run continuously");
+                if self.pending.is_some() {
+                    let paused = self.paused_at();
+                    let name = paused.and_then(|id| {
+                        self.behavior
+                            .project
+                            .job
+                            .graph
+                            .nodes
+                            .get(&id)
+                            .map(|n| n.name.clone())
+                    });
+                    match &name {
+                        Some(name) => ui.label(format!("Stopped before {name}")),
+                        None => ui.label("Running..."),
+                    };
+                    if ui
+                        .add_enabled(paused.is_some(), egui::Button::new("Continue"))
+                        .clicked()
+                    {
+                        self.resume(false);
+                    }
+                    if ui
+                        .add_enabled(paused.is_some(), egui::Button::new("Step on"))
+                        .clicked()
+                    {
+                        self.resume(true);
+                    }
+                }
                 if !self.status.is_empty() {
                     ui.weak(&self.status);
                 }
             });
         });
         let ctx = ui.ctx().clone();
-        if run {
+        self.poll_pending(&ctx);
+        self.behavior.graph.paused = if self.pending.is_some() {
+            self.paused_at()
+        } else {
+            None
+        };
+        if step {
+            self.step_once(&ctx);
+        } else if run {
             self.run_once(&ctx);
         } else if self.continuous {
             // About 30 scans a second at most.

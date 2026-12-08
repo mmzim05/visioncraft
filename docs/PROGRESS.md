@@ -272,8 +272,16 @@ a compiled-kernel cache and `Gpu::run` (WGSL with entry point `main`, 64-wide wo
 2D grid when the 1D one would be too long; kernels index with
 `gid.y * (num_workgroups.x * 64) + gid.x`), `GpuImage` (f32 per sample, interleaved) with
 `upload` (u8 is unpacked on the GPU), `download` (u8 packed on the GPU) and `create_image`.
-Round-trip tests on lavapipe pass. CI installs `mesa-vulkan-drivers`. Next: the device
-image in `tool-api`, then the pattern-match kernels. Original decision text:
+Round-trip tests on lavapipe pass. CI installs `mesa-vulkan-drivers`.
+Plumbing in `tool-api` (still no GPU dependency): `DeviceImage` (trait: size, format, bytes,
+`as_any`, `read_back`), `DeviceValue` (handle plus a shared host copy, read back at most
+once), `Value::Device` (type `Image`; `Values::image` returns the host copy transparently, so
+every CPU tool works unchanged; `Values::device_image` gives the handle),
+`Environment::accelerator()` (an `Any`; `Devices::with_accelerator` sets it).
+In `vision-gpu`: `Gpu::from_environment`, `Gpu::input(inputs, name)` (use in place, upload a
+host image), `Gpu::value(image)` (return a GPU image from a tool). A GPU tool: get the GPU
+from the environment, else run the CPU path. Next: the pattern-match kernels. Original
+decision text:
 
 Decided by the user on 2026-12-07 (DESIGN.md, GPU-first execution): all pixel tools run on the
 GPU first (wgpu compute, WGSL) with a CPU fallback and reference; images stay on the GPU

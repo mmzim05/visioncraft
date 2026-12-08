@@ -3,6 +3,7 @@
 //! A tool describes itself with a [`Descriptor`] and runs as a pure function from
 //! [`Values`] and [`Params`] to [`Values`]. Tools depend only on this crate.
 
+mod device;
 mod environment;
 mod error;
 mod image;
@@ -13,6 +14,7 @@ mod tool;
 mod value;
 mod values;
 
+pub use device::{DeviceImage, DeviceValue};
 pub use environment::{Environment, NoEnvironment};
 pub use error::ToolError;
 pub use image::{BayerPattern, Image, Layout, PixelFormat, SampleType, Samples};

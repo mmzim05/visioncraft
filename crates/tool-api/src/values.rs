@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use crate::device::DeviceValue;
 use crate::error::ToolError;
 use crate::image::Image;
 use crate::value::{Line, Point, PortType, Region, Transform, Value};
@@ -52,6 +53,19 @@ impl Values {
     pub fn image(&self, name: &str) -> Result<&Image, ToolError> {
         match self.required(name)? {
             Value::Image(image) => Ok(image),
+            Value::Device(device) => device.host(),
+            other => Err(Self::wrong_type(name, PortType::Image, other)),
+        }
+    }
+
+    /// The image stored under `name` when it lives on an accelerator.
+    ///
+    /// `None` for an image in host memory. A tool that runs on the accelerator asks this first,
+    /// and uploads the host image from [`Values::image`] when it gets `None`.
+    pub fn device_image(&self, name: &str) -> Result<Option<&DeviceValue>, ToolError> {
+        match self.required(name)? {
+            Value::Device(device) => Ok(Some(device)),
+            Value::Image(_) => Ok(None),
             other => Err(Self::wrong_type(name, PortType::Image, other)),
         }
     }

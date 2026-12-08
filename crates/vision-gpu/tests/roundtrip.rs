@@ -88,3 +88,29 @@ fn an_empty_image_is_zero_and_keeps_its_format() -> TestResult {
     assert_eq!(back.data_u8(), Some(&[0_u8; 12][..]));
     Ok(())
 }
+
+#[test]
+fn a_device_value_reads_back_once_and_is_used_in_place() -> TestResult {
+    use std::sync::Arc;
+
+    use tool_api::Values;
+
+    let gpu = gpu()?;
+    let image = Image::from_u8(9, 4, Layout::Mono, bytes(36))?;
+    let on_gpu = gpu.upload(&image)?;
+    let values = Values::new().with("image", Gpu::value(on_gpu.clone()));
+    // A tool that does not know the GPU still gets the picture.
+    assert_eq!(values.image("image")?, &image);
+    // A GPU tool gets the same buffer back, with no copy.
+    let device = values
+        .device_image("image")?
+        .ok_or("expected a device image")?;
+    assert_eq!(device.handle().device_bytes(), on_gpu.gpu_bytes());
+    let used = gpu.input(&values, "image")?;
+    assert!(Arc::ptr_eq(&used.buffer(), &on_gpu.buffer()));
+    // A host image is uploaded.
+    let host = Values::new().with("image", tool_api::Value::Image(image.clone()));
+    assert!(host.device_image("image")?.is_none());
+    assert_eq!(gpu.download(&gpu.input(&host, "image")?)?, image);
+    Ok(())
+}

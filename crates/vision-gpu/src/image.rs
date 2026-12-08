@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tool_api::{Image, PixelFormat, Samples};
+use tool_api::{DeviceImage, Image, PixelFormat, Samples, ToolError};
 use wgpu::util::DeviceExt;
 
 use crate::{Gpu, GpuError};
@@ -44,6 +44,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 /// remembers the pixel format it came from so [`Gpu::download`] gives the same format back.
 #[derive(Clone)]
 pub struct GpuImage {
+    pub(crate) gpu: Gpu,
     pub(crate) buffer: Arc<wgpu::Buffer>,
     width: u32,
     height: u32,
@@ -67,6 +68,12 @@ impl GpuImage {
     #[must_use]
     pub const fn format(&self) -> PixelFormat {
         self.format
+    }
+
+    /// The GPU buffer that holds the samples.
+    #[must_use]
+    pub fn buffer(&self) -> Arc<wgpu::Buffer> {
+        Arc::clone(&self.buffer)
     }
 
     /// Samples in the image.
@@ -97,6 +104,7 @@ impl Gpu {
         let bytes = u64::from(width) * u64::from(height) * format.channels() as u64 * 4;
         self.check_size(bytes)?;
         Ok(GpuImage {
+            gpu: self.clone(),
             buffer: Arc::new(self.storage(bytes)),
             width,
             height,
@@ -252,5 +260,31 @@ impl Gpu {
         staging.unmap();
         bytes_out.truncate(bytes as usize);
         Ok(bytes_out)
+    }
+}
+
+impl DeviceImage for GpuImage {
+    fn width(&self) -> u32 {
+        self.width
+    }
+
+    fn height(&self) -> u32 {
+        self.height
+    }
+
+    fn format(&self) -> PixelFormat {
+        self.format
+    }
+
+    fn device_bytes(&self) -> u64 {
+        self.gpu_bytes()
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn read_back(&self) -> Result<Image, ToolError> {
+        Ok(self.gpu.download(self)?)
     }
 }

@@ -3,6 +3,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::device::DeviceValue;
 use crate::error::ToolError;
 use crate::image::Image;
 
@@ -600,6 +601,11 @@ pub enum Value {
     /// An image. Images are not written to job files.
     #[serde(skip)]
     Image(Image),
+    /// An image on an accelerator (a GPU). It has the type of an image, and a tool that does
+    /// not use the accelerator gets a host copy through [`Values::image`](crate::Values::image).
+    /// Not written to job files.
+    #[serde(skip)]
+    Device(DeviceValue),
     /// An integer of an IEC type.
     Integer(Integer),
     /// A 32-bit float.
@@ -641,7 +647,7 @@ impl Value {
     /// The type of this value.
     pub fn port_type(&self) -> PortType {
         match self {
-            Self::Image(_) => PortType::Image,
+            Self::Image(_) | Self::Device(_) => PortType::Image,
             Self::Integer(integer) => PortType::Integer(integer.kind()),
             Self::Real(_) => PortType::Real,
             Self::LReal(_) => PortType::LReal,

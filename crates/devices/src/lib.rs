@@ -5,8 +5,9 @@
 //! [`Devices`] opens the configured cameras and serves images to tools as an
 //! [`Environment`].
 
+use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use driver_api::{Camera, DeviceStatus, DriverRegistry};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ enum Slot {
 /// The configured cameras, by the name the program uses.
 pub struct Devices {
     slots: BTreeMap<String, Slot>,
+    accelerator: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl Devices {
@@ -64,7 +66,18 @@ impl Devices {
                 )
             })
             .collect();
-        Self { slots }
+        Self {
+            slots,
+            accelerator: None,
+        }
+    }
+
+    /// Gives the tools an accelerator (a GPU context). Tools that know its type use it; the
+    /// others run on the CPU.
+    #[must_use]
+    pub fn with_accelerator(mut self, accelerator: Arc<dyn Any + Send + Sync>) -> Self {
+        self.accelerator = Some(accelerator);
+        self
     }
 
     /// Whether each camera is usable right now.
@@ -86,6 +99,10 @@ impl Devices {
 }
 
 impl Environment for Devices {
+    fn accelerator(&self) -> Option<&(dyn Any + Send + Sync)> {
+        self.accelerator.as_deref()
+    }
+
     fn grab(&self, device: &str, settings: &Params) -> Result<Image, ToolError> {
         let fail = |message: String| ToolError::Failed(format!("camera '{device}': {message}"));
         let slot = self

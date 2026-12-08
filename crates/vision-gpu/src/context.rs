@@ -1,5 +1,7 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+use tool_api::{Environment, Value, Values};
 
 use wgpu::util::DeviceExt;
 
@@ -14,12 +16,13 @@ pub enum Preference {
     Software,
 }
 
-/// The GPU: adapter, device, queue and a cache of compiled kernels.
+/// The GPU: adapter, device, queue and a cache of compiled kernels. Cloning shares them.
+#[derive(Clone)]
 pub struct Gpu {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
-    info: wgpu::AdapterInfo,
-    pipelines: Mutex<HashMap<&'static str, wgpu::ComputePipeline>>,
+    info: Arc<wgpu::AdapterInfo>,
+    pipelines: Arc<Mutex<HashMap<&'static str, wgpu::ComputePipeline>>>,
 }
 
 /// Invocations per workgroup in every one-dimensional kernel.
@@ -59,9 +62,49 @@ impl Gpu {
         Ok(Self {
             device,
             queue,
-            info,
-            pipelines: Mutex::new(HashMap::new()),
+            info: Arc::new(info),
+            pipelines: Arc::new(Mutex::new(HashMap::new())),
         })
+    }
+
+    /// The GPU of a runtime's environment, if it has one.
+    #[must_use]
+    pub fn from_environment(environment: &dyn Environment) -> Option<&Self> {
+        environment.accelerator()?.downcast_ref::<Self>()
+    }
+
+    /// A GPU image as a value a tool can return: it stays on the GPU until something needs it
+    /// in host memory.
+    #[must_use]
+    pub fn value(image: crate::GpuImage) -> Value {
+        Value::Device(tool_api::DeviceValue::new(Arc::new(image)))
+    }
+
+    /// The image input `name` on this GPU: used in place when it is already here, uploaded when
+    /// it is in host memory, or read back and uploaded when it is on another GPU.
+    ///
+    /// # Errors
+    ///
+    /// The input is missing or not an image, or the upload fails.
+    pub fn input(
+        &self,
+        inputs: &Values,
+        name: &str,
+    ) -> Result<crate::GpuImage, tool_api::ToolError> {
+        if let Some(device) = inputs.device_image(name)? {
+            if let Some(image) = device.handle().as_any().downcast_ref::<crate::GpuImage>() {
+                if image.gpu.is_same(self) {
+                    return Ok(image.clone());
+                }
+            }
+        }
+        Ok(self.upload(inputs.image(name)?)?)
+    }
+
+    /// Whether `other` is a clone of this GPU: the same device, so buffers can be shared.
+    #[must_use]
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.pipelines, &other.pipelines)
     }
 
     /// The adapter's name, such as `llvmpipe (LLVM 19.1.7, 256 bits)`.

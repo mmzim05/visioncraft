@@ -776,8 +776,15 @@ definition is open: a block holds no blocks), `enter_block`. The canvas menu has
 (makes one and opens it) and "Add a function block" (instances). An instance node has an Open button
 for the definition; with a definition open and nothing selected the properties pane shows its name
 and pins. Test: a block used twice (3 + 4 and 10 + 20 doubled give 14 and 60 through the executor).
-Not done: nodes inside folders and blocks in the Timings pane (timings are by top-level node id),
-breakpoints inside them, grouping selected nodes into a folder, sharing blocks between jobs.
+Timings are kept by node path (folders and block instances above the node): the Timings pane lists
+nodes inside folders indented under them, the editor's status dots and the properties pane use
+`Timings::at(scope, in_block, id)`. Breakpoints and steps work at any depth (`Debugger::before_node`
+takes the path; `paused_path` gives the folders above the stopped node and the editor shows the
+yellow arrow on the folder while the scan waits inside it). Test: breakpoint inside a folder in
+`tests/run.rs`. "Group the selected nodes into a folder" (canvas menu, `Project::group`): wires from
+outside become input pins, wires to outside output pins, pins of the open folder the nodes read are
+passed through; a pin name is used once per body. Tests run the program before and after grouping
+and compare the written values. Not done: sharing function blocks between jobs (a library).
 
 ## Studio start-up settings
 

@@ -265,3 +265,74 @@ fn a_breakpoint_stops_the_scan_before_its_node_until_the_user_goes_on()
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_breakpoint_inside_a_folder_stops_there_and_the_timings_list_the_inner_node()
+-> Result<(), Box<dyn std::error::Error>> {
+    use studio::Project;
+    use visioncore::{Binding, NodeKind};
+    // A folder with one math node inside, which adds 3 and 4.
+    let mut project = Project::new();
+    let folder = project.add_folder("Calc");
+    project.enter(folder)?;
+    let inner = project.add_tool("vision.math")?;
+    if let Some(visioncore::Node {
+        kind: NodeKind::Tool(tool),
+        ..
+    }) = project.graph_mut().nodes.get_mut(&inner)
+    {
+        for (input, value) in [("a", 3.0), ("b", 4.0)] {
+            tool.inputs.insert(
+                input.to_owned(),
+                Binding::Literal(tool_api::Value::LReal(value)),
+            );
+        }
+    }
+    project.leave_to(0);
+    let dir = std::env::temp_dir().join(format!("studio-folder-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    project.save(&dir, &std::collections::BTreeMap::new())?;
+
+    let mut studio = Studio::new()
+        .with_data_dir(dir.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    studio.open_project(&dir)?;
+    studio.set_breakpoint(inner, true);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while harness.state().paused_path().is_none() && std::time::Instant::now() < end {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The scan waits before the node inside the folder, and the path says which folder it is in.
+    assert_eq!(
+        harness.state().paused_path(),
+        Some(vec![folder, inner]),
+        "{:?}",
+        harness.state().log()
+    );
+    harness.step();
+    harness.get_by_label("Stopped before Math");
+    harness.get_by_label("Continue").click();
+    while harness.state().running() && std::time::Instant::now() < end {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!harness.state().running());
+    let timings = harness.state().timings();
+    let inside = timings
+        .at(&[folder], false, &inner)
+        .ok_or("no timing for the node inside the folder")?;
+    assert_eq!(inside.status, visioncore::NodeStatus::Ok);
+    assert!(timings.at(&[], false, &folder).is_some());
+    assert!(
+        timings.at(&[], false, &inner).is_none(),
+        "it is not at the top level"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -81,6 +81,12 @@ impl LocalRun {
         self.runtime.paused_at()
     }
 
+    /// The path to the node a scan is stopped before.
+    #[must_use]
+    pub fn paused_path(&self) -> Option<Vec<visioncore::NodeId>> {
+        self.runtime.paused_path()
+    }
+
     /// Lets a stopped scan go on; with `step` it stops again before the next node.
     pub fn resume(&self, step: bool) {
         self.runtime.resume(step);

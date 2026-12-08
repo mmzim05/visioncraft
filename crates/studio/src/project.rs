@@ -119,12 +119,18 @@ fn add_pin_to(
     port_type: PortType,
 ) -> Result<(), EditError> {
     let name = name.trim();
+    // A pin name is used once on a body, whichever side the pin is on.
+    let taken = body
+        .inputs
+        .iter()
+        .chain(&body.outputs)
+        .any(|pin| pin.name == name);
     let pins = if input {
         &mut body.inputs
     } else {
         &mut body.outputs
     };
-    if name.is_empty() || pins.iter().any(|pin| pin.name == name) {
+    if name.is_empty() || taken {
         return Err(EditError::Unknown(format!("a free pin name '{name}'")));
     }
     pins.push(Pin {
@@ -196,6 +202,83 @@ fn drop_wires_from_everywhere(job: &mut Job, is_source: &dyn Fn(&Node) -> bool, 
     }
 }
 
+/// What a binding is changed into when the nodes around it move.
+enum Replacement {
+    Pin(String),
+    Wire(NodeId, String),
+}
+
+impl<L> From<Replacement> for Binding<L> {
+    fn from(replacement: Replacement) -> Self {
+        match replacement {
+            Replacement::Pin(name) => Self::Pin(name),
+            Replacement::Wire(node, output) => Self::Wire { node, output },
+        }
+    }
+}
+
+/// Looks at one binding: a wire may be replaced, and a pin is reported.
+fn rewrite_binding<L>(
+    binding: &mut Binding<L>,
+    wire: &mut dyn FnMut(NodeId, &str) -> Option<Replacement>,
+    pin: &mut dyn FnMut(&str),
+) {
+    match binding {
+        Binding::Wire { node, output } => {
+            if let Some(replacement) = wire(*node, output) {
+                *binding = replacement.into();
+            }
+        }
+        Binding::Pin(name) => pin(name),
+        _ => {}
+    }
+}
+
+/// Looks at every binding of a node: its enable setting, inputs and parameters.
+fn rewrite_node(
+    node: &mut Node,
+    wire: &mut dyn FnMut(NodeId, &str) -> Option<Replacement>,
+    pin: &mut dyn FnMut(&str),
+) {
+    rewrite_binding(&mut node.enabled, wire, pin);
+    match &mut node.kind {
+        NodeKind::Tool(tool) => {
+            for binding in tool.inputs.values_mut() {
+                rewrite_binding(binding, wire, pin);
+            }
+            for binding in tool.params.values_mut() {
+                rewrite_binding(binding, wire, pin);
+            }
+        }
+        NodeKind::Folder(folder) => {
+            for binding in folder.inputs.values_mut() {
+                rewrite_binding(binding, wire, pin);
+            }
+        }
+        NodeKind::Block(block) => {
+            for binding in block.inputs.values_mut() {
+                rewrite_binding(binding, wire, pin);
+            }
+        }
+    }
+}
+
+/// A name for a new pin that no pin of the list has.
+fn free_pin_name(base: &str, taken: &[Pin]) -> String {
+    let base = if base.trim().is_empty() {
+        "pin"
+    } else {
+        base.trim()
+    };
+    let mut name = base.to_owned();
+    let mut number = 2;
+    while taken.iter().any(|pin| pin.name == name) {
+        name = format!("{base} {number}");
+        number += 1;
+    }
+    name
+}
+
 impl Project {
     /// An empty program with every built-in tool available.
     #[must_use]
@@ -263,6 +346,45 @@ impl Project {
             if let NodeKind::Folder(folder) = &node.kind {
                 graph = &folder.body.graph;
             }
+        }
+        names
+    }
+
+    /// The name of a node anywhere in the program: the top level, folders and function blocks.
+    #[must_use]
+    pub fn node_name(&self, id: NodeId) -> Option<String> {
+        fn find(graph: &Graph, id: NodeId) -> Option<String> {
+            if let Some(node) = graph.nodes.get(&id) {
+                return Some(node.name.clone());
+            }
+            graph.nodes.values().find_map(|node| match &node.kind {
+                NodeKind::Folder(folder) => find(&folder.body.graph, id),
+                _ => None,
+            })
+        }
+        find(&self.job.graph, id).or_else(|| {
+            self.job
+                .blocks
+                .values()
+                .find_map(|block| find(&block.body.graph, id))
+        })
+    }
+
+    /// Every node of the program with its name, folders and function blocks included.
+    #[must_use]
+    pub fn all_node_names(&self) -> std::collections::BTreeMap<NodeId, String> {
+        fn collect(graph: &Graph, names: &mut std::collections::BTreeMap<NodeId, String>) {
+            for (id, node) in &graph.nodes {
+                names.insert(*id, node.name.clone());
+                if let NodeKind::Folder(folder) = &node.kind {
+                    collect(&folder.body.graph, names);
+                }
+            }
+        }
+        let mut names = std::collections::BTreeMap::new();
+        collect(&self.job.graph, &mut names);
+        for block in self.job.blocks.values() {
+            collect(&block.body.graph, &mut names);
         }
         names
     }
@@ -428,6 +550,165 @@ impl Project {
             }),
         );
         self.graph_mut().add(node)
+    }
+
+    /// Moves nodes of the graph being edited into a new folder, and keeps the program doing the
+    /// same: a wire from outside into the nodes becomes an input pin of the folder, a wire from
+    /// the nodes to outside an output pin, and a pin of the open folder or function block that the
+    /// nodes read is passed through. Gives the new folder.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when no node is given or one is not in the graph being edited.
+    pub fn group(
+        &mut self,
+        members: &std::collections::BTreeSet<NodeId>,
+        name: &str,
+    ) -> Result<NodeId, EditError> {
+        use std::collections::BTreeMap;
+        if members.is_empty()
+            || members
+                .iter()
+                .any(|id| !self.graph().nodes.contains_key(id))
+        {
+            return Err(EditError::Unknown("the nodes to group".to_owned()));
+        }
+        let folder_id = NodeId::new();
+        let mut graph = self.graph().clone();
+        let mut moved = BTreeMap::new();
+        for id in members {
+            if let Some(node) = graph.nodes.remove(id) {
+                moved.insert(*id, node);
+            }
+        }
+        let enclosing_inputs: Vec<Pin> = self
+            .scope_pins()
+            .map(|body| body.inputs.clone())
+            .unwrap_or_default();
+        let mut enclosing_outputs: BTreeMap<String, Binding<tool_api::Value>> = self
+            .scope_pins()
+            .map(|body| body.output_bindings.clone())
+            .unwrap_or_default();
+
+        let in_pins: std::cell::RefCell<Vec<Pin>> = std::cell::RefCell::new(Vec::new());
+        let mut out_pins: Vec<Pin> = Vec::new();
+        let outer_inputs: std::cell::RefCell<Inputs> = std::cell::RefCell::new(Inputs::new());
+        let mut inner_outputs: Inputs = Inputs::new();
+        let mut in_names: BTreeMap<(NodeId, String), String> = BTreeMap::new();
+        let mut out_names: BTreeMap<(NodeId, String), String> = BTreeMap::new();
+
+        // Inside: what the moved nodes read from outside becomes pins.
+        let mut failure: Option<EditError> = None;
+        for node in moved.values_mut() {
+            let mut wire = |source: NodeId, output: &str| -> Option<Replacement> {
+                if members.contains(&source) {
+                    return None;
+                }
+                let key = (source, output.to_owned());
+                if let Some(pin) = in_names.get(&key) {
+                    return Some(Replacement::Pin(pin.clone()));
+                }
+                let port_type = match self.output_type(source, output) {
+                    Ok(port_type) => port_type,
+                    Err(error) => {
+                        failure = Some(error);
+                        return None;
+                    }
+                };
+                let sender = self
+                    .graph()
+                    .nodes
+                    .get(&source)
+                    .map_or("input", |n| n.name.as_str());
+                let pin = free_pin_name(&format!("{sender} {output}"), &in_pins.borrow());
+                in_pins.borrow_mut().push(Pin {
+                    name: pin.clone(),
+                    port_type,
+                });
+                outer_inputs.borrow_mut().insert(
+                    pin.clone(),
+                    Binding::Wire {
+                        node: source,
+                        output: output.to_owned(),
+                    },
+                );
+                in_names.insert(key, pin.clone());
+                Some(Replacement::Pin(pin))
+            };
+            let mut pin = |enclosing: &str| {
+                if in_pins.borrow().iter().any(|found| found.name == enclosing) {
+                    return;
+                }
+                if let Some(found) = enclosing_inputs
+                    .iter()
+                    .find(|found| found.name == enclosing)
+                {
+                    in_pins.borrow_mut().push(found.clone());
+                    outer_inputs
+                        .borrow_mut()
+                        .insert(enclosing.to_owned(), Binding::Pin(enclosing.to_owned()));
+                }
+            };
+            rewrite_node(node, &mut wire, &mut pin);
+        }
+        if let Some(error) = failure {
+            return Err(error);
+        }
+
+        // Outside: what reads the moved nodes goes through output pins.
+        let mut output_wire = |source: NodeId, output: &str| -> Option<Replacement> {
+            if !members.contains(&source) {
+                return None;
+            }
+            let key = (source, output.to_owned());
+            if let Some(pin) = out_names.get(&key) {
+                return Some(Replacement::Wire(folder_id, pin.clone()));
+            }
+            let port_type = self.output_type(source, output).ok()?;
+            let sender = moved.get(&source).map_or("output", |n| n.name.as_str());
+            let taken: Vec<Pin> = in_pins.borrow().iter().chain(&out_pins).cloned().collect();
+            let pin = free_pin_name(&format!("{sender} {output}"), &taken);
+            out_pins.push(Pin {
+                name: pin.clone(),
+                port_type,
+            });
+            inner_outputs.insert(
+                pin.clone(),
+                Binding::Wire {
+                    node: source,
+                    output: output.to_owned(),
+                },
+            );
+            out_names.insert(key, pin.clone());
+            Some(Replacement::Wire(folder_id, pin))
+        };
+        for node in graph.nodes.values_mut() {
+            rewrite_node(node, &mut output_wire, &mut |_| {});
+        }
+        for binding in enclosing_outputs.values_mut() {
+            rewrite_binding(binding, &mut output_wire, &mut |_| {});
+        }
+
+        let folder = Node::new(
+            name,
+            NodeKind::Folder(FolderNode {
+                inputs: outer_inputs.into_inner(),
+                body: Subgraph {
+                    inputs: in_pins.into_inner(),
+                    outputs: out_pins,
+                    output_bindings: inner_outputs,
+                    graph: Graph { nodes: moved },
+                },
+            }),
+        );
+        let mut folder = folder;
+        folder.id = folder_id;
+        graph.nodes.insert(folder_id, folder);
+        *self.graph_mut() = graph;
+        if let Some(body) = self.scope_body_mut() {
+            body.output_bindings = enclosing_outputs;
+        }
+        Ok(folder_id)
     }
 
     /// Adds a pin to a folder of the graph being edited: an input when `input` is true.

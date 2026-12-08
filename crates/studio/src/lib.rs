@@ -325,6 +325,22 @@ impl Studio {
         self.local.as_ref().and_then(|local| local.paused_at())
     }
 
+    /// Puts a breakpoint before a node at any depth, or takes it away.
+    pub fn set_breakpoint(&mut self, node: visioncore::NodeId, on: bool) {
+        if on {
+            self.behavior.graph.breakpoints.insert(node);
+        } else {
+            self.behavior.graph.breakpoints.remove(&node);
+        }
+    }
+
+    /// The path to the node a running scan is stopped before: the folders and function block
+    /// instances it is inside, then the node.
+    #[must_use]
+    pub fn paused_path(&self) -> Option<Vec<visioncore::NodeId>> {
+        self.local.as_ref().and_then(|local| local.paused_path())
+    }
+
     /// Lets a stopped scan go on; with `step` it stops again before the next node.
     pub fn resume(&mut self, step: bool) {
         if let Some(local) = &self.local {
@@ -865,15 +881,7 @@ impl Studio {
                 ui.toggle_value(&mut self.continuous, "Run continuously");
                 if self.pending.is_some() {
                     let paused = self.paused_at();
-                    let name = paused.and_then(|id| {
-                        self.behavior
-                            .project
-                            .job
-                            .graph
-                            .nodes
-                            .get(&id)
-                            .map(|n| n.name.clone())
-                    });
+                    let name = paused.and_then(|id| self.behavior.project.node_name(id));
                     match &name {
                         Some(name) => ui.label(format!("Stopped before {name}")),
                         None => ui.label("Running..."),
@@ -899,7 +907,7 @@ impl Studio {
         let ctx = ui.ctx().clone();
         self.poll_pending(&ctx);
         self.behavior.graph.paused = if self.pending.is_some() {
-            self.paused_at()
+            self.paused_path()
         } else {
             None
         };

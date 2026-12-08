@@ -44,7 +44,7 @@ pub fn show(
     ui.weak(&descriptor.category);
     node_settings(ui, project, id);
     // Why the node failed, in words, where the user is looking at its settings.
-    if let Some(timing) = timings.of(&id) {
+    if let Some(timing) = timings.at(project.scope(), project.open_block().is_some(), &id) {
         match &timing.status {
             visioncore::NodeStatus::Failed(message) => {
                 ui.colored_label(
@@ -117,7 +117,7 @@ fn show_folder(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
     ui.heading("Folder");
     ui.weak("Groups nodes. Its pins are what goes in and out; open it to wire them.");
     node_settings(ui, project, id);
-    if let Some(timing) = timings.of(&id)
+    if let Some(timing) = timings.at(project.scope(), project.open_block().is_some(), &id)
         && let visioncore::NodeStatus::Failed(message) = &timing.status
     {
         ui.colored_label(

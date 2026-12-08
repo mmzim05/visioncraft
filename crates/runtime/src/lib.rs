@@ -322,6 +322,13 @@ impl Runtime {
         self.debugger.paused_at()
     }
 
+    /// The path to the node a scan is stopped before: the folders and function block instances it
+    /// is inside, then the node.
+    #[must_use]
+    pub fn paused_path(&self) -> Option<Vec<visioncore::NodeId>> {
+        self.debugger.paused_path()
+    }
+
     /// Lets a stopped scan go on; with `step` it stops again before the next node.
     pub fn resume(&self, step: bool) {
         self.debugger.resume(step);
@@ -803,11 +810,9 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
             &mut |event| {
                 if let Event::NodeStarted(path) = event {
                     crash::note(format!("scan {}, node {path:?}", *scans + 1));
-                    // Breakpoints only stop a deactivated runtime, at nodes of the top level.
-                    if let [node] = path.as_slice() {
-                        let deactivated = locked(shared).state != Some(State::Activated);
-                        debugger.before_node(*node, deactivated);
-                    }
+                    // Breakpoints only stop a deactivated runtime, at nodes at any depth.
+                    let deactivated = locked(shared).state != Some(State::Activated);
+                    debugger.before_node(path, deactivated);
                 }
                 if let Event::NodeFinished(report) = event {
                     nodes.push(NodeTiming {

@@ -397,14 +397,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         });
                 }
                 Pane::Timings => {
-                    let names = self
-                        .project
-                        .job
-                        .graph
-                        .nodes
-                        .iter()
-                        .map(|(id, node)| (*id, node.name.clone()))
-                        .collect();
+                    let names = self.project.all_node_names();
                     self.timings.show(ui, &names, &self.palette);
                 }
                 Pane::Properties => {

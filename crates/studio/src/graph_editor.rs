@@ -36,8 +36,8 @@ pub struct GraphEditor {
     pub selected: Option<NodeId>,
     /// The nodes a scan stops before.
     pub breakpoints: std::collections::BTreeSet<NodeId>,
-    /// The node a running scan is stopped before.
-    pub paused: Option<NodeId>,
+    /// The path to the node a running scan is stopped before.
+    pub paused: Option<Vec<NodeId>>,
     /// Where nodes of other folders sit, so a layout keeps them while one folder is open.
     remembered: BTreeMap<NodeId, Pos2>,
     /// What the pins of the open graph looked like when the view was built. The view numbers a wire's
@@ -150,6 +150,30 @@ impl GraphEditor {
         self.rebuild(project, &remembered);
     }
 
+    /// Moves the nodes into a new folder, which takes the place of the first of them.
+    pub fn group(&mut self, project: &mut Project, nodes: &[NodeId]) {
+        self.leave_view();
+        let members: std::collections::BTreeSet<NodeId> = nodes.iter().copied().collect();
+        let at = nodes
+            .iter()
+            .filter_map(|id| self.remembered.get(id))
+            .fold((0.0, 0.0, 0), |(x, y, n), at| (x + at.x, y + at.y, n + 1));
+        match project.group(&members, "Folder") {
+            Ok(folder) => {
+                if at.2 > 0 {
+                    let count = at.2 as f32;
+                    self.remembered
+                        .insert(folder, Pos2::new(at.0 / count, at.1 / count));
+                }
+                self.selected = Some(folder);
+                self.message = None;
+            }
+            Err(error) => self.message = Some(error.to_string()),
+        }
+        let remembered = self.remembered.clone();
+        self.rebuild(project, &remembered);
+    }
+
     /// Opens the definition of a function block and shows its inside.
     pub fn enter_block(&mut self, project: &mut Project, block: visioncore::BlockId) {
         self.leave_view();
@@ -251,15 +275,25 @@ impl GraphEditor {
         let mut clicked: Option<NodeId> = None;
         let mut open: Option<NodeId> = None;
         let mut open_block: Option<visioncore::BlockId> = None;
+        let mut group = false;
+        let selection: Vec<NodeId> = SnarlWidget::new()
+            .id_salt(("studio-node-editor", depth))
+            .get_selected_nodes(ui)
+            .iter()
+            .filter_map(|selected| self.snarl.get_node(*selected).copied())
+            .filter(|id| *id != PINS_IN && *id != PINS_OUT)
+            .collect();
         let mut viewer = Viewer {
             project,
             timings,
             breakpoints: &self.breakpoints,
-            paused: self.paused,
+            paused: self.paused.as_deref(),
             message: &mut self.message,
             clicked: &mut clicked,
             open: &mut open,
             open_block: &mut open_block,
+            selection: &selection,
+            group: &mut group,
         };
         let widget = || SnarlWidget::new().id_salt(("studio-node-editor", depth));
         widget().show(&mut self.snarl, &mut viewer, ui);
@@ -269,6 +303,10 @@ impl GraphEditor {
         }
         if let Some(block) = open_block {
             self.enter_block(project, block);
+            return;
+        }
+        if group {
+            self.group(project, &selection);
             return;
         }
         // The properties pane follows a click on a node's title, or a selection by rectangle.
@@ -358,7 +396,7 @@ struct Viewer<'a> {
     project: &'a mut Project,
     timings: &'a crate::Timings,
     breakpoints: &'a std::collections::BTreeSet<NodeId>,
-    paused: Option<NodeId>,
+    paused: Option<&'a [NodeId]>,
     message: &'a mut Option<String>,
     /// The node whose title was clicked in this frame.
     clicked: &'a mut Option<NodeId>,
@@ -366,9 +404,27 @@ struct Viewer<'a> {
     open: &'a mut Option<NodeId>,
     /// The function block definition the user asked to open in this frame.
     open_block: &'a mut Option<visioncore::BlockId>,
+    /// The nodes that are selected, for the menu that groups them.
+    selection: &'a [NodeId],
+    /// Set when the user asked to group the selected nodes into a folder.
+    group: &'a mut bool,
 }
 
 impl Viewer<'_> {
+    /// Whether the scan is stopped before this node, or before something inside it: a folder shows
+    /// the arrow while the scan waits at a node within it.
+    fn is_paused_at(&self, id: NodeId) -> bool {
+        let Some(path) = self.paused else {
+            return false;
+        };
+        if self.project.open_block().is_some() {
+            // The definition is shared by its instances, whose ids come first in the path.
+            return path.last() == Some(&id);
+        }
+        let scope = self.project.scope();
+        path.len() > scope.len() && path[..scope.len()] == *scope && path[scope.len()] == id
+    }
+
     fn job_node(&self, snarl: &Snarl<NodeId>, id: SnarlId) -> Option<NodeId> {
         snarl.get_node(id).copied()
     }
@@ -450,7 +506,7 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
                 egui::Stroke::new(1.5, Color32::from_rgb(0xff, 0x5a, 0x5a)),
             );
         }
-        if self.paused == Some(id) {
+        if self.is_paused_at(id) {
             let (arrow, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
             let c = arrow.center();
             ui.painter().add(egui::Shape::convex_polygon(
@@ -465,7 +521,11 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         }
         // A dot in the color of the node's status in the last scan; the time is in the hover text and
         // the Timings pane, so the header does not grow.
-        if let Some(timing) = self.timings.of(&id) {
+        if let Some(timing) = self.timings.at(
+            self.project.scope(),
+            self.project.open_block().is_some(),
+            &id,
+        ) {
             let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
             ui.painter().circle_filled(
                 dot.center(),
@@ -503,7 +563,11 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         {
             *self.open_block = Some(block);
         }
-        if let Some(timing) = self.timings.of(&id) {
+        if let Some(timing) = self.timings.at(
+            self.project.scope(),
+            self.project.open_block().is_some(),
+            &id,
+        ) {
             let ms = timing.duration.as_secs_f64() * 1000.0;
             response.on_hover_text(match &timing.status {
                 visioncore::NodeStatus::Failed(message) => format!("Failed: {message}"),
@@ -642,6 +706,16 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
                     }
                 });
             }
+        }
+        if ui
+            .add_enabled(
+                !self.selection.is_empty(),
+                egui::Button::new("Group the selected nodes into a folder"),
+            )
+            .clicked()
+        {
+            *self.group = true;
+            ui.close();
         }
         ui.separator();
         ui.label("Add a tool");

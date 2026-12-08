@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use eframe::egui::{self, Color32, Ui};
 use runtime::{NodeTiming, ScanReport};
-use visioncore::{NodeId, NodeStatus};
+use visioncore::{NodeId, NodePath, NodeStatus};
 
 use crate::theme::Palette;
 
@@ -18,8 +18,8 @@ fn milliseconds(duration: std::time::Duration) -> f64 {
 /// The times of recent scans, per node and for the scan as a whole.
 #[derive(Default)]
 pub struct Timings {
-    last: BTreeMap<NodeId, NodeTiming>,
-    node_ms: BTreeMap<NodeId, VecDeque<f64>>,
+    last: BTreeMap<NodePath, NodeTiming>,
+    node_ms: BTreeMap<NodePath, VecDeque<f64>>,
     scan_ms: VecDeque<f64>,
 }
 
@@ -43,20 +43,19 @@ fn maximum(window: &VecDeque<f64>) -> f64 {
 }
 
 impl Timings {
-    /// Takes the report of a scan. Only the nodes of the top level are kept: a node inside a folder
-    /// has a longer path.
+    /// Takes the report of a scan. A node is known by its path: the folders and function block
+    /// instances it is inside, then the node, so each instance of a function block has its own times.
     pub fn record(&mut self, report: &ScanReport) {
         push(&mut self.scan_ms, milliseconds(report.duration));
         for node in &report.nodes {
-            let [id] = node.path.as_slice() else { continue };
             // A cached node did not run: its time is not a time of the tool.
             if !node.cached {
                 push(
-                    self.node_ms.entry(*id).or_default(),
+                    self.node_ms.entry(node.path.clone()).or_default(),
                     milliseconds(node.duration),
                 );
             }
-            self.last.insert(*id, node.clone());
+            self.last.insert(node.path.clone(), node.clone());
         }
     }
 
@@ -99,10 +98,28 @@ impl Timings {
         *self = Self::default();
     }
 
-    /// How the node ended in the last scan.
+    /// How a node of the top level ended in the last scan.
     #[must_use]
     pub fn of(&self, node: &NodeId) -> Option<&NodeTiming> {
-        self.last.get(node)
+        self.last.get(&vec![*node])
+    }
+
+    /// How a node ended in the last scan, as the editor shows it: `scope` are the folders open
+    /// above it. In the definition of a function block (`in_block`) the node has a path per
+    /// instance, and the last one that ran is shown.
+    #[must_use]
+    pub fn at(&self, scope: &[NodeId], in_block: bool, node: &NodeId) -> Option<&NodeTiming> {
+        if in_block {
+            return self
+                .last
+                .iter()
+                .filter(|(path, _)| path.last() == Some(node))
+                .map(|(_, timing)| timing)
+                .next_back();
+        }
+        let mut path: NodePath = scope.to_vec();
+        path.push(*node);
+        self.last.get(&path)
     }
 
     /// The average scan time in milliseconds over the recent scans.
@@ -134,13 +151,20 @@ impl Timings {
                         ui.strong(heading);
                     }
                     ui.end_row();
-                    for (id, timing) in &self.last {
-                        let name = names.get(id).map_or(timing.name.as_str(), String::as_str);
-                        ui.label(name);
+                    for (path, timing) in &self.last {
+                        let id = path.last();
+                        let name = id
+                            .and_then(|id| names.get(id))
+                            .map_or(timing.name.as_str(), String::as_str);
+                        // A node inside a folder or function block is indented under it.
+                        ui.label(format!(
+                            "{}{name}",
+                            "    ".repeat(path.len().saturating_sub(1))
+                        ));
                         let (text, color) = status_text(&timing.status, timing.cached, palette);
                         ui.colored_label(color, text);
                         ui.monospace(format!("{:.2}", milliseconds(timing.duration)));
-                        let window = self.node_ms.get(id);
+                        let window = self.node_ms.get(path);
                         ui.monospace(format!("{:.2}", window.map_or(0.0, average)));
                         ui.monospace(format!("{:.2}", window.map_or(0.0, maximum)));
                         ui.end_row();

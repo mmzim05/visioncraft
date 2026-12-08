@@ -14,7 +14,9 @@ struct State {
     breakpoints: BTreeSet<NodeId>,
     /// Stop before the next node, whichever it is.
     step: bool,
-    paused_at: Option<NodeId>,
+    /// The path of the node the scan waits before: the folders and function block instances it
+    /// is inside, then the node.
+    paused_at: Option<Vec<NodeId>>,
     go: bool,
 }
 
@@ -40,7 +42,17 @@ impl Debugger {
     /// The node the scan waits before, if it waits.
     #[must_use]
     pub fn paused_at(&self) -> Option<NodeId> {
-        locked(&self.state).paused_at
+        locked(&self.state)
+            .paused_at
+            .as_ref()
+            .and_then(|path| path.last().copied())
+    }
+
+    /// The path to the node the scan waits before, if it waits: the folders and function block
+    /// instances it is inside, then the node itself.
+    #[must_use]
+    pub fn paused_path(&self) -> Option<Vec<NodeId>> {
+        locked(&self.state).paused_at.clone()
     }
 
     /// Lets a waiting scan go on. With `step` it stops again before the next node.
@@ -62,18 +74,21 @@ impl Debugger {
         locked(&self.state).step = false;
     }
 
-    /// Called by the scan thread before a top-level node runs. Waits while a breakpoint or a step
-    /// says so, unless `enabled` is false.
-    pub fn before_node(&self, node: NodeId, enabled: bool) {
+    /// Called by the scan thread before a node runs, at any depth: `path` is the node's path. Waits
+    /// while a breakpoint on the node (by its id) or a step says so, unless `enabled` is false.
+    pub fn before_node(&self, path: &[NodeId], enabled: bool) {
+        let Some(node) = path.last() else {
+            return;
+        };
         if !enabled {
             return;
         }
         let mut state = locked(&self.state);
-        if !(state.step || state.breakpoints.contains(&node)) {
+        if !(state.step || state.breakpoints.contains(node)) {
             return;
         }
         state.step = false;
-        state.paused_at = Some(node);
+        state.paused_at = Some(path.to_vec());
         state.go = false;
         self.changed.notify_all();
         while !state.go {

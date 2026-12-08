@@ -670,3 +670,212 @@ fn the_editor_opens_the_definition_of_a_function_block_with_its_pins() -> Result
     assert_eq!(editor.wire_count(), 1);
     Ok(())
 }
+
+/// Runs the program once and gives what it wrote to `tag`.
+fn written(project: &Project, tag: visioncore::TagId) -> Option<tool_api::Value> {
+    let mut executor = visioncore::Executor::new(&project.job, &project.tools);
+    let summary = executor.scan(
+        &visioncore::TagSnapshot::new(),
+        visioncore::ScanOptions::default(),
+        &mut |_| {},
+    );
+    assert_eq!(summary.failed_nodes, 0, "{:?}", summary.first_failure);
+    summary.writes.get(&tag).cloned()
+}
+
+#[test]
+fn grouping_nodes_into_a_folder_keeps_the_program_doing_the_same() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    // source (3 + 4) -> middle (doubles) -> sink (doubles again), the sink's result in a tag.
+    let source = project.add_tool("vision.math")?;
+    literal(&mut project, source, "a", 3.0);
+    literal(&mut project, source, "b", 4.0);
+    let middle = project.add_tool("vision.math")?;
+    project.connect(source, "result", middle, "a")?;
+    project.connect(source, "result", middle, "b")?;
+    let sink = project.add_tool("vision.math")?;
+    project.connect(middle, "result", sink, "a")?;
+    project.connect(middle, "result", sink, "b")?;
+    let tag = project.add_tag("Out", PortType::LReal);
+    project.set_write(sink, "result", Some(tag))?;
+    let before = written(&project, tag);
+    assert_eq!(before, Some(tool_api::Value::LReal(28.0)));
+
+    let folder = project.group(&std::collections::BTreeSet::from([middle]), "Doubling")?;
+    assert_eq!(project.graph().nodes.len(), 3, "source, folder and sink");
+    assert!(!project.graph().nodes.contains_key(&middle));
+    let NodeKind::Folder(found) = &project.graph().nodes[&folder].kind else {
+        return Err(EditError::Unknown("a folder".to_owned()));
+    };
+    assert_eq!(
+        found.body.inputs.len(),
+        1,
+        "one pin for the one source output"
+    );
+    assert_eq!(
+        found.body.outputs.len(),
+        1,
+        "one pin for the one sink input"
+    );
+    assert!(found.body.graph.nodes.contains_key(&middle));
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    assert_eq!(written(&project, tag), before);
+
+    // Two nodes that read each other, and a node outside that reads both of them.
+    let first = project.add_tool("vision.math")?;
+    project.connect(sink, "result", first, "a")?;
+    project.connect(sink, "result", first, "b")?;
+    let second = project.add_tool("vision.math")?;
+    project.connect(first, "result", second, "a")?;
+    project.connect(first, "result", second, "b")?;
+    let last = project.add_tool("vision.math")?;
+    project.connect(first, "result", last, "a")?;
+    project.connect(second, "result", last, "b")?;
+    let tag2 = project.add_tag("Last", PortType::LReal);
+    project.set_write(last, "result", Some(tag2))?;
+    let before = written(&project, tag2);
+    assert_eq!(
+        before,
+        Some(tool_api::Value::LReal(168.0)),
+        "56 and 112 added"
+    );
+    let pair = project.group(&std::collections::BTreeSet::from([first, second]), "Pair")?;
+    let NodeKind::Folder(found) = &project.graph().nodes[&pair].kind else {
+        return Err(EditError::Unknown("a folder".to_owned()));
+    };
+    assert_eq!(
+        found.body.outputs.len(),
+        2,
+        "first and second are both read outside"
+    );
+    assert_eq!(written(&project, tag2), before);
+
+    // Nothing to group, or a node that is not here.
+    assert!(
+        project
+            .group(&std::collections::BTreeSet::new(), "x")
+            .is_err()
+    );
+    assert!(
+        project
+            .group(&std::collections::BTreeSet::from([middle]), "x")
+            .is_err(),
+        "middle is inside a folder now"
+    );
+    Ok(())
+}
+
+#[test]
+fn grouping_inside_a_folder_passes_the_folders_pins_through() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let seven = project.add_tool("vision.math")?;
+    literal(&mut project, seven, "a", 3.0);
+    literal(&mut project, seven, "b", 4.0);
+    let outer = project.add_folder("Quadruple");
+    project.add_pin(outer, true, "x", PortType::LReal)?;
+    project.add_pin(outer, false, "y", PortType::LReal)?;
+    project.connect(seven, "result", outer, "x")?;
+    project.enter(outer)?;
+    let one = project.add_tool("vision.math")?;
+    project.connect_pin("x", one, "a")?;
+    project.connect_pin("x", one, "b")?;
+    let two = project.add_tool("vision.math")?;
+    project.connect(one, "result", two, "a")?;
+    project.connect(one, "result", two, "b")?;
+    project.connect_output_pin(two, "result", "y")?;
+    project.leave_to(0);
+    let tag = project.add_tag("Out", PortType::LReal);
+    project.set_write(outer, "y", Some(tag))?;
+    let before = written(&project, tag);
+    assert_eq!(before, Some(tool_api::Value::LReal(28.0)));
+
+    // Group both inner nodes: the output pin of the open folder now reads the new folder.
+    project.enter(outer)?;
+    let inner = project.group(&std::collections::BTreeSet::from([one, two]), "Both")?;
+    assert_eq!(project.graph().nodes.len(), 1);
+    assert!(project.graph().nodes.contains_key(&inner));
+    project.leave_to(0);
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    assert_eq!(written(&project, tag), before);
+
+    // Group only the first inside another folder: its pin x comes through the new folder.
+    let mut project = Project::new();
+    let seven = project.add_tool("vision.math")?;
+    literal(&mut project, seven, "a", 3.0);
+    literal(&mut project, seven, "b", 4.0);
+    let outer = project.add_folder("Quadruple");
+    project.add_pin(outer, true, "x", PortType::LReal)?;
+    project.add_pin(outer, false, "y", PortType::LReal)?;
+    project.connect(seven, "result", outer, "x")?;
+    project.enter(outer)?;
+    let one = project.add_tool("vision.math")?;
+    project.connect_pin("x", one, "a")?;
+    project.connect_pin("x", one, "b")?;
+    let two = project.add_tool("vision.math")?;
+    project.connect(one, "result", two, "a")?;
+    project.connect(one, "result", two, "b")?;
+    project.connect_output_pin(two, "result", "y")?;
+    project.leave_to(0);
+    let tag = project.add_tag("Out", PortType::LReal);
+    project.set_write(outer, "y", Some(tag))?;
+    project.enter(outer)?;
+    project.group(&std::collections::BTreeSet::from([one]), "First")?;
+    project.leave_to(0);
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    assert_eq!(written(&project, tag), Some(tool_api::Value::LReal(28.0)));
+    Ok(())
+}
+
+#[test]
+fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
+-> Result<(), EditError> {
+    let mut project = Project::new();
+    let source = project.add_tool("vision.math")?;
+    let middle = project.add_tool("vision.math")?;
+    let sink = project.add_tool("vision.math")?;
+    project.connect(source, "result", middle, "a")?;
+    project.connect(middle, "result", sink, "a")?;
+    let mut editor = GraphEditor::new();
+    let positions = std::collections::BTreeMap::from([
+        (source, eframe::egui::Pos2::new(0.0, 0.0)),
+        (middle, eframe::egui::Pos2::new(200.0, 0.0)),
+        (sink, eframe::egui::Pos2::new(400.0, 0.0)),
+    ]);
+    editor.rebuild(&project, &positions);
+    assert_eq!(editor.wire_count(), 2);
+    editor.group(&mut project, &[middle]);
+    assert_eq!(project.graph().nodes.len(), 3);
+    assert_eq!(
+        editor.wire_count(),
+        2,
+        "source to the folder, the folder to the sink"
+    );
+    assert!(editor.message.is_none());
+    // The folder sits where the node it holds was.
+    let folder = project
+        .graph()
+        .nodes
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NodeKind::Folder(_)))
+        .map(|(id, _)| *id)
+        .ok_or_else(|| EditError::Unknown("a folder".to_owned()))?;
+    assert_eq!(
+        editor.positions()[&folder],
+        eframe::egui::Pos2::new(200.0, 0.0)
+    );
+    Ok(())
+}

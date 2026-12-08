@@ -157,6 +157,7 @@ struct Shared {
     tags: BTreeMap<TagId, Value>,
     kernels_prepared: bool,
     frame: Option<Arc<Frame>>,
+    tag_names: BTreeMap<TagId, String>,
 }
 
 /// A runtime: packages, devices, a GPU and a scan thread.
@@ -324,6 +325,12 @@ impl Runtime {
         let _ = self.commands.send(Command::Continuous(on));
     }
 
+    /// The names of the tags of the active program, by tag id (with their folders).
+    #[must_use]
+    pub fn tag_names(&self) -> BTreeMap<TagId, String> {
+        locked(&self.shared).tag_names.clone()
+    }
+
     /// The last image and overlays, if a scan produced an image.
     #[must_use]
     pub fn last_frame(&self) -> Option<Arc<Frame>> {
@@ -413,6 +420,12 @@ fn scan_thread(
             let mut shared = locked(shared);
             shared.active = Some(id);
             shared.tags = tags.snapshot().clone();
+            shared.tag_names = job
+                .tags
+                .all()
+                .map(|tag| (tag.id, job.tags.path(tag)))
+                .collect();
+            shared.frame = None;
         }
         let _ = done.send(());
         let exit = serve(&job, &mut tags, tools, devices, inbox, shared);

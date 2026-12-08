@@ -421,8 +421,11 @@ permission of the caller's role. Tests send requests straight to the router.
 `GET /api/image/last` (PNG, header `x-scan`) and `GET /api/overlay/last` (JSON) are the open image
 endpoint, behind the `view_images` permission; the runtime keeps the last scan's last image (still on
 the GPU until asked for) and every node's overlay (`Runtime::last_frame`).
+The operator page (#14) is `GET /` (`crates/service/src/operator.html`, one file, vanilla JS): sign
+in, the last image, the tags by name (`GET /api/tag-list`), and activate, deactivate and scan
+buttons. It polls once a second. Not tried in a browser yet.
 Not done: HTTPS (see the open question below), the self-signed certificate and its fingerprint,
-the WebSocket, the operator page, the image endpoint, per-tag write permissions, the pre-deploy
+the WebSocket, an HMI layout, per-tag controls on the page, per-tag write permissions, the pre-deploy
 review checks, a lost-password reset, login rate limiting, a binary.
 **Open question about HTTPS:** DESIGN.md says `rustls` means no C compiler. That is wrong for
 the usual crypto backends: `ring` and `aws-lc-rs` both compile C or assembly in their build.

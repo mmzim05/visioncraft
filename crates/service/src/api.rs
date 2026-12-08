@@ -29,6 +29,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/scan", post(scan))
         .route("/api/image/last", get(last_image))
         .route("/api/overlay/last", get(last_overlay))
+        .route("/", get(page))
+        .route("/api/tag-list", get(tag_list))
         .route("/api/tags", get(tags))
         .route("/api/tags/{id}", put(write_tag))
         .route("/api/deploy/plan", post(plan))
@@ -482,4 +484,35 @@ async fn last_overlay(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<
     Ok(Json(
         serde_json::json!({ "scan": frame.scan, "overlay": frame.overlay }),
     ))
+}
+
+/// The operator page: one file, served as it is. It signs in through the API and shows the last
+/// image, the tags and the controls the signed-in role is allowed to use.
+async fn page() -> impl IntoResponse {
+    (
+        [
+            ("content-type", "text/html; charset=utf-8"),
+            ("cache-control", "no-store"),
+        ],
+        include_str!("operator.html"),
+    )
+}
+
+/// The tags with their names, for the operator page: `[{"id": ..., "name": ..., "value": ...}]`.
+async fn tag_list(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ReadTags)?;
+    let names = app.runtime.tag_names();
+    let list: Vec<serde_json::Value> = app
+        .runtime
+        .tags()
+        .into_iter()
+        .map(|(id, value)| {
+            serde_json::json!({
+                "id": id.to_string(),
+                "name": names.get(&id).cloned().unwrap_or_else(|| id.to_string()),
+                "value": value,
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::Value::Array(list)))
 }

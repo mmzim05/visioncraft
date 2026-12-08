@@ -454,6 +454,21 @@ async fn deploy_uploads_only_what_is_missing_then_runs_and_rolls_back() -> TestR
         !overlay["overlay"].as_array().ok_or("overlay")?.is_empty(),
         "{overlay}"
     );
+    // The operator page is served to anyone, and its tag list has names.
+    let request = Request::builder().uri("/").body(Body::empty())?;
+    let response = rig.router.clone().oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page = String::from_utf8(response.into_body().collect().await?.to_bytes().to_vec())?;
+    assert!(page.contains("VisionCraft runtime") && page.contains("/api/tag-list"));
+    let (status, list) = call(&rig, "GET", "/api/tag-list", Some(&admin), None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        list.as_array()
+            .ok_or("list")?
+            .iter()
+            .any(|tag| tag["name"] == "Squares"),
+        "{list}"
+    );
     // Writing a tag checks its type.
     let uri = format!("/api/tags/{tag}");
     let (status, _) = call(

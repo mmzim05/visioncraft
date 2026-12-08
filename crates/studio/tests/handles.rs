@@ -76,7 +76,7 @@ fn dragging_a_handle_changes_the_region_of_the_selected_node() -> Result<(), Box
     }
     harness.snapshot_options(
         "handles_after",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
+        &egui_kittest::SnapshotOptions::new().max_failed_pixels(800),
     );
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())

@@ -24,6 +24,8 @@ pub enum Pane {
     Tags,
     /// How long each node took.
     Timings,
+    /// The cameras and protocols of the connected runtime.
+    Devices,
     /// The runtimes the studio can deploy to.
     Runtimes,
 }
@@ -41,6 +43,7 @@ impl Pane {
             Self::Log => "Log",
             Self::Tags => "Tags",
             Self::Timings => "Timings",
+            Self::Devices => "Devices",
             Self::Runtimes => "Runtimes",
         }
     }
@@ -297,6 +300,21 @@ impl Behavior {
         }
     }
 
+    /// The paths and types of the program's tags (and the System tags), for the mappings.
+    fn tag_paths(&self) -> Vec<(String, tool_api::PortType)> {
+        self.project
+            .job
+            .tags
+            .all()
+            .filter_map(|tag| match &tag.data_type {
+                visioncore::DataType::Scalar(port) => {
+                    Some((self.project.job.tags.path(tag), port.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The camera folder as a path, when one is typed.
     pub fn camera_path(&self) -> Option<std::path::PathBuf> {
         let text = self.camera_folder.trim();
@@ -399,6 +417,12 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Project => self.show_project(ui),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
+                Pane::Devices => {
+                    let tags = self.tag_paths();
+                    egui::ScrollArea::both().show(ui, |ui| {
+                        self.runtimes.show_devices(ui, &tags);
+                    });
+                }
                 Pane::Runtimes => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         self.runtimes.show(ui, &self.project.job);

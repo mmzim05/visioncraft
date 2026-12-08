@@ -46,7 +46,7 @@ fn descriptor() -> DriverDescriptor {
                 name: "listen".to_owned(),
                 label: "Listen on (address:port)".to_owned(),
                 kind: ParamKind::Text,
-                default: ParamValue::Text("127.0.0.1:502".to_owned()),
+                default: ParamValue::Text("127.0.0.1:5020".to_owned()),
             },
             ParamSpec {
                 name: "word_order".to_owned(),

@@ -35,6 +35,7 @@ vision-ops.workspace = true
 visiontools = { path = "../visiontools" }
 
 [dev-dependencies]
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 service = { path = "../service" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 image = { version = "0.25", default-features = false, features = ["png"] }

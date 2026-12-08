@@ -24,7 +24,10 @@ fn start(name: &str) -> Result<Server, Box<dyn Error>> {
     config.gpu = GpuChoice::Software;
     let mut tools = tool_api::Registry::new();
     visiontools::register_all(&mut tools)?;
-    let runtime = Runtime::open(config, tools, &driver_api::DriverRegistry::new())?;
+    let mut drivers = driver_api::DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    let runtime = Runtime::open(config, tools, &drivers)?;
     let app = App::new(runtime, &base.join("data"))?;
     let identity = TlsIdentity::load_or_create(&base.join("tls"), &["localhost".to_owned()])?;
     let fingerprint = identity.fingerprint().to_owned();
@@ -145,6 +148,63 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
             .status()
             .is_some_and(|status| status.state == "activated")
     })?;
+
+    // The Devices pane reads the runtime's devices and drivers, edits a draft and applies it.
+    harness.get_by_label("Devices").click();
+    wait(&mut harness, |studio| {
+        studio.runtimes().devices().is_loaded()
+    })?;
+    let pictures =
+        std::env::temp_dir().join(format!("studio-device-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&pictures)?;
+    image::GrayImage::new(4, 4).save(pictures.join("a.png"))?;
+    type_into(&mut harness, Role::TextInput, "Camera name", "cam");
+    harness.get_by_label("Add camera").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .runtimes()
+            .devices()
+            .draft()
+            .cameras
+            .contains_key("cam")
+    );
+    assert!(harness.state().runtimes().devices().changed());
+    type_into(
+        &mut harness,
+        Role::TextInput,
+        "File or folder",
+        &pictures.display().to_string(),
+    );
+    harness.get_by_label("Add protocol").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Add protocol").click();
+    harness.run();
+    assert_eq!(
+        harness.state().runtimes().devices().draft().protocols.len(),
+        1
+    );
+    harness.get_by_label("Add a tag").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Add a tag").click();
+    harness.run();
+    harness.get_by_label("Apply to the runtime").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Apply to the runtime").click();
+    wait(&mut harness, |studio| {
+        !studio.runtimes().devices().changed()
+    })?;
+    let applied = harness.state().runtimes().devices().draft().clone();
+    assert_eq!(applied.cameras.len(), 1);
+    assert_eq!(
+        applied.protocols[0].mappings.len(),
+        1,
+        "the empty mapping was sent too"
+    );
+    let log = harness.state().log().join("\n");
+    assert!(log.contains("Devices applied to Bench"), "{log}");
+    let _ = std::fs::remove_dir_all(&pictures);
     server.handle.shutdown();
     let _ = std::fs::remove_file(&file);
     Ok(())

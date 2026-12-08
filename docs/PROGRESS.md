@@ -233,9 +233,9 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   first by default); an unmapped address, a read-only area or a write to a tag not marked writable
   is IllegalDataAddress, a value that does not fit the tag's type is IllegalDataValue and changes
   nothing; a value the PLC wrote is not overwritten before the runtime has taken it. It listens on
-  `127.0.0.1:502` unless told otherwise (Modbus has no login: opening it to the network is the
-  user's choice; port 502 needs a privileged port). In `runtime.toml`:
-  `[[protocols]]` with `driver`, `version`, `[protocols.config]` (`listen = { Text = "0.0.0.0:502" }`)
+  `127.0.0.1:5020` unless told otherwise (Modbus has no login: opening it to the network is the
+  user's choice; the standard port 502 needs a privileged process, so the default is 5020). In `runtime.toml`:
+  `[[protocols]]` with `driver`, `version`, `[protocols.config]` (`listen = { Text = "0.0.0.0:5020" }`)
   and `[[protocols.mappings]]` (`tag`, `writable`, `[protocols.mappings.address]` with
   `area = { Choice = "holding register" }`, `address = { Integer = 0 }`).
   Tests: bank layout and refusals (unit), a real Modbus client against the server, and a runtime

@@ -63,7 +63,7 @@ pub fn show(
                 Some(Binding::Literal(value)) => value.clone(),
                 _ => spec.default.clone(),
             };
-            if let Some(edited) = edit(ui, spec, &current, name) {
+            if let Some(edited) = edit_param(ui, spec, &current, name) {
                 tool.params
                     .insert(spec.name.clone(), Binding::Literal(edited));
             }
@@ -126,7 +126,12 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, descriptor: &D
 }
 
 /// Draws the editor for one parameter. Returns the new value when the user changed it.
-fn edit(ui: &mut Ui, spec: &ParamSpec, current: &ParamValue, name: egui::Id) -> Option<ParamValue> {
+pub(crate) fn edit_param(
+    ui: &mut Ui,
+    spec: &ParamSpec,
+    current: &ParamValue,
+    name: egui::Id,
+) -> Option<ParamValue> {
     match (&spec.kind, current) {
         (ParamKind::Number { min, max }, ParamValue::Number(value)) => {
             let mut edited = *value;

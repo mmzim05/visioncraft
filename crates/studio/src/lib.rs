@@ -5,6 +5,7 @@
 //! render it to a picture.
 
 mod deploy;
+mod devices_pane;
 mod files;
 mod geometry;
 mod graph_editor;
@@ -608,7 +609,8 @@ pub fn default_workspace() -> Tree<Pane> {
     let tags = tiles.insert_pane(Pane::Tags);
     let runtimes = tiles.insert_pane(Pane::Runtimes);
     let timings = tiles.insert_pane(Pane::Timings);
-    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes]);
+    let devices = tiles.insert_pane(Pane::Devices);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes, devices]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);

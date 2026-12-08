@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
-use runtime_client::{Client, ClientError, ScanAnswer, Status, fetch_fingerprint};
+use runtime_client::{Client, ClientError, DevicesAnswer, ScanAnswer, Status, fetch_fingerprint};
 use serde::{Deserialize, Serialize};
 use visioncore::Job;
 
@@ -31,6 +31,8 @@ enum Outcome {
     Status(Status),
     Deployed(String, Status),
     Scanned(ScanAnswer),
+    Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
+    DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     Failed(String),
 }
 
@@ -52,6 +54,8 @@ pub struct Runtimes {
     password: String,
     connected: Option<(usize, Arc<Client>, Status)>,
     deploy_while_activated: bool,
+    devices: crate::devices_pane::DevicesEditor,
+    devices_failed: bool,
     task: Option<Task>,
     messages: Vec<String>,
 }
@@ -136,6 +140,8 @@ impl Runtimes {
             self.selected = Some(index);
             self.seen = None;
             self.connected = None;
+            self.devices = crate::devices_pane::DevicesEditor::default();
+            self.devices_failed = false;
             self.password.clear();
         }
     }
@@ -207,8 +213,83 @@ impl Runtimes {
                 }
                 self.messages.push(line);
             }
-            Outcome::Failed(error) => self.messages.push(format!("{what} failed: {error}")),
+            Outcome::Devices(answer, drivers) => self.devices.load(answer, drivers),
+            Outcome::DevicesApplied(answer, drivers) => {
+                self.messages.push(format!("Devices applied to {name}."));
+                self.devices.load(answer, drivers);
+            }
+            Outcome::Failed(error) => {
+                if what.starts_with("Reading the devices") {
+                    self.devices_failed = true;
+                }
+                self.messages.push(format!("{what} failed: {error}"));
+            }
         }
+    }
+
+    /// Draws the Devices pane for the runtime the Runtimes pane is signed in to. `tags` are the
+    /// program's tags that a protocol mapping may name.
+    pub fn show_devices(&mut self, ui: &mut egui::Ui, tags: &[(String, tool_api::PortType)]) {
+        self.poll();
+        let ctx = ui.ctx().clone();
+        let Some((_, client, _)) = self.connected.clone() else {
+            ui.weak("Sign in to a runtime in the Runtimes tab to see and change its devices.");
+            return;
+        };
+        if !self.devices.is_loaded() {
+            if self.devices_failed {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "The devices could not be read: see the log.",
+                );
+                if ui.button("Try again").clicked() {
+                    self.devices_failed = false;
+                }
+            } else if self.task.is_none() {
+                self.load_devices(&ctx, &client);
+            }
+            if let Some(task) = &self.task {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("{}...", task.what));
+                });
+            }
+            return;
+        }
+        let busy = self.task.is_some();
+        let action = self.devices.show(ui, tags, busy);
+        match action {
+            Some(crate::devices_pane::Action::Apply(config)) => {
+                self.spawn(&ctx, "Applying the devices", move || {
+                    client.set_devices(&config)?;
+                    Ok(Outcome::DevicesApplied(
+                        client.devices()?,
+                        client.drivers()?,
+                    ))
+                });
+            }
+            Some(crate::devices_pane::Action::Refresh) => self.load_devices(&ctx, &client),
+            None => {}
+        }
+        if let Some(task) = &self.task {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(format!("{}...", task.what));
+            });
+        }
+    }
+
+    fn load_devices(&mut self, ctx: &egui::Context, client: &Arc<Client>) {
+        let client = Arc::clone(client);
+        self.spawn(ctx, "Reading the devices", move || {
+            Ok(Outcome::Devices(client.devices()?, client.drivers()?))
+        });
+    }
+
+    /// The devices being edited.
+    #[must_use]
+    pub const fn devices(&self) -> &crate::devices_pane::DevicesEditor {
+        &self.devices
     }
 
     /// Draws the pane. `job` is what Deploy sends.
@@ -272,6 +353,7 @@ impl Runtimes {
             self.known.remove(index);
             self.selected = None;
             self.connected = None;
+            self.devices = crate::devices_pane::DevicesEditor::default();
             self.save();
         }
         if let Some(task) = &self.task {

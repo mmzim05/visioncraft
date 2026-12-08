@@ -4387,6 +4387,7 @@ dependencies = [
  "devices",
  "driver-api",
  "driver-file-camera",
+ "driver-modbus-tcp",
  "eframe",
  "egui-snarl",
  "egui_kittest",

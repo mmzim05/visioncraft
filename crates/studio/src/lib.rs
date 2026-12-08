@@ -5,6 +5,7 @@
 //! render it to a picture.
 
 mod deploy;
+mod files;
 mod graph_editor;
 mod local_run;
 mod panes;
@@ -15,6 +16,7 @@ mod tags;
 mod theme;
 mod viewer;
 
+pub use files::FileError;
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
 pub use project::{EditError, Project};
@@ -35,6 +37,19 @@ pub struct Studio {
     camera_folder: Option<std::path::PathBuf>,
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
+    dialog: Option<Dialog>,
+}
+
+/// A question the window asks: which folder to open or save to.
+struct Dialog {
+    kind: DialogKind,
+    path: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DialogKind {
+    Open,
+    SaveAs,
 }
 
 impl Studio {
@@ -49,6 +64,7 @@ impl Studio {
             camera_folder: None,
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
+            dialog: None,
         }
     }
 
@@ -83,6 +99,73 @@ impl Studio {
     #[must_use]
     pub const fn has_image(&self) -> bool {
         self.behavior.viewer.has_image()
+    }
+
+    /// The folder the project is saved in, once it has one.
+    #[must_use]
+    pub fn project_folder(&self) -> Option<&std::path::Path> {
+        self.behavior.folder.as_deref()
+    }
+
+    /// Starts a new example project that has no folder yet.
+    pub fn new_project(&mut self) {
+        let (project, placed) = Project::example();
+        self.behavior
+            .graph
+            .rebuild(&project, &placed.into_iter().collect());
+        self.behavior.project = project;
+        self.behavior.tag_values.clear();
+        self.behavior.folder = None;
+        self.behavior.log.push("New project.".to_owned());
+    }
+
+    /// Saves the project into its folder.
+    ///
+    /// # Errors
+    ///
+    /// The project has no folder yet, or a file could not be written.
+    pub fn save_project(&mut self) -> Result<(), FileError> {
+        let Some(folder) = self.behavior.folder.clone() else {
+            return Err(FileError::Io(
+                std::path::PathBuf::new(),
+                std::io::Error::other("the project has no folder yet: use Save as"),
+            ));
+        };
+        self.save_project_as(&folder)
+    }
+
+    /// Saves the project into `folder` and keeps working there.
+    ///
+    /// # Errors
+    ///
+    /// A file could not be written.
+    pub fn save_project_as(&mut self, folder: &std::path::Path) -> Result<(), FileError> {
+        self.behavior
+            .project
+            .save(folder, &self.behavior.graph.positions())?;
+        self.behavior.folder = Some(folder.to_owned());
+        self.behavior
+            .log
+            .push(format!("Saved the project to {}.", folder.display()));
+        Ok(())
+    }
+
+    /// Opens the project in `folder`.
+    ///
+    /// # Errors
+    ///
+    /// The program file is missing or not valid. The open project stays as it was.
+    pub fn open_project(&mut self, folder: &std::path::Path) -> Result<(), FileError> {
+        let (project, positions) = Project::open(folder)?;
+        self.behavior.graph.rebuild(&project, &positions);
+        self.behavior.graph.selected = None;
+        self.behavior.project = project;
+        self.behavior.tag_values.clear();
+        self.behavior.folder = Some(folder.to_owned());
+        self.behavior
+            .log
+            .push(format!("Opened the project in {}.", folder.display()));
+        Ok(())
     }
 
     /// The program being edited.
@@ -167,6 +250,75 @@ impl Studio {
         &self.behavior.runtimes
     }
 
+    /// Types a path into the open dialog, for tests that cannot select the text field's content.
+    #[doc(hidden)]
+    pub fn set_dialog_path(&mut self, path: &str) {
+        if let Some(dialog) = &mut self.dialog {
+            dialog.path = path.to_owned();
+        }
+    }
+
+    fn dialog_for(&self, kind: DialogKind) -> Dialog {
+        let path = self.behavior.folder.as_ref().map_or_else(
+            || default_projects_dir().join("example").display().to_string(),
+            |folder| folder.display().to_string(),
+        );
+        Dialog { kind, path }
+    }
+
+    /// Logs the failure of a file operation.
+    fn report(&mut self, result: Result<(), FileError>) {
+        if let Err(error) = result {
+            self.behavior.log.push(format!("Failed: {error}"));
+        }
+    }
+
+    /// The Open and Save as window.
+    fn show_dialog(&mut self, ui: &mut egui::Ui) {
+        let Some(mut dialog) = self.dialog.take() else {
+            return;
+        };
+        let mut keep = true;
+        let mut confirmed = false;
+        let title = match dialog.kind {
+            DialogKind::Open => "Open project",
+            DialogKind::SaveAs => "Save project as",
+        };
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label("Project folder");
+                let label = ui.label("Folder path").id;
+                ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(420.0))
+                    .labelled_by(label);
+                ui.horizontal(|ui| {
+                    let action = match dialog.kind {
+                        DialogKind::Open => "Open",
+                        DialogKind::SaveAs => "Save",
+                    };
+                    confirmed = ui.button(action).clicked();
+                    if ui.button("Cancel").clicked() {
+                        keep = false;
+                    }
+                });
+            });
+        if confirmed {
+            let folder = std::path::PathBuf::from(dialog.path.trim());
+            let result = match dialog.kind {
+                DialogKind::Open => self.open_project(&folder),
+                DialogKind::SaveAs => self.save_project_as(&folder),
+            };
+            match result {
+                Ok(()) => keep = false,
+                Err(error) => self.behavior.log.push(format!("Failed: {error}")),
+            }
+        }
+        if keep {
+            self.dialog = Some(dialog);
+        }
+    }
+
     /// The colors in use.
     #[must_use]
     pub const fn palette(&self) -> &Palette {
@@ -185,8 +337,28 @@ impl Studio {
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    let _ = ui.button("New project");
-                    let _ = ui.button("Open project...");
+                    if ui.button("New project").clicked() {
+                        self.new_project();
+                        ui.close();
+                    }
+                    if ui.button("Open project...").clicked() {
+                        self.dialog = Some(self.dialog_for(DialogKind::Open));
+                        ui.close();
+                    }
+                    if ui.button("Save").clicked() {
+                        match self.behavior.folder {
+                            Some(_) => {
+                                let saved = self.save_project();
+                                self.report(saved);
+                            }
+                            None => self.dialog = Some(self.dialog_for(DialogKind::SaveAs)),
+                        }
+                        ui.close();
+                    }
+                    if ui.button("Save as...").clicked() {
+                        self.dialog = Some(self.dialog_for(DialogKind::SaveAs));
+                        ui.close();
+                    }
                     ui.separator();
                     let _ = ui.button("Quit");
                 });
@@ -224,6 +396,7 @@ impl Studio {
             .show(ui, |ui| {
                 self.tree.ui(&mut self.behavior, ui);
             });
+        self.show_dialog(ui);
         let lines = self.behavior.runtimes.take_messages();
         self.behavior.log.extend(lines);
     }
@@ -298,4 +471,11 @@ pub fn default_runtimes_file() -> std::path::PathBuf {
         })
         .unwrap_or_else(std::env::temp_dir);
     base.join("visioncraft-studio").join("runtimes.json")
+}
+
+/// Where new projects are suggested: a folder in the user's home.
+fn default_projects_dir() -> std::path::PathBuf {
+    std::env::var_os("HOME")
+        .map_or_else(std::env::temp_dir, std::path::PathBuf::from)
+        .join("VisionCraft")
 }

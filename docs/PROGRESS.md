@@ -486,6 +486,13 @@ reported. The local camera `cam` reads pictures from a folder (`Studio::with_cam
 example program's Acquire node uses it). Later the local runtime becomes a child process fed over
 the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
 GPU and snapshots the window.
+**Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic
+JSON) and `job.layout.json` (node positions, apart from the program); writes go to a temporary file
+that then replaces the old one. File menu: New project, Open project..., Save, Save as... The open and
+save windows take a typed folder path (no native file dialog yet, so nothing outside VisionCraft is
+touched). The Project pane shows and edits the program name, the folder, the node and tag counts.
+Not done: several programs per project, function blocks and types folders, recent projects, dirty
+marker and a warning when closing with unsaved changes, a native folder picker.
 **Tag table** (`tags.rs`, the Tags tab): add and delete tags, rename, type (bool, the eight integers,
 REAL, LREAL, STRING, point, line, circle), retentive flag, comment, and the value the last local run
 left in the tag. The Properties pane has "Write outputs to tags": per output of the selected node, a

@@ -55,6 +55,8 @@ pub struct Behavior {
     pub log: Vec<String>,
     /// The runtimes the studio knows.
     pub runtimes: crate::Runtimes,
+    /// The folder the project is saved in, once it has one.
+    pub folder: Option<std::path::PathBuf>,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -83,8 +85,26 @@ impl Behavior {
             viewer: crate::viewer::ImageViewer::default(),
             log: Vec::new(),
             runtimes: crate::Runtimes::default(),
+            folder: None,
             tag_values: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// The Project pane: the program's name, where it is saved and how big it is.
+    fn show_project(&mut self, ui: &mut egui::Ui) {
+        let label = ui.label("Program name").id;
+        ui.add(egui::TextEdit::singleline(&mut self.project.job.name).desired_width(200.0))
+            .labelled_by(label);
+        ui.separator();
+        match &self.folder {
+            Some(folder) => ui.label(format!("Saved in {}", folder.display())),
+            None => ui.weak("Not saved yet. File, Save as..."),
+        };
+        ui.label(format!(
+            "{} node(s), {} tag(s)",
+            self.project.job.graph.nodes.len(),
+            self.project.job.tags.tags.len()
+        ));
     }
 
     /// Tells the panes which colors to paint with.
@@ -137,14 +157,12 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 Pane::Properties => {
                     crate::properties::show(ui, &mut self.project, self.graph.selected);
                 }
+                Pane::Project => self.show_project(ui),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
                 Pane::Runtimes => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         self.runtimes.show(ui, &self.project.job);
                     });
-                }
-                other => {
-                    ui.weak(format!("The {} pane is not built yet.", other.title()));
                 }
             });
         egui_tiles::UiResponse::None

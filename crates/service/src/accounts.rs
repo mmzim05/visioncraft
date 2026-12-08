@@ -218,6 +218,67 @@ impl Accounts {
         self.save()
     }
 
+    /// The accounts with their roles, by name.
+    #[must_use]
+    pub fn account_roles(&self) -> BTreeMap<String, String> {
+        self.data
+            .accounts
+            .iter()
+            .map(|(name, account)| (name.clone(), account.role.clone()))
+            .collect()
+    }
+
+    /// The roles with what each may do.
+    #[must_use]
+    pub fn roles(&self) -> BTreeMap<String, BTreeSet<Permission>> {
+        self.data.roles.clone()
+    }
+
+    /// Gives an account a new password.
+    ///
+    /// # Errors
+    ///
+    /// The account does not exist, the password is under 8 characters, or the file cannot be
+    /// written.
+    pub fn set_password(&mut self, name: &str, password: &str) -> Result<(), AccountError> {
+        let hashed = Self::hash(password)?;
+        let account = self
+            .data
+            .accounts
+            .get_mut(name)
+            .ok_or_else(|| AccountError::Unknown(format!("the account '{name}'")))?;
+        account.password = hashed;
+        self.save()
+    }
+
+    /// Removes an account. The last administrator cannot be removed: nobody could manage the
+    /// runtime after that.
+    ///
+    /// # Errors
+    ///
+    /// The account does not exist, it is the last administrator, or the file cannot be written.
+    pub fn remove_account(&mut self, name: &str) -> Result<(), AccountError> {
+        let role = self
+            .data
+            .accounts
+            .get(name)
+            .map(|account| account.role.clone())
+            .ok_or_else(|| AccountError::Unknown(format!("the account '{name}'")))?;
+        let administrators = self
+            .data
+            .accounts
+            .values()
+            .filter(|account| account.role == ADMIN_ROLE)
+            .count();
+        if role == ADMIN_ROLE && administrators <= 1 {
+            return Err(AccountError::Invalid(
+                "the last administrator cannot be removed".to_owned(),
+            ));
+        }
+        self.data.accounts.remove(name);
+        self.save()
+    }
+
     /// Defines a role: a name and what it may do. The administrator role cannot be changed.
     ///
     /// # Errors

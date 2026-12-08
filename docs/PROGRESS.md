@@ -468,6 +468,16 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Account management (#12)
+
+API (ManageAccounts unless noted): `GET /api/accounts` (accounts with roles, roles with their
+permissions), `DELETE /api/accounts/{name}` (signs that account out; the last administrator cannot be
+removed), `PUT /api/accounts/{name}/password` (reset: the account is signed out), and
+`POST /api/password` for a signed-in user (not a token) with `current` and `new`: the current password
+must be right (wrong ones are throttled like a login), other sessions of the account end. Sessions
+now carry the account name. Not done: the studio's accounts screen, password rules beyond 8
+characters, listing and revoking access tokens, an audit log of who did what.
+
 ### Per-tag write permissions (#12)
 
 `Accounts` keeps, for a tag path, the roles that may write it (in `accounts.json`, by name so the

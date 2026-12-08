@@ -41,7 +41,13 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/packages", get(packages))
         .route("/api/packages/{id}/rollback", post(rollback))
         .route("/api/roles", post(define_role))
-        .route("/api/accounts", post(add_account))
+        .route("/api/accounts", get(list_accounts).post(add_account))
+        .route(
+            "/api/accounts/{name}",
+            axum::routing::delete(remove_account),
+        )
+        .route("/api/accounts/{name}/password", put(reset_password))
+        .route("/api/password", post(change_password))
         .route("/api/tokens", post(make_token))
         .route("/api/devices", get(get_devices).put(put_devices))
         .route("/api/drivers", get(drivers))
@@ -207,6 +213,7 @@ async fn login(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .verify(&body.name, &body.password);
+        let name = body.name.clone();
         let mut throttle = app
             .throttle
             .lock()
@@ -231,6 +238,7 @@ async fn login(
             .insert(
                 hash_token(&token),
                 Session {
+                    name,
                     role,
                     expires: Instant::now() + session_lifetime(),
                 },
@@ -739,4 +747,140 @@ async fn put_tag_permissions(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .set_tag_write_roles(body)?;
     Ok(Json(serde_json::json!({ "saved": true })))
+}
+
+/// The accounts, the roles and what each role may do.
+async fn list_accounts(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    let accounts = app
+        .accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Ok(Json(serde_json::json!({
+        "accounts": accounts.account_roles(),
+        "roles": accounts.roles(),
+    })))
+}
+
+async fn remove_account(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    app.accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove_account(&name)?;
+    // Whoever was signed in as that account is signed out.
+    app.sessions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|_, session| session.name != name);
+    Ok(Json(serde_json::json!({ "removed": name })))
+}
+
+#[derive(Deserialize)]
+struct NewPassword {
+    password: String,
+}
+
+/// An administrator gives another account a new password. That account is signed out.
+async fn reset_password(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Json(body): Json<NewPassword>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    blocking(&app, move |app| {
+        app.accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_password(&name, &body.password)?;
+        app.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|_, session| session.name != name);
+        Ok(Json(serde_json::json!({ "changed": name })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct ChangePassword {
+    current: String,
+    new: String,
+}
+
+/// A signed-in user changes their own password: the current one must be right.
+async fn change_password(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePassword>,
+) -> Reply<serde_json::Value> {
+    // Any signed-in account may; the permission asked for is one every role could lack, so look
+    // the session up directly.
+    let token = headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "sign in first".to_owned()))?
+        .to_owned();
+    let name = app
+        .sessions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&hash_token(&token))
+        .filter(|session| session.expires > Instant::now())
+        .map(|session| session.name.clone())
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::UNAUTHORIZED,
+                "sign in with a name and password first (an access token has no password)"
+                    .to_owned(),
+            )
+        })?;
+    blocking(&app, move |app| {
+        // Guessing the current password through a stolen session is slowed down like a login.
+        let key = format!("user:{name}");
+        let mut throttle = app
+            .throttle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(wait) = throttle.blocked_for(&key, Instant::now()) {
+            return Err(ApiError(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!(
+                    "too many wrong passwords: try again in {} s",
+                    wait.as_secs() + 1
+                ),
+            ));
+        }
+        let mut accounts = app
+            .accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if accounts.verify(&name, &body.current).is_none() {
+            throttle.fail(&key, Instant::now());
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "the current password is wrong".to_owned(),
+            ));
+        }
+        throttle.clear(&key);
+        drop(throttle);
+        accounts.set_password(&name, &body.new)?;
+        drop(accounts);
+        // Other sessions of this account end; this one stays.
+        app.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|key, session| session.name != name || *key == hash_token(&token));
+        Ok(Json(serde_json::json!({ "changed": name })))
+    })
+    .await
 }

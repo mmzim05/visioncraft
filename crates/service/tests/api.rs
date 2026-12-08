@@ -815,3 +815,142 @@ async fn a_tag_can_be_limited_to_some_roles_and_the_others_are_refused() -> Test
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+#[tokio::test]
+async fn accounts_are_listed_reset_changed_and_removed_without_locking_everyone_out() -> TestResult
+{
+    let rig = rig("accounts2")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let (_, login) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "operator", "permissions": ["view_status"] })),
+    )
+    .await?;
+    call(
+        &rig,
+        "POST",
+        "/api/accounts",
+        Some(&admin),
+        Some(json!({ "name": "olga", "password": "first password", "role": "operator" })),
+    )
+    .await?;
+    let (_, listed) = call(&rig, "GET", "/api/accounts", Some(&admin), None).await?;
+    assert_eq!(listed["accounts"]["olga"], "operator");
+    assert_eq!(listed["accounts"]["admin"], "administrator");
+    assert!(
+        listed["roles"]["operator"]
+            .as_array()
+            .ok_or("roles")?
+            .contains(&json!("view_status"))
+    );
+    let login = |name: &'static str, password: &'static str| {
+        let rig = &rig;
+        async move {
+            let (status, body) = call(
+                rig,
+                "POST",
+                "/api/login",
+                None,
+                Some(json!({ "name": name, "password": password })),
+            )
+            .await?;
+            Ok::<(StatusCode, String), Box<dyn Error>>((
+                status,
+                body["token"].as_str().unwrap_or_default().to_owned(),
+            ))
+        }
+    };
+    let (_, olga) = login("olga", "first password").await?;
+    // Olga changes her own password: the current one must be right.
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/password",
+        Some(&olga),
+        Some(json!({ "current": "wrong one here", "new": "second password" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/password",
+        Some(&olga),
+        Some(json!({ "current": "first password", "new": "short" })),
+    )
+    .await?;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a short new password is refused"
+    );
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/password",
+        Some(&olga),
+        Some(json!({ "current": "first password", "new": "second password" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        login("olga", "first password").await?.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, olga) = login("olga", "second password").await?;
+    assert_eq!(status, StatusCode::OK);
+    // An administrator resets it; the old session ends.
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        "/api/accounts/olga/password",
+        Some(&admin),
+        Some(json!({ "password": "reset by admin" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        call(&rig, "GET", "/api/status", Some(&olga), None).await?.0,
+        StatusCode::UNAUTHORIZED,
+        "signed out"
+    );
+    assert_eq!(login("olga", "reset by admin").await?.0, StatusCode::OK);
+    // An operator may not manage accounts; the last administrator cannot be removed.
+    let (_, olga) = login("olga", "reset by admin").await?;
+    assert_eq!(
+        call(&rig, "GET", "/api/accounts", Some(&olga), None)
+            .await?
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, refused) = call(&rig, "DELETE", "/api/accounts/admin", Some(&admin), None).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        refused["error"]
+            .as_str()
+            .ok_or("error")?
+            .contains("last administrator")
+    );
+    assert_eq!(
+        call(&rig, "DELETE", "/api/accounts/olga", Some(&admin), None)
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&rig, "GET", "/api/status", Some(&olga), None).await?.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        login("olga", "reset by admin").await?.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

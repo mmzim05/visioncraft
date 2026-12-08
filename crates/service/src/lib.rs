@@ -27,6 +27,8 @@ const SESSION_HOURS: u64 = 12;
 
 /// A signed-in user.
 pub(crate) struct Session {
+    /// The account that signed in.
+    pub(crate) name: String,
     pub(crate) role: String,
     pub(crate) expires: Instant,
 }

@@ -372,6 +372,11 @@ async fn write_tag(
     let id: TagId = id
         .parse()
         .map_err(|_| bad(format!("'{id}' is not a tag id")))?;
+    // Asking for another program by name is going to another program: it needs the permission
+    // to roll back, not only to write tags.
+    if id == visioncore::system::PROGRAM_REQUEST {
+        authorize(&app, &headers, Permission::Rollback)?;
+    }
     blocking(&app, move |app| Ok(app.runtime.set_tag(id, value)?)).await?;
     Ok(Json(serde_json::json!({ "written": id.to_string() })))
 }

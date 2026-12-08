@@ -320,6 +320,21 @@ impl Runtime {
         Ok(count)
     }
 
+    /// The newest package of the store whose program has this name.
+    fn find_program(&self, name: &str) -> Result<package::Hash, RuntimeError> {
+        for id in self.store.history()? {
+            let manifest = self.store.manifest(&id)?;
+            if let Ok(job) = self.store.job(&manifest)
+                && job.name == name
+            {
+                return Ok(id);
+            }
+        }
+        Err(RuntimeError::Program(format!(
+            "the runtime has no program named '{name}'"
+        )))
+    }
+
     /// What the runtime is configured to reach.
     #[must_use]
     pub fn devices_config(&self) -> DevicesConfig {
@@ -499,6 +514,15 @@ impl Runtime {
     ///
     /// No program is active, or the tag is unknown or of another type.
     pub fn set_tag(&self, id: TagId, value: Value) -> Result<(), RuntimeError> {
+        // A program name written to ProgramRequest switches the program, as DESIGN.md says: a
+        // PLC, a script or the studio asks by name.
+        if id == visioncore::system::PROGRAM_REQUEST
+            && let Value::Text(name) = &value
+            && !name.is_empty()
+        {
+            let target = self.find_program(name)?;
+            return self.activate_package(&target);
+        }
         let (reply, wait) = mpsc::channel();
         self.commands
             .send(Command::SetTag(id, value, reply))

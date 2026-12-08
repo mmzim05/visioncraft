@@ -655,3 +655,32 @@ fn after_a_crash_the_runtime_boots_deactivated_until_the_reports_are_acknowledge
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_program_name_written_to_program_request_switches_the_program() -> TestResult {
+    let folder = recording("request")?;
+    let runtime = runtime(&folder, "request", GpuChoice::Software)?;
+    let (first, _) = program();
+    let (mut second, _) = program();
+    second.name = "other program".to_owned();
+    let first_id = deploy(&runtime, &first, true)?;
+    let second_id = deploy(&runtime, &second, true)?;
+    assert_eq!(runtime.active_program(), Some(second_id));
+    // Ask for the first by name: the runtime switches.
+    runtime.set_tag(system::PROGRAM_REQUEST, Value::Text(first.name.clone()))?;
+    assert_eq!(runtime.active_program(), Some(first_id));
+    runtime.set_tag(
+        system::PROGRAM_REQUEST,
+        Value::Text("other program".to_owned()),
+    )?;
+    assert_eq!(runtime.active_program(), Some(second_id));
+    // A name nobody deployed is an error, and the program keeps running.
+    let refused = runtime.set_tag(system::PROGRAM_REQUEST, Value::Text("nope".to_owned()));
+    assert!(matches!(refused, Err(RuntimeError::Program(message)) if message.contains("'nope'")));
+    assert_eq!(runtime.active_program(), Some(second_id));
+    // An empty request means nothing.
+    runtime.set_tag(system::PROGRAM_REQUEST, Value::Text(String::new()))?;
+    assert_eq!(runtime.active_program(), Some(second_id));
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

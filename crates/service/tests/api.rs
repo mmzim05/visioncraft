@@ -665,3 +665,50 @@ async fn crash_reports_are_listed_and_acknowledged_with_the_activate_permission(
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+#[tokio::test]
+async fn asking_for_another_program_needs_the_rollback_permission_not_only_tag_writes() -> TestResult
+{
+    let rig = rig("request")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let (_, login) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "writer", "permissions": ["write_tags"] })),
+    )
+    .await?;
+    call(
+        &rig,
+        "POST",
+        "/api/accounts",
+        Some(&admin),
+        Some(json!({ "name": "plc", "password": "long enough pass", "role": "writer" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "plc", "password": "long enough pass" })),
+    )
+    .await?;
+    let writer = login["token"].as_str().ok_or("token")?.to_owned();
+    let request = visioncore::system::PROGRAM_REQUEST.to_string();
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        &format!("/api/tags/{request}"),
+        Some(&writer),
+        Some(json!({ "Text": "anything" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

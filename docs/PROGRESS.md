@@ -468,6 +468,15 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Program switching by name (#12)
+
+Writing a program name to the System/ProgramRequest tag (API `PUT /api/tags/{id}` or
+`Runtime::set_tag`) switches to the newest package in the store whose program has that name; an
+unknown name is an error and the program keeps running; an empty text means nothing. Through the API
+it needs the Rollback permission as well as WriteTags (going to another program is more than
+writing a tag). Not done: a write from a protocol link (Modbus has no STRING yet), per-tag
+permissions, a list of the program names for the operator page.
+
 ### Crash reports (#12)
 
 `runtime::crash`: `write_report`, `unacknowledged`, `acknowledge`, `note` (the scan thread notes

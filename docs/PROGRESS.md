@@ -264,11 +264,23 @@ Design is in DESIGN.md (Updates). The user generated the signing keys with
   update endpoint (#12), pushing a runtime build from the studio, AppImage and zsync, and
   `installed.json` for launchers (only `VISIONCRAFT_MANAGED_BY` is read).
 
+### GPU-first (#33, decided, not started)
+
+Decided by the user on 2026-12-07 (DESIGN.md, GPU-first execution): all pixel tools run on the
+GPU first (wgpu compute, WGSL) with a CPU fallback and reference; images stay on the GPU
+between nodes under a byte budget; `tool-api` stays free of wgpu (opaque device image),
+kernels live in a new `vision-gpu` crate. The tools built so far are the CPU implementations.
+Lavapipe (`vulkan-swrast`) is installed here, so GPU kernels can be tested without a GPU.
+The user's real-image rule: tests should use real images (CC0 or public domain only, never
+non-commercial datasets). Nothing is fetched yet.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
+0. GPU-first foundation (#33): `vision-gpu` with wgpu, device images in `tool-api`, the GPU
+   image budget, then the pattern matches on the GPU. Use `rayon` for the CPU fallback.
 1. Finish the Tier 1 tools (#10): the list above, starting with those that need no camera.
 2. The rest of the drivers (#13): V4L2 first (no special hardware: any webcam), then the
    GigE Vision and USB3 Vision drivers on the user's cameras, then Modbus TCP and OPC UA.

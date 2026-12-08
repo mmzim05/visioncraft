@@ -24,7 +24,8 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   package, so a later full HMI editor in the studio can produce it. See
   [Runtime](#runtime).
 - **Shared crates** (`tool-api`, `visioncore`, tools, drivers) must not depend on
-  egui, windowing or training code. Those stay studio-only.
+  egui, windowing or training code. Those stay studio-only. Pixel tools are GPU first
+  (see [GPU-first execution](#gpu-first-execution)); `tool-api` itself has no GPU dependency.
 - **`visioncore`** holds the graph, executor, job format and package format. The
   graph model is the single source of truth. Each editor is a view of it.
 - **Editors:** the node editor and a spreadsheet editor are the priority views.
@@ -210,6 +211,39 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   deployed runtime. A time study shows per node and per scan the minimum,
   average, maximum, a high percentile and jitter, the trigger-to-result latency,
   and a user-set cycle-time budget with overrun warnings.
+
+## GPU-first execution
+
+Decided by the user on 2026-12-07: every tool that processes pixels is written for the GPU
+first, and it must be very fast.
+
+- **GPU first, CPU fallback.** A tool runs on the GPU (wgpu compute shaders, written in
+  WGSL, through Vulkan) whenever there is a usable adapter: Intel, AMD, NVIDIA, a Raspberry
+  Pi's VideoCore (Vulkan driver `v3dv`) or the software driver lavapipe. Every tool also keeps
+  a CPU implementation (threaded with `rayon`). It is the fallback when there is no adapter,
+  and the reference the GPU result is tested against. A runtime setting forces the CPU.
+- **Images stay on the GPU between nodes.** An image that a GPU tool produces and another
+  GPU tool consumes is never copied back to the CPU. Only numbers, overlays and the images a
+  viewer or preview shows are read back, and only when asked for. A CPU-only tool that
+  consumes an image gets it read back once, on demand.
+- **Memory budget.** GPU images are cached with a byte budget (a runtime setting, a fraction
+  of the adapter's memory by default). The oldest unused images are dropped first. The
+  executor's result cache is only a cache, so a dropped image is recomputed when needed.
+  Images the current scan still uses are never dropped.
+- **`tool-api` has no GPU dependency.** It carries an opaque device image (a trait object
+  with format, size and a download method) and a way for the environment to hand a tool
+  the GPU context. The wgpu code, the buffer pool and the kernels live in a new crate,
+  `vision-gpu` (AGPL). Third-party tools that want the GPU use that crate.
+- **Kernels target the lowest common limits** so they run on a Raspberry Pi: f32 only,
+  storage buffers, workgroups of at most 256 invocations, no subgroup operations, no f16.
+  Not yet checked on a Pi.
+- **Determinism.** GPU floating-point results can differ slightly between adapters and from
+  the CPU. Tests compare with a tolerance. The kernels are tested on lavapipe in CI, so no
+  hardware is needed there.
+- **Order of work.** Foundation first (`vision-gpu`, device images, budget), then pattern
+  match (edge-based and correlation), then the filters, morphology, Sobel, resize, rotate and
+  the rest. Training and AI nodes use Burn, which has its own wgpu device: sharing buffers
+  with it comes later.
 
 ## Studio
 

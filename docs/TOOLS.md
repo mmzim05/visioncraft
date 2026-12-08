@@ -5,6 +5,10 @@ same commit that changes a tool's status. The tiers are defined in
 [DESIGN.md](DESIGN.md). Requested tools are added at the end of the order of work in
 [PLAN.md](PLAN.md) and need extensive testing before they count as done.
 
+Since 2026-12-07 every pixel tool is GPU first with a CPU fallback (DESIGN.md, GPU-first
+execution). The tools below are the CPU implementations, which stay as the fallback and
+the reference. A tool counts as Done only with both.
+
 ## Statuses
 
 | Status | Meaning |

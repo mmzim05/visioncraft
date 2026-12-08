@@ -101,6 +101,10 @@ struct Data {
     accounts: BTreeMap<String, Account>,
     /// Access tokens by the SHA-256 of the token: the token itself is shown once and not kept.
     tokens: BTreeMap<String, String>,
+    /// For a tag path: the roles that may write it. A tag with no entry may be written by every
+    /// role that may write tags at all. Kept by name, so the program stays portable.
+    #[serde(default)]
+    tag_write_roles: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// The accounts of a runtime, kept in a file.
@@ -231,6 +235,44 @@ impl Accounts {
         }
         self.data.roles.insert(name.to_owned(), permissions);
         self.save()
+    }
+
+    /// Which roles may write a tag, by tag path. A tag that is not listed is open to every role
+    /// that has the permission to write tags.
+    #[must_use]
+    pub fn tag_write_roles(&self) -> BTreeMap<String, BTreeSet<String>> {
+        self.data.tag_write_roles.clone()
+    }
+
+    /// Replaces the per-tag write permissions. A tag with an empty set of roles can be written by
+    /// nobody from the outside.
+    ///
+    /// # Errors
+    ///
+    /// A role named here does not exist, or the file cannot be written.
+    pub fn set_tag_write_roles(
+        &mut self,
+        roles: BTreeMap<String, BTreeSet<String>>,
+    ) -> Result<(), AccountError> {
+        for role in roles.values().flatten() {
+            if role != ADMIN_ROLE && !self.data.roles.contains_key(role) {
+                return Err(AccountError::Unknown(format!("the role '{role}'")));
+            }
+        }
+        self.data.tag_write_roles = roles;
+        self.save()
+    }
+
+    /// Whether `role` may write the tag at `path`, given that it may write tags at all. The
+    /// administrator always may.
+    #[must_use]
+    pub fn may_write_tag(&self, role: &str, path: &str) -> bool {
+        role == ADMIN_ROLE
+            || self
+                .data
+                .tag_write_roles
+                .get(path)
+                .is_none_or(|allowed| allowed.contains(role))
     }
 
     /// What a role may do. An unknown role may do nothing.

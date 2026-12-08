@@ -45,6 +45,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/tokens", post(make_token))
         .route("/api/devices", get(get_devices).put(put_devices))
         .route("/api/drivers", get(drivers))
+        .route(
+            "/api/tag-permissions",
+            get(get_tag_permissions).put(put_tag_permissions),
+        )
         .route("/api/crashes", get(crashes))
         .route("/api/crashes/acknowledge", post(acknowledge_crashes))
         .with_state(app)
@@ -92,7 +96,7 @@ fn bad(message: impl ToString) -> ApiError {
 type Reply<T> = Result<Json<T>, ApiError>;
 
 /// Checks the bearer token and that its role may do `needed`.
-fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<(), ApiError> {
+fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<String, ApiError> {
     let denied = |status, message: &str| ApiError(status, message.to_owned());
     let accounts = app
         .accounts
@@ -123,7 +127,7 @@ fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<(), A
         .or_else(|| accounts.token_role(token))
         .ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "the token is not valid"))?;
     if accounts.permissions(&role).contains(&needed) {
-        Ok(())
+        Ok(role)
     } else {
         Err(denied(
             StatusCode::FORBIDDEN,
@@ -368,10 +372,24 @@ async fn write_tag(
     Path(id): Path<String>,
     Json(value): Json<Value>,
 ) -> Reply<serde_json::Value> {
-    authorize(&app, &headers, Permission::WriteTags)?;
+    let role = authorize(&app, &headers, Permission::WriteTags)?;
     let id: TagId = id
         .parse()
         .map_err(|_| bad(format!("'{id}' is not a tag id")))?;
+    // The tag's own list of roles, when it has one.
+    if let Some(path) = app.runtime.tag_names().get(&id) {
+        let allowed = app
+            .accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .may_write_tag(&role, path);
+        if !allowed {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                format!("this role may not write the tag '{path}'"),
+            ));
+        }
+    }
     // Asking for another program by name is going to another program: it needs the permission
     // to roll back, not only to write tags.
     if id == visioncore::system::PROGRAM_REQUEST {
@@ -692,4 +710,33 @@ async fn acknowledge_crashes(
     })
     .await?;
     Ok(Json(serde_json::json!({ "acknowledged": count })))
+}
+
+/// Which roles may write which tags (by tag path).
+async fn get_tag_permissions(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    let roles = app
+        .accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .tag_write_roles();
+    Ok(Json(serde_json::json!({ "tags": roles })))
+}
+
+/// Replaces which roles may write which tags. A tag that is not listed is open to every role that
+/// may write tags.
+async fn put_tag_permissions(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<BTreeMap<String, BTreeSet<String>>>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    app.accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .set_tag_write_roles(body)?;
+    Ok(Json(serde_json::json!({ "saved": true })))
 }

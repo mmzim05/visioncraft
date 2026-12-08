@@ -712,3 +712,106 @@ async fn asking_for_another_program_needs_the_rollback_permission_not_only_tag_w
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_tag_can_be_limited_to_some_roles_and_the_others_are_refused() -> TestResult {
+    let rig = rig("tagroles")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let (_, login) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    let (job, tag) = program();
+    let (manifest, objects) = package(&job)?;
+    let id = rig.app.runtime().store().add_package(&manifest, &objects)?;
+    rig.app.runtime().activate_package(&id)?;
+    for role in ["operator", "plc"] {
+        call(
+            &rig,
+            "POST",
+            "/api/roles",
+            Some(&admin),
+            Some(json!({ "name": role, "permissions": ["write_tags", "read_tags"] })),
+        )
+        .await?;
+        call(
+            &rig,
+            "POST",
+            "/api/accounts",
+            Some(&admin),
+            Some(json!({ "name": role, "password": "long enough pass", "role": role })),
+        )
+        .await?;
+    }
+    let sign_in = |name: &'static str| {
+        let rig = &rig;
+        async move {
+            let (_, login) = call(
+                rig,
+                "POST",
+                "/api/login",
+                None,
+                Some(json!({ "name": name, "password": "long enough pass" })),
+            )
+            .await?;
+            Ok::<String, Box<dyn Error>>(login["token"].as_str().ok_or("token")?.to_owned())
+        }
+    };
+    let (operator, plc) = (sign_in("operator").await?, sign_in("plc").await?);
+    let uri = format!("/api/tags/{tag}");
+    let value = serde_json::to_value(Value::integer(IntKind::DInt, 5)?)?;
+    // Until the tag has a list, every role that may write tags may write it.
+    assert_eq!(
+        call(&rig, "PUT", &uri, Some(&operator), Some(value.clone()))
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    // Limit it to the PLC. A role that does not exist cannot be named.
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        "/api/tag-permissions",
+        Some(&admin),
+        Some(json!({ "Squares": ["ghost"] })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        "/api/tag-permissions",
+        Some(&admin),
+        Some(json!({ "Squares": ["plc"] })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let (status, refused) = call(&rig, "PUT", &uri, Some(&operator), Some(value.clone())).await?;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        refused["error"]
+            .as_str()
+            .ok_or("error")?
+            .contains("'Squares'")
+    );
+    assert_eq!(
+        call(&rig, "PUT", &uri, Some(&plc), Some(value.clone()))
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    // The administrator always may, and the list is readable by whoever manages accounts.
+    assert_eq!(
+        call(&rig, "PUT", &uri, Some(&admin), Some(value)).await?.0,
+        StatusCode::OK
+    );
+    let (_, listed) = call(&rig, "GET", "/api/tag-permissions", Some(&admin), None).await?;
+    assert_eq!(listed["tags"]["Squares"], json!(["plc"]));
+    assert_eq!(
+        call(&rig, "GET", "/api/tag-permissions", Some(&operator), None)
+            .await?
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

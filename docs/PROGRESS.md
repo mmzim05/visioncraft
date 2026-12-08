@@ -468,6 +468,17 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Per-tag write permissions (#12)
+
+`Accounts` keeps, for a tag path, the roles that may write it (in `accounts.json`, by name so the
+program stays portable). A tag with no entry is open to every role that has WriteTags; a tag with an
+entry only to the roles listed (an empty list: nobody from the outside); the administrator always
+may. `PUT /api/tag-permissions` (replace the whole map, a role that does not exist is refused) and
+`GET /api/tag-permissions` need ManageAccounts. The tag write call checks the list after the global
+permission. Not done: bulk editing in the studio, read permissions per tag, applying the list to
+protocol writes (a PLC over Modbus is trusted by the mapping's writable flag), the operator page's
+own tag list filtering.
+
 ### Program switching by name (#12)
 
 Writing a program name to the System/ProgramRequest tag (API `PUT /api/tags/{id}` or

@@ -34,3 +34,6 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The fake GigE camera of viva-genicam is not on crates.io. It is a dev-dependency of the GigE
+# driver, pinned to a release tag, for tests that need no hardware.
+allow-git = ["https://github.com/VitalyVorobyev/viva-genicam"]

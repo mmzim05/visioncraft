@@ -1,0 +1,23 @@
+[package]
+name = "driver-gige-vision"
+description = "VisionCraft camera driver for GigE Vision cameras, on viva-genicam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bytes = "1"
+driver-api.workspace = true
+tool-api.workspace = true
+# The exact version: the library is young and its API still changes between releases.
+viva-genicam = "=0.13.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }
+viva-fake-gige = { git = "https://github.com/VitalyVorobyev/viva-genicam", tag = "v0.13.1" }
+
+[lints]
+workspace = true

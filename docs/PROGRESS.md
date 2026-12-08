@@ -215,6 +215,20 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   through acquire, threshold and blob with the executor, scan by scan.
 - `driver-api` is Apache-2.0 like `tool-api` (decided by the user on 2026-12-07), so third
   parties can write closed drivers. It has its own `LICENSE`.
+- **GigE Vision camera** (`drivers/gige-vision`, `vision.gige-vision`, on `viva-genicam` pinned to
+  `=0.13.1`, behind the driver contract so replacing it touches one crate): config `address` (IPv4)
+  and `timeout_ms`; settings `exposure_us` and `gain` (written to the camera only when they change; 0
+  and negative keep the camera's own); it discovers the camera by IP, connects, opens the stream and
+  starts acquisition; each grab waits for the next complete frame (frames with lost packets are
+  skipped). Frames become images: Mono8, Mono10/12/14/16, RGB8, BGR8 (turned to RGB), Bayer 8 and
+  16 bit with their pattern; line padding is removed; packed and YUV formats are an error that names
+  the format. Opening runs on a thread of its own because viva-genicam's blocking calls refuse to run
+  inside a Tokio runtime (the API's device calls do). Registered in `visioncraft-runtime`. Tested
+  with the fake GigE camera of viva-genicam on the loopback address (a git dev-dependency pinned to
+  the release tag; `deny.toml` allows that one git source) and with unit tests of the conversion.
+  Not tested: a real camera (the maintainer has one: first thing to try), packed pixel formats,
+  trigger modes, discovery for the Devices pane, GenApi-built settings, network setup (jumbo
+  frames, receive buffer, UDP 3956 in the firewall: to document), USB3 Vision.
 - **Protocol links and Modbus TCP** (decided as part of #13): `driver-api` has `ProtocolDriver`
   (opens a `Link`), `Link` (`bind` the mapped tags of the running program with their types,
   `publish` tag values by path, `take_writes`, `status`), `Mapping` (tag path, address, `writable`,
@@ -242,7 +256,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   test where a PLC sets a coil, the edge trigger scans, and the PLC reads the count.
   Not done: STRING tags, 64-bit write atomicity across several write requests, unit-id filtering,
   the Devices pane for editing mappings, OPC UA, Modbus connection limit and idle timeout.
-- Not done: V4L2, GigE Vision and USB3 Vision drivers (the user has a GigE and a USB3
+- Not done: V4L2 and USB3 Vision drivers (the user has a GigE and a USB3
   camera: spikes #4 chose `viva-genicam`), Modbus TCP and OPC UA, tag-to-address mapping,
   the published device and tag list, discovery for the Devices pane, driver packaging
   as native libraries.

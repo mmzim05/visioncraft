@@ -48,6 +48,16 @@ program" sends the program and its compiled GPU kernels, "Activate" starts autom
 The Devices tab edits the runtime's cameras and protocol links. The runtime keeps what you set in
 `devices.json` in its data folder.
 
+## Use a GigE Vision camera
+
+In the Devices tab add a camera with the driver "GigE Vision camera" and give its IP address (the
+runtime and the camera must be on the same network). A GigE camera on a laptop usually needs some
+network setup: jumbo frames on the network card when the camera supports them, a large receive
+buffer (`net.core.rmem_max`), and UDP port 3956 open in the firewall. The settings of the Acquire
+node are the exposure time in microseconds and the gain; leave them at their defaults to keep what
+the camera is set to. This driver has been tested against a simulated camera only: if a real one
+does not work, the Devices tab shows why.
+
 ## Share results with a PLC
 
 Add a `[[protocols]]` block with the driver `vision.modbus-tcp` (see `docs/PROGRESS.md`, Drivers

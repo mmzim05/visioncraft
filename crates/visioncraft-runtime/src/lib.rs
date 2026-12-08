@@ -150,6 +150,8 @@ pub fn open_runtime(settings: &Settings) -> Result<runtime::Runtime, StartError>
     drivers
         .register(driver_file_camera::driver())
         .map_err(|error| StartError::Registry(error.to_string()))?;
+    driver_gige_vision::register(&mut drivers)
+        .map_err(|error| StartError::Registry(error.to_string()))?;
     drivers
         .register_protocol(driver_modbus_tcp::driver())
         .map_err(|error| StartError::Registry(error.to_string()))?;

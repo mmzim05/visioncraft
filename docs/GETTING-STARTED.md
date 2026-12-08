@@ -48,6 +48,15 @@ program" sends the program and its compiled GPU kernels, "Activate" starts autom
 The Devices tab edits the runtime's cameras and protocol links. The runtime keeps what you set in
 `devices.json` in its data folder.
 
+## Run the runtime as a service
+
+To start the runtime at boot on Linux with systemd, use `packaging/visioncraft-runtime.service` and
+the sample `packaging/runtime.toml`. The install steps are in the header of the unit file. The unit runs
+the runtime as its own user with a locked-down environment, restarts it after a crash (it then boots
+deactivated unless `boot_state = "activated"`), and stops it with SIGTERM. Read the log with
+`journalctl -u visioncraft-runtime`. The runtime prints its certificate fingerprint at start, so
+look for it there.
+
 ## Use a GigE Vision camera
 
 In the Devices tab add a camera with the driver "GigE Vision camera" and give its IP address (the

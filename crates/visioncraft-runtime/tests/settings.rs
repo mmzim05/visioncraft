@@ -69,3 +69,16 @@ address = {{ Integer = 0 }}
 fn an_unknown_setting_is_an_error_so_a_typo_is_not_silent() {
     assert!(Settings::parse("data_dir = \"/x\"\nlisten_port = 1").is_err());
 }
+
+#[test]
+fn the_sample_file_in_packaging_is_valid() -> Result<(), Box<dyn std::error::Error>> {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/runtime.toml");
+    let settings = Settings::load(&path)?;
+    assert_eq!(settings.listen.port(), 8443);
+    assert_eq!(
+        settings.data_dir,
+        std::path::PathBuf::from("/var/lib/visioncraft")
+    );
+    Ok(())
+}

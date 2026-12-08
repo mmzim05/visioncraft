@@ -1,0 +1,50 @@
+# systemd unit for the VisionCraft runtime.
+#
+# Install:
+#   sudo useradd --system --home /var/lib/visioncraft --shell /usr/bin/nologin visioncraft
+#   sudo install -m 0755 visioncraft-runtime /usr/local/bin/
+#   sudo install -d -o visioncraft -g visioncraft -m 0700 /var/lib/visioncraft
+#   sudo install -D -m 0644 runtime.toml /etc/visioncraft/runtime.toml
+#   sudo install -m 0644 visioncraft-runtime.service /etc/systemd/system/
+#   sudo systemctl enable --now visioncraft-runtime
+#
+# The runtime stops on SIGTERM, finishes the running scan and closes its connections within 10 s.
+# A crash of the scan thread ends the process; systemd starts it again, and it then boots
+# deactivated unless runtime.toml says `boot_state = "activated"`.
+[Unit]
+Description=VisionCraft runtime
+Documentation=https://github.com/mmzim05/visioncraft
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=visioncraft
+Group=visioncraft
+WorkingDirectory=/var/lib/visioncraft
+ExecStart=/usr/local/bin/visioncraft-runtime /etc/visioncraft/runtime.toml
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+# Ports above 1023 need no privileges (the API listens on 8443, Modbus on 5020, OPC UA on 4840).
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/visioncraft
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
+# Cameras and the GPU: the render and video device nodes need these groups, if the cameras and
+# the GPU are not reachable by default:
+#SupplementaryGroups=video render
+
+[Install]
+WantedBy=multi-user.target

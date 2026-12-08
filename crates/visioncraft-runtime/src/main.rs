@@ -34,12 +34,25 @@ async fn run(path: &std::path::Path) -> Result<(), StartError> {
     let handle = Handle::new();
     let stopper = handle.clone();
     tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+        if stop_signal().await {
             stopper.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
         }
     });
     serve_tls(app, settings.listen, &identity, handle).await?;
     Ok(())
+}
+
+/// Waits for Ctrl-C (SIGINT) or SIGTERM, which is what `systemctl stop` sends. Answers `false`
+/// when the signals cannot be watched, so the runtime then runs until it is killed.
+async fn stop_signal() -> bool {
+    use tokio::signal::unix::{SignalKind, signal};
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        return false;
+    };
+    tokio::select! {
+        done = tokio::signal::ctrl_c() => done.is_ok(),
+        _ = terminate.recv() => true,
+    }
 }
 
 /// A panic in any thread writes a crash report. A panic in the scan thread also ends the process:

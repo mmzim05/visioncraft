@@ -593,8 +593,11 @@ names), `boot_state`, `manual_scans_while_deactivated`, `gpu` (`fastest`/`softwa
 `{ Text = "..." }`). It registers every built-in tool and the file-camera driver, opens the
 runtime, makes or loads the certificate under `<data_dir>/tls`, prints the fingerprint and serves
 until Ctrl-C (graceful stop, 10 s). Tried by hand: starts, answers 401 on `/api/status`, serves the
-operator page. Not done: systemd unit and packaging, log output (only stdout and stderr),
-heartbeat, crash reports and a supervisor, GPU budget setting, the rest of the drivers.
+operator page. Stops on Ctrl-C and on SIGTERM (what systemd sends), tested with the real binary.
+`packaging/visioncraft-runtime.service` (user `visioncraft`, `/var/lib/visioncraft`, hardened:
+`systemd-analyze security` says 4.2 OK; install steps in its header) and `packaging/runtime.toml`
+(sample, checked by a test). Not done: a package (deb, rpm, AUR), log output (only stdout and
+stderr, which journald collects), GPU budget setting, the rest of the drivers.
 
 ### Studio (#15, started)
 
@@ -739,7 +742,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for
-   aborts, systemd unit and packaging, log output, GPU memory setting, operator page checked in a
+   aborts, packages (the systemd unit is done), log output, GPU memory setting, operator page checked in a
    browser (never tried: the self-signed certificate blocks the automation browser).
 6. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
    must back up `~/vc-keys/*.key` offline.
@@ -785,8 +788,11 @@ names), `boot_state`, `manual_scans_while_deactivated`, `gpu` (`fastest`/`softwa
 `{ Text = "..." }`). It registers every built-in tool and the file-camera driver, opens the
 runtime, makes or loads the certificate under `<data_dir>/tls`, prints the fingerprint and serves
 until Ctrl-C (graceful stop, 10 s). Tried by hand: starts, answers 401 on `/api/status`, serves the
-operator page. Not done: systemd unit and packaging, log output (only stdout and stderr),
-heartbeat, crash reports and a supervisor, GPU budget setting, the rest of the drivers.
+operator page. Stops on Ctrl-C and on SIGTERM (what systemd sends), tested with the real binary.
+`packaging/visioncraft-runtime.service` (user `visioncraft`, `/var/lib/visioncraft`, hardened:
+`systemd-analyze security` says 4.2 OK; install steps in its header) and `packaging/runtime.toml`
+(sample, checked by a test). Not done: a package (deb, rpm, AUR), log output (only stdout and
+stderr, which journald collects), GPU budget setting, the rest of the drivers.
 
 ### Studio (#15, started)
 

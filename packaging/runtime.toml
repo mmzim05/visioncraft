@@ -1,0 +1,17 @@
+# Settings for the VisionCraft runtime, for /etc/visioncraft/runtime.toml.
+# Unknown keys are errors.
+
+# Packages, accounts, retained values, crash reports and the certificate live here.
+data_dir = "/var/lib/visioncraft"
+
+# The HTTPS API. Studio and the operator page connect here.
+listen = "0.0.0.0:8443"
+
+# Host names and addresses the self-made certificate is valid for. Add the runtime's own.
+names = ["localhost", "127.0.0.1"]
+
+# "deactivated" (the default) or "activated": the state after boot.
+boot_state = "deactivated"
+
+# "fastest" (the default), "software" or "off".
+gpu = "fastest"

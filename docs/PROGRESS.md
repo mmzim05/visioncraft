@@ -731,10 +731,8 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 1. **Try the real hardware.** The maintainer has a GigE and a USB3 camera: run the GigE driver
    (`vision.gige-vision`) against the real camera, fix what the simulated one hid, then USB3 Vision
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
-2. **OPC UA server link** (`async-opcua`, MPL-2.0, already allowed by `deny.toml`). The protocol-link
-   contract in `driver-api` is ready (`Link`, `Mapping`); the Modbus driver is the model. Decide the
-   security default first (loopback and no security like Modbus, or username and password with
-   Basic256Sha256).
+2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); decide the RSA advisory
+   (RUSTSEC-2023-0071) and try it with a real PLC or UaExpert.
 3. **Function blocks, folders and data types in the studio.** `visioncore` has them; the node
    editor only draws tool nodes, there is no data type editor (#17), no spreadsheet editor (#19).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in

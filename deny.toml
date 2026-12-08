@@ -13,6 +13,10 @@ allow = [
     "ISC",
     "MIT",
     "MPL-2.0",
+    # The fonts that egui ships (epaint_default_fonts): free to embed and redistribute. Their
+    # notices go in the studio credits.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
     "Unicode-3.0",
     "Zlib",
 ]

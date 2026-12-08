@@ -1,0 +1,105 @@
+//! The kinds of pane, and how a tile tree shows them.
+
+use eframe::egui;
+use serde::{Deserialize, Serialize};
+
+/// What a pane shows. The user can change what an area shows, so a layout stores only these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pane {
+    /// The searchable list of tools.
+    Tools,
+    /// The project's programs and files.
+    Project,
+    /// The image with its overlays.
+    Viewer,
+    /// The graph.
+    NodeEditor,
+    /// The parameters of the selected node.
+    Properties,
+    /// What the executor reports.
+    Log,
+    /// The tag table.
+    Tags,
+}
+
+impl Pane {
+    /// The pane's title.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Tools => "Tools",
+            Self::Project => "Project",
+            Self::Viewer => "Image",
+            Self::NodeEditor => "Nodes",
+            Self::Properties => "Properties",
+            Self::Log => "Log",
+            Self::Tags => "Tags",
+        }
+    }
+}
+
+/// How the tile tree draws its panes and tabs.
+pub struct Behavior {
+    tools: Vec<String>,
+    palette: crate::Palette,
+}
+
+impl Behavior {
+    pub fn new() -> Self {
+        let mut registry = tool_api::Registry::new();
+        let tools = if visiontools::register_all(&mut registry).is_ok() {
+            let mut names: Vec<String> = registry
+                .descriptors()
+                .map(|descriptor| format!("{}  ({})", descriptor.name, descriptor.category))
+                .collect();
+            names.sort();
+            names
+        } else {
+            Vec::new()
+        };
+        Self {
+            tools,
+            palette: crate::Palette::visioncraft(crate::Mode::Dark),
+        }
+    }
+
+    /// Tells the panes which colors to paint with.
+    pub fn set_palette(&mut self, palette: &crate::Palette) {
+        self.palette = palette.clone();
+    }
+}
+
+impl egui_tiles::Behavior<Pane> for Behavior {
+    fn gap_width(&self, _style: &egui::Style) -> f32 {
+        2.0
+    }
+
+    fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {
+        pane.title().into()
+    }
+
+    fn pane_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        _tile: egui_tiles::TileId,
+        pane: &mut Pane,
+    ) -> egui_tiles::UiResponse {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, self.palette.panel);
+        egui::Frame::new()
+            .inner_margin(8.0)
+            .show(ui, |ui| match pane {
+                Pane::Tools => {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for name in &self.tools {
+                            ui.label(name);
+                        }
+                    });
+                }
+                other => {
+                    ui.weak(format!("The {} pane is not built yet.", other.title()));
+                }
+            });
+        egui_tiles::UiResponse::None
+    }
+}

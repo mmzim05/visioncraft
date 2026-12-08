@@ -436,6 +436,22 @@ A pure-Rust backend (`rustls-rustcrypto`) exists but is young. The maintainer al
 a build-time C compiler for Monty. Decide with the maintainer before adding TLS.
 The workspace `rust-version` is now 1.87 (a security fix in `ctutils` needs it).
 
+### Studio (#15, started)
+
+`crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.95 because eframe 0.38
+needs it; the rest of the workspace stays at 1.87). eframe 0.38 uses wgpu 30, the same as `vision-gpu`.
+`Studio::show(ui)` draws one frame (so tests draw it headless): a menu bar and an `egui_tiles` tree of
+panes (Tools, Project, Image, Nodes, Properties, Log, Tags), Blender-style splitting and docking by the
+tile tree, a blue dark and a blue light theme (`Palette`), the tool list from `visiontools`. The
+panes other than Tools are placeholders. `crates/studio/tests/shell.rs` renders the window with
+`egui_kittest` and compares it with `tests/snapshots/*.png`; run with `UPDATE_SNAPSHOTS=1` to rewrite
+them and look at the pictures. egui 0.38 API notes: `eframe::App::ui(&mut self, ui, frame)`,
+`egui::Panel::top(..).show(ui, ..)`, `CentralPanel::default().show(ui, ..)`, `Id::unique`.
+`deny.toml` now allows OFL-1.1 and Ubuntu-font-1.0 (egui's fonts); credit them in the studio's About.
+Not done: everything else (project folder, node editor with `egui-snarl`, palette search, properties
+from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
+dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

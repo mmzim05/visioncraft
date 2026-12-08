@@ -1,0 +1,30 @@
+[package]
+name = "studio"
+description = "The VisionCraft studio: the desktop app for building vision programs"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "visioncraft-studio"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "accesskit"] }
+egui_tiles = { version = "0.19", features = ["serde"] }
+serde.workspace = true
+serde_json.workspace = true
+tool-api.workspace = true
+visiontools = { path = "../visiontools" }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["snapshot", "wgpu"] }
+
+[lints]
+workspace = true

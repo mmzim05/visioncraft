@@ -624,6 +624,8 @@ Not done: creating a polygon, adding and deleting polygon corners, snapping, edi
 node's region is wired from another node, undo.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
+**Node name and enabled** are edited at the top of the Properties pane (a disabled node does not run and
+holds its last outputs; a node whose enabled setting is wired or tag-bound shows a note instead).
 **Breakpoints and stepping** (`runtime::Debugger`): `Runtime::set_breakpoints`, `paused_at`, `resume(step)`,
 `step_next`. A manual scan stops before a top-level node that has a breakpoint, or before each node
 while stepping, and waits; only a deactivated runtime stops (an activated one never waits for a

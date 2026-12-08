@@ -236,3 +236,52 @@ fn undo_and_redo_step_through_edits_and_the_title_shows_unsaved_changes()
     assert_eq!(nodes(&harness), 4);
     Ok(())
 }
+
+#[test]
+fn a_node_can_be_renamed_and_switched_off_in_the_properties_pane()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use visioncore::Binding;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(
+            |ui, studio: &mut studio::Studio| studio.show(ui),
+            studio::Studio::new(),
+        );
+    harness.run();
+    let title = eframe::egui::pos2(791.0, 317.0);
+    harness.hover_at(title);
+    harness.run();
+    harness.drag_at(title);
+    harness.run();
+    harness.drop_at(title);
+    harness.run();
+    let threshold = |harness: &Harness<'_, studio::Studio>| {
+        harness
+            .state()
+            .project()
+            .job
+            .graph
+            .nodes
+            .values()
+            .find(|node| node.name.starts_with("Threshold") || node.name == "Binarize")
+            .cloned()
+    };
+    harness
+        .get_by_role_and_label(Role::TextInput, "Node name")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Node name")
+        .type_text(" copy");
+    harness.run();
+    let node = threshold(&harness).ok_or("the renamed node")?;
+    assert_eq!(node.name, "Threshold copy");
+    harness.get_by_label("Enabled").click();
+    harness.run();
+    let node = threshold(&harness).ok_or("the node")?;
+    assert_eq!(node.enabled, Binding::Literal(false));
+    Ok(())
+}

@@ -29,6 +29,7 @@ pub fn show(
     };
     ui.heading(&descriptor.name);
     ui.weak(&descriptor.category);
+    node_settings(ui, project, id);
     // Why the node failed, in words, where the user is looking at its settings.
     if let Some(timing) = timings.of(&id) {
         match &timing.status {
@@ -84,6 +85,25 @@ pub fn show(
         }
     });
     writes_section(ui, project, id, &descriptor);
+}
+
+/// The name of the node and whether it runs. A disabled node does not run and holds its last
+/// outputs.
+fn node_settings(ui: &mut Ui, project: &mut Project, id: NodeId) {
+    let Some(node) = project.job.graph.nodes.get_mut(&id) else {
+        return;
+    };
+    let label = ui.label("Node name").id;
+    ui.add(egui::TextEdit::singleline(&mut node.name).desired_width(f32::INFINITY))
+        .labelled_by(label);
+    match &mut node.enabled {
+        Binding::Literal(enabled) => {
+            ui.checkbox(enabled, "Enabled");
+        }
+        Binding::Tag(_) | Binding::Wire { .. } | Binding::Pin(_) => {
+            ui.weak("Whether this node runs is set by a tag or a wire.");
+        }
+    }
 }
 
 /// Where the outputs of the node go: for each output, the tag it writes to after every scan.

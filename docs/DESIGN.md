@@ -552,12 +552,13 @@ Ommata, and the studio can update runtimes.
 
 ## Licensing
 
-- All code is AGPL-3.0-only except the `tool-api` crate, which is Apache-2.0. Third
-  parties can then write closed tools and drivers against `tool-api` without the
-  AGPL reaching their code. The studio, runtime, `visioncore`, `vision-ops` and the
+- All code is AGPL-3.0-only except the `tool-api` and `driver-api` crates, which are
+  Apache-2.0 (`driver-api` decided by the user on 2026-12-07). Third parties can then
+  write closed tools and drivers against them without the AGPL reaching their code. The studio, runtime, `visioncore`, `vision-ops` and the
   built-in tools stay AGPL, so a closed fork of the product is not possible.
-- `tool-api` may depend only on crates with Apache-2.0 compatible licenses (MIT,
-  Apache-2.0, BSD). It must never depend on an AGPL crate of this project.
+- `tool-api` and `driver-api` may depend only on crates with Apache-2.0 compatible
+  licenses (MIT, Apache-2.0, BSD). Neither may depend on an AGPL crate of this project.
+  `driver-api` may depend on `tool-api`, not the other way round.
 - Open: a CLA or copyright assignment before outside contributions are accepted,
   so commercial licenses stay possible. A trademark policy for the name and logo,
   and AGPL section 7 attribution terms. Tracked in issue #30.

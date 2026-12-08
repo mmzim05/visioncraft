@@ -31,8 +31,8 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 - Every public item has a doc comment (`missing_docs` is on). Unsafe code is forbidden.
 - Commits use the noreply address and reference the issue (`Refs #n`, or `Fixes #n`
   when the issue is done). Comment progress on the issue.
-- Licensing: everything is AGPL-3.0-only except `crates/tool-api`, which is
-  Apache-2.0 (issue #30). `tool-api` may depend only on Apache-compatible crates.
+- Licensing: everything is AGPL-3.0-only except `crates/tool-api` and `crates/driver-api`,
+  which are Apache-2.0 (issue #30). They may depend only on Apache-compatible crates.
 - A design decision changes only when the user says so, and the change is recorded in
   DESIGN.md.
 
@@ -52,7 +52,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #10 | `vision-ops` and Tier 1 tools | In progress, see below. |
 | #11 | Package store | Started: content-addressed store, manifests, delta, activation, history, log, bundles. See below. |
 | #13 | Drivers | Started: contract, device holder, file and folder camera, acquire tool. See below. |
-| #30 | Licensing | `tool-api` is Apache-2.0 and recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
+| #30 | Licensing | `tool-api` and `driver-api` are Apache-2.0, recorded in DESIGN.md. Open: `cargo-deny` rules for the Apache-only `tool-api` dependency check, CLA, trademark policy, AGPL section 7 plugin exception. |
 | #32 | Updates | Started: `crates/updater` (signature and checksum checks, release parsing), the signing script and the release workflow. See below. |
 | all others | | Not started. |
 
@@ -192,9 +192,8 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   executor skips its cache. This was found by the end-to-end test).
 - `tools/acquire`: the Acquire tool. `crates/devices/tests/pipeline.rs` runs a folder camera
   through acquire, threshold and blob with the executor, scan by scan.
-- **Decision for the user:** `driver-api` has the workspace licence (AGPL-3.0). Third parties
-  will write drivers just as they write tools, so consider Apache-2.0 for `driver-api`, as for
-  `tool-api` (issue #30). Not changed without the user's word.
+- `driver-api` is Apache-2.0 like `tool-api` (decided by the user on 2026-12-07), so third
+  parties can write closed drivers. It has its own `LICENSE`.
 - Not done: V4L2, GigE Vision and USB3 Vision drivers (the user has a GigE and a USB3
   camera: spikes #4 chose `viva-genicam`), Modbus TCP and OPC UA, tag-to-address mapping,
   the published device and tag list, discovery for the Devices pane, driver packaging

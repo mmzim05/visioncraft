@@ -4,11 +4,13 @@
 //! `egui::Ui`, so the same code runs in the real window and in the headless tests that
 //! render it to a picture.
 
+mod deploy;
 mod graph_editor;
 mod local_run;
 mod panes;
 mod project;
 mod properties;
+mod runtimes;
 mod theme;
 mod viewer;
 
@@ -16,6 +18,7 @@ pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
 pub use project::{EditError, Project};
 pub use runtime::GpuChoice;
+pub use runtimes::{KnownRuntime, Runtimes};
 pub use theme::{Mode, Palette};
 
 use eframe::egui;
@@ -134,6 +137,19 @@ impl Studio {
         }
     }
 
+    /// Where the known runtimes are saved and loaded from.
+    #[must_use]
+    pub fn with_runtimes_file(mut self, file: std::path::PathBuf) -> Self {
+        self.behavior.runtimes = Runtimes::load(file);
+        self
+    }
+
+    /// The runtimes pane's state.
+    #[must_use]
+    pub const fn runtimes(&self) -> &Runtimes {
+        &self.behavior.runtimes
+    }
+
     /// The colors in use.
     #[must_use]
     pub const fn palette(&self) -> &Palette {
@@ -191,6 +207,8 @@ impl Studio {
             .show(ui, |ui| {
                 self.tree.ui(&mut self.behavior, ui);
             });
+        let lines = self.behavior.runtimes.take_messages();
+        self.behavior.log.extend(lines);
     }
 }
 
@@ -219,7 +237,8 @@ pub fn default_workspace() -> Tree<Pane> {
     let middle_top = tiles.insert_horizontal_tile(vec![viewer, nodes]);
     let log = tiles.insert_pane(Pane::Log);
     let tags = tiles.insert_pane(Pane::Tags);
-    let bottom = tiles.insert_tab_tile(vec![log, tags]);
+    let runtimes = tiles.insert_pane(Pane::Runtimes);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, runtimes]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);
@@ -227,7 +246,7 @@ pub fn default_workspace() -> Tree<Pane> {
     for (container, shares) in [
         (root, vec![(left, 1.3), (middle, 4.5), (properties, 1.8)]),
         (middle_top, vec![(viewer, 1.0), (nodes, 2.0)]),
-        (middle, vec![(middle_top, 3.0), (bottom, 1.0)]),
+        (middle, vec![(middle_top, 2.2), (bottom, 1.0)]),
     ] {
         if let Some(egui_tiles::Tile::Container(egui_tiles::Container::Linear(linear))) =
             tiles.get_mut(container)
@@ -249,4 +268,17 @@ fn default_data_dir() -> std::path::PathBuf {
         })
         .unwrap_or_else(std::env::temp_dir);
     base.join("visioncraft-studio").join("local-runtime")
+}
+
+/// Where the studio saves the runtimes it knows: a file in the user's config folder. The real
+/// window passes it to [`Studio::with_runtimes_file`]; tests leave it out and start empty.
+#[must_use]
+pub fn default_runtimes_file() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("visioncraft-studio").join("runtimes.json")
 }

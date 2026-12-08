@@ -10,10 +10,8 @@ use std::sync::Arc;
 
 use devices::CameraConfig;
 use driver_api::DriverRegistry;
-use package::PackageBuilder;
 use runtime::{Frame, GpuChoice, Runtime, RuntimeConfig, ScanReport};
 use tool_api::{ParamValue, Params, Registry};
-use vision_gpu::{BUNDLE_PATH, KernelBundle};
 
 use crate::project::Project;
 
@@ -23,7 +21,6 @@ pub const CAMERA: &str = "cam";
 /// A local runtime.
 pub struct LocalRun {
     runtime: Runtime,
-    kernels: Vec<u8>,
 }
 
 /// What a run produced.
@@ -67,11 +64,7 @@ impl LocalRun {
             )]);
         }
         let runtime = Runtime::open(config, tools, &drivers).map_err(|error| error.to_string())?;
-        // The studio compiles the kernels; the runtime only loads them.
-        let kernels = KernelBundle::compile()
-            .and_then(|bundle| bundle.to_bytes())
-            .map_err(|error| error.to_string())?;
-        Ok(Self { runtime, kernels })
+        Ok(Self { runtime })
     }
 
     /// Deploys the project to the runtime and runs one scan.
@@ -80,14 +73,8 @@ impl LocalRun {
     ///
     /// The package could not be built or activated, or the scan could not run.
     pub fn run_once(&self, project: &Project) -> Result<RunResult, String> {
-        let mut builder = PackageBuilder::new();
-        builder
-            .add_job(&project.job)
-            .map_err(|error| error.to_string())?;
-        builder
-            .add_file(BUNDLE_PATH, self.kernels.clone())
-            .map_err(|error| error.to_string())?;
-        let (manifest, objects) = builder.build();
+        // The studio compiles the kernels; the runtime only loads them.
+        let (manifest, objects) = crate::deploy::package(&project.job)?;
         let id = self
             .runtime
             .store()

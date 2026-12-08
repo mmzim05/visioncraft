@@ -59,8 +59,8 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
             .next()
             .is_some()
     );
-    // Click the body of the threshold node, where the snapshot shows it.
-    let title = eframe::egui::pos2(791.0, 340.0);
+    // Click the title of the threshold node, where the snapshot of the default workspace shows it.
+    let title = eframe::egui::pos2(791.0, 317.0);
     harness.hover_at(title);
     harness.run();
     harness.drag_at(title);

@@ -12,6 +12,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "VisionCraft studio",
         options,
-        Box::new(|_creation| Ok(Box::new(studio::Studio::new()))),
+        Box::new(|_creation| {
+            Ok(Box::new(
+                studio::Studio::new().with_runtimes_file(studio::default_runtimes_file()),
+            ))
+        }),
     )
 }

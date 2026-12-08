@@ -20,6 +20,8 @@ pub enum Pane {
     Log,
     /// The tag table.
     Tags,
+    /// The runtimes the studio can deploy to.
+    Runtimes,
 }
 
 impl Pane {
@@ -34,6 +36,7 @@ impl Pane {
             Self::Properties => "Properties",
             Self::Log => "Log",
             Self::Tags => "Tags",
+            Self::Runtimes => "Runtimes",
         }
     }
 }
@@ -50,6 +53,8 @@ pub struct Behavior {
     pub viewer: crate::viewer::ImageViewer,
     /// What the runs reported, oldest first.
     pub log: Vec<String>,
+    /// The runtimes the studio knows.
+    pub runtimes: crate::Runtimes,
 }
 
 impl Behavior {
@@ -75,6 +80,7 @@ impl Behavior {
             graph,
             viewer: crate::viewer::ImageViewer::default(),
             log: Vec::new(),
+            runtimes: crate::Runtimes::default(),
         }
     }
 
@@ -127,6 +133,11 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Properties => {
                     crate::properties::show(ui, &mut self.project, self.graph.selected);
+                }
+                Pane::Runtimes => {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        self.runtimes.show(ui, &self.project.job);
+                    });
                 }
                 other => {
                     ui.weak(format!("The {} pane is not built yet.", other.title()));

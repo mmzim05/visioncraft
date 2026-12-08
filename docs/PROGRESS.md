@@ -486,6 +486,17 @@ reported. The local camera `cam` reads pictures from a folder (`Studio::with_cam
 example program's Acquire node uses it). Later the local runtime becomes a child process fed over
 the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
 GPU and snapshots the window.
+**Runtimes pane** (`runtimes.rs`, tab beside Log and Tags): known runtimes saved in
+`~/.config/visioncraft-studio/runtimes.json` (name, `host:port`, pinned fingerprint; passwords are
+never saved). Add a runtime, "Fetch fingerprint", compare it with the one the runtime printed, "Trust
+this fingerprint", then sign in (or "Create the first account" on a runtime that has none), then
+Deploy program (package = job + kernel bundle built by the studio, `deploy.rs`; a checkbox is needed
+when the runtime is activated), Activate/Deactivate, Scan now, Refresh. Calls run on threads so the
+window never waits. The client is `crates/runtime-client` (blocking `reqwest` on rustls with a
+verifier that accepts exactly the pinned certificate; `fetch_fingerprint` for the first contact).
+`tests/runtimes.rs` drives the pane through the UI against a real HTTPS service. Not done: showing the
+remote image and overlays in the Image pane, tag values from the runtime, log from the runtime,
+rollback, accounts and roles screens, remembering the user name, a start-up check of the status.
 Not done: a way to choose the camera folder in the UI, continuous runs, step and breakpoints, node
 previews, zoom and pan of the image, the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
 `NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties

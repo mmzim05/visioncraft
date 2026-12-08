@@ -1,0 +1,451 @@
+//! The Runtimes pane: the runtimes this studio knows, trusting one by its certificate's
+//! fingerprint, signing in, deploying the program and controlling the state.
+//!
+//! Every call to a runtime runs on its own thread so the window never waits for the network; the
+//! outcome comes back through a channel the pane polls each frame. Passwords are never saved.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+
+use eframe::egui;
+use runtime_client::{Client, ClientError, ScanAnswer, Status, fetch_fingerprint};
+use serde::{Deserialize, Serialize};
+use visioncore::Job;
+
+/// A runtime the studio knows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KnownRuntime {
+    /// The name the user gave it.
+    pub name: String,
+    /// `host:port`.
+    pub address: String,
+    /// The fingerprint the user confirmed. Without it the studio does not talk to the runtime.
+    pub fingerprint: Option<String>,
+}
+
+/// The result of a call that ran on another thread.
+enum Outcome {
+    Fingerprint(String),
+    SignedIn(Arc<Client>, Status),
+    Status(Status),
+    Deployed(String, Status),
+    Scanned(ScanAnswer),
+    Failed(String),
+}
+
+struct Task {
+    what: &'static str,
+    done: Receiver<Outcome>,
+}
+
+/// The pane's state.
+#[derive(Default)]
+pub struct Runtimes {
+    known: Vec<KnownRuntime>,
+    file: Option<PathBuf>,
+    selected: Option<usize>,
+    new_name: String,
+    new_address: String,
+    seen: Option<String>,
+    user: String,
+    password: String,
+    connected: Option<(usize, Arc<Client>, Status)>,
+    deploy_while_activated: bool,
+    task: Option<Task>,
+    messages: Vec<String>,
+}
+
+impl Runtimes {
+    /// The pane with the runtimes saved in `file`, which is also where changes are saved.
+    #[must_use]
+    pub fn load(file: PathBuf) -> Self {
+        let known = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Self {
+            known,
+            file: Some(file),
+            ..Self::default()
+        }
+    }
+
+    /// The runtimes the studio knows.
+    #[must_use]
+    pub fn known(&self) -> &[KnownRuntime] {
+        &self.known
+    }
+
+    /// What the last connection reported, if one is open.
+    #[must_use]
+    pub fn status(&self) -> Option<&Status> {
+        self.connected.as_ref().map(|(_, _, status)| status)
+    }
+
+    /// The fingerprint a runtime showed that the user has not confirmed yet.
+    #[must_use]
+    pub fn seen(&self) -> Option<&str> {
+        self.seen.as_deref()
+    }
+
+    /// Takes the lines for the log.
+    pub fn take_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.messages)
+    }
+
+    fn save(&mut self) {
+        let Some(file) = self.file.clone() else {
+            return;
+        };
+        let result = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                serde_json::to_string_pretty(&self.known)
+                    .map_err(std::io::Error::other)
+                    .and_then(|text| std::fs::write(&file, text))
+            });
+        if let Err(error) = result {
+            self.messages.push(format!(
+                "Cannot save the runtimes to {}: {error}",
+                file.display()
+            ));
+        }
+    }
+
+    /// Adds a runtime. It is not trusted until the user confirms its fingerprint.
+    pub fn add(&mut self, name: &str, address: &str) {
+        let (name, address) = (name.trim(), address.trim());
+        if name.is_empty() || address.is_empty() {
+            self.messages
+                .push("A runtime needs a name and an address (host:port).".to_owned());
+            return;
+        }
+        self.known.push(KnownRuntime {
+            name: name.to_owned(),
+            address: address.to_owned(),
+            fingerprint: None,
+        });
+        self.selected = Some(self.known.len() - 1);
+        self.save();
+    }
+
+    fn select(&mut self, index: usize) {
+        if self.selected != Some(index) {
+            self.selected = Some(index);
+            self.seen = None;
+            self.connected = None;
+            self.password.clear();
+        }
+    }
+
+    fn spawn(
+        &mut self,
+        ctx: &egui::Context,
+        what: &'static str,
+        work: impl FnOnce() -> Result<Outcome, ClientError> + Send + 'static,
+    ) {
+        let (send, done) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let outcome = work().unwrap_or_else(|error| Outcome::Failed(error.to_string()));
+            let _ = send.send(outcome);
+            ctx.request_repaint();
+        });
+        self.task = Some(Task { what, done });
+    }
+
+    /// Whether a call is still running.
+    #[must_use]
+    pub const fn busy(&self) -> bool {
+        self.task.is_some()
+    }
+
+    /// Applies the outcome of a finished call.
+    fn poll(&mut self) {
+        let Some(task) = &self.task else { return };
+        let Ok(outcome) = task.done.try_recv() else {
+            return;
+        };
+        let what = task.what;
+        self.task = None;
+        let name = self
+            .selected
+            .and_then(|index| self.known.get(index))
+            .map_or_else(String::new, |runtime| runtime.name.clone());
+        match outcome {
+            Outcome::Fingerprint(fingerprint) => self.seen = Some(fingerprint),
+            Outcome::SignedIn(client, status) => {
+                self.password.clear();
+                self.messages.push(format!("Signed in to {name}."));
+                if let Some(index) = self.selected {
+                    self.connected = Some((index, client, status));
+                }
+            }
+            Outcome::Status(status) => {
+                if let Some((_, _, current)) = &mut self.connected {
+                    *current = status;
+                }
+            }
+            Outcome::Deployed(id, status) => {
+                self.messages.push(format!(
+                    "Deployed to {name}: package {}.",
+                    &id[..id.len().min(12)]
+                ));
+                if let Some((_, _, current)) = &mut self.connected {
+                    *current = status;
+                }
+            }
+            Outcome::Scanned(scan) => {
+                let mut line = format!(
+                    "{name}: scan {}: {:.1} ms, {} node(s) failed",
+                    scan.number, scan.duration_ms, scan.failed_nodes
+                );
+                if let Some((node, message)) = scan.first_failure {
+                    line.push_str(&format!(" ({node}: {message})"));
+                }
+                self.messages.push(line);
+            }
+            Outcome::Failed(error) => self.messages.push(format!("{what} failed: {error}")),
+        }
+    }
+
+    /// Draws the pane. `job` is what Deploy sends.
+    pub fn show(&mut self, ui: &mut egui::Ui, job: &Job) {
+        self.poll();
+        let ctx = ui.ctx().clone();
+        let idle = self.task.is_none();
+        ui.horizontal(|ui| {
+            let name = ui.label("Name").id;
+            ui.add(egui::TextEdit::singleline(&mut self.new_name).desired_width(120.0))
+                .labelled_by(name);
+            let address = ui.label("Address").id;
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_address)
+                    .hint_text("host:port")
+                    .desired_width(160.0),
+            )
+            .labelled_by(address);
+            if ui.button("Add runtime").clicked() {
+                let (name, address) = (self.new_name.clone(), self.new_address.clone());
+                self.add(&name, &address);
+                self.new_name.clear();
+                self.new_address.clear();
+            }
+        });
+        ui.separator();
+        let mut clicked = None;
+        for (index, runtime) in self.known.iter().enumerate() {
+            let trust = if runtime.fingerprint.is_some() {
+                "trusted"
+            } else {
+                "not trusted yet"
+            };
+            let text = format!("{}  {}  ({trust})", runtime.name, runtime.address);
+            if ui
+                .selectable_label(self.selected == Some(index), text)
+                .clicked()
+            {
+                clicked = Some(index);
+            }
+        }
+        if let Some(index) = clicked {
+            self.select(index);
+        }
+        let Some(index) = self.selected.filter(|index| *index < self.known.len()) else {
+            if self.known.is_empty() {
+                ui.weak("No runtime yet. Add one with its address.");
+            }
+            return;
+        };
+        ui.separator();
+        let runtime = self.known[index].clone();
+        match &runtime.fingerprint {
+            None => self.show_trust(ui, &ctx, index, &runtime, idle),
+            Some(pin) => self.show_connection(ui, &ctx, index, &runtime, pin, job, idle),
+        }
+        if ui
+            .add_enabled(idle, egui::Button::new("Remove this runtime"))
+            .clicked()
+        {
+            self.known.remove(index);
+            self.selected = None;
+            self.connected = None;
+            self.save();
+        }
+        if let Some(task) = &self.task {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(format!("{}...", task.what));
+            });
+        }
+    }
+
+    fn show_trust(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        index: usize,
+        runtime: &KnownRuntime,
+        idle: bool,
+    ) {
+        ui.label(
+            "This runtime makes its own certificate. Fetch its fingerprint and compare it with the \
+             one the runtime printed when it started. Trust it only when they are the same.",
+        );
+        if ui
+            .add_enabled(idle, egui::Button::new("Fetch fingerprint"))
+            .clicked()
+        {
+            let address = runtime.address.clone();
+            self.spawn(ctx, "Fetching the fingerprint", move || {
+                fetch_fingerprint(&address).map(Outcome::Fingerprint)
+            });
+        }
+        if let Some(seen) = self.seen.clone() {
+            ui.monospace(&seen);
+            if ui.button("Trust this fingerprint").clicked() {
+                self.known[index].fingerprint = Some(seen);
+                self.seen = None;
+                self.save();
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn show_connection(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        index: usize,
+        runtime: &KnownRuntime,
+        pin: &str,
+        job: &Job,
+        idle: bool,
+    ) {
+        let connected = self
+            .connected
+            .as_ref()
+            .filter(|(connected, _, _)| *connected == index)
+            .map(|(_, client, status)| (Arc::clone(client), status.clone()));
+        let Some((client, status)) = connected else {
+            self.show_sign_in(ui, ctx, runtime, pin, idle);
+            return;
+        };
+        ui.label(format!(
+            "{}, program {}, GPU {}, version {}",
+            status.state,
+            status
+                .program
+                .as_deref()
+                .map_or("none", |id| &id[..id.len().min(12)]),
+            if status.gpu { "yes" } else { "no" },
+            status.version
+        ));
+        if let Some(fault) = &status.fault {
+            ui.colored_label(egui::Color32::LIGHT_RED, format!("Fault: {fault}"));
+        }
+        let activated = status.state == "activated";
+        if activated {
+            ui.checkbox(
+                &mut self.deploy_while_activated,
+                "I know the runtime is activated: deploy anyway",
+            );
+        }
+        ui.horizontal(|ui| {
+            let may_deploy = idle && (!activated || self.deploy_while_activated);
+            if ui
+                .add_enabled(may_deploy, egui::Button::new("Deploy program"))
+                .clicked()
+            {
+                let (client, job, confirm) = (
+                    Arc::clone(&client),
+                    job.clone(),
+                    self.deploy_while_activated,
+                );
+                self.spawn(ctx, "Deploying", move || {
+                    // Compiling the kernels happens here, in the studio, never on the runtime.
+                    let (manifest, objects) =
+                        crate::deploy::package(&job).map_err(ClientError::Answer)?;
+                    let id = client.deploy(&manifest, &objects, confirm)?;
+                    Ok(Outcome::Deployed(id, client.status()?))
+                });
+            }
+            let toggle = if activated { "Deactivate" } else { "Activate" };
+            if ui.add_enabled(idle, egui::Button::new(toggle)).clicked() {
+                let client = Arc::clone(&client);
+                self.spawn(ctx, "Changing the state", move || {
+                    client.set_state(!activated)?;
+                    Ok(Outcome::Status(client.status()?))
+                });
+            }
+            if ui
+                .add_enabled(idle, egui::Button::new("Scan now"))
+                .clicked()
+            {
+                let client = Arc::clone(&client);
+                self.spawn(ctx, "Running a scan", move || {
+                    client.scan().map(Outcome::Scanned)
+                });
+            }
+            if ui.add_enabled(idle, egui::Button::new("Refresh")).clicked() {
+                let client = Arc::clone(&client);
+                self.spawn(ctx, "Refreshing", move || {
+                    client.status().map(Outcome::Status)
+                });
+            }
+        });
+    }
+
+    fn show_sign_in(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        runtime: &KnownRuntime,
+        pin: &str,
+        idle: bool,
+    ) {
+        let name = ui.label("Account").id;
+        ui.add(egui::TextEdit::singleline(&mut self.user).desired_width(160.0))
+            .labelled_by(name);
+        let password = ui.label("Password").id;
+        ui.add(
+            egui::TextEdit::singleline(&mut self.password)
+                .password(true)
+                .desired_width(160.0),
+        )
+        .labelled_by(password);
+        ui.horizontal(|ui| {
+            let ready = idle && !self.user.is_empty() && !self.password.is_empty();
+            if ui
+                .add_enabled(ready, egui::Button::new("Sign in"))
+                .clicked()
+            {
+                let (address, pin) = (runtime.address.clone(), pin.to_owned());
+                let (user, password) = (self.user.clone(), self.password.clone());
+                self.spawn(ctx, "Signing in", move || {
+                    let mut client = Client::connect(&address, &pin)?;
+                    client.login(&user, &password)?;
+                    let status = client.status()?;
+                    Ok(Outcome::SignedIn(Arc::new(client), status))
+                });
+            }
+            if ui
+                .add_enabled(ready, egui::Button::new("Create the first account"))
+                .on_hover_text("Only works on a runtime that has no account yet.")
+                .clicked()
+            {
+                let (address, pin) = (runtime.address.clone(), pin.to_owned());
+                let (user, password) = (self.user.clone(), self.password.clone());
+                self.spawn(ctx, "Creating the account", move || {
+                    let mut client = Client::connect(&address, &pin)?;
+                    client.setup(&user, &password)?;
+                    client.login(&user, &password)?;
+                    let status = client.status()?;
+                    Ok(Outcome::SignedIn(Arc::new(client), status))
+                });
+            }
+        });
+    }
+}

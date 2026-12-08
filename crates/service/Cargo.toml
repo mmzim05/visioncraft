@@ -28,8 +28,6 @@ vision-ops.workspace = true
 visioncore.workspace = true
 
 [dev-dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 devices.workspace = true
 driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }

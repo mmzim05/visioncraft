@@ -1,0 +1,29 @@
+[package]
+name = "runtime-client"
+description = "A blocking client for the VisionCraft runtime API over HTTPS with a pinned certificate"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+package.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+
+[dev-dependencies]
+driver-api.workspace = true
+runtime.workspace = true
+service = { path = "../service" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tool-api.workspace = true
+visioncore.workspace = true
+
+[lints]
+workspace = true

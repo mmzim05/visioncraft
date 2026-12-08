@@ -24,6 +24,7 @@ driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
 package.workspace = true
 runtime.workspace = true
+runtime-client = { path = "../runtime-client" }
 serde.workspace = true
 thiserror.workspace = true
 visioncore.workspace = true
@@ -34,6 +35,8 @@ vision-ops.workspace = true
 visiontools = { path = "../visiontools" }
 
 [dev-dependencies]
+service = { path = "../service" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 testkit.workspace = true
 egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }

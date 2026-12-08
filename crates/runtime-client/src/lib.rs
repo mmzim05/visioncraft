@@ -1,0 +1,425 @@
+//! A blocking client for the runtime API.
+//!
+//! A runtime makes its own certificate, so there is no authority to trust. The first time the
+//! studio connects it asks for the fingerprint ([`fetch_fingerprint`]), the user compares it with
+//! the one the runtime printed and confirms, and from then on every connection to that runtime
+//! passes the pinned fingerprint to [`Client::connect`], which accepts that certificate and no
+//! other.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use package::{Hash, Manifest};
+use reqwest::blocking::Client as Http;
+use rustls::DigitallySignedStruct;
+use rustls::SignatureScheme;
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::{CryptoProvider, ring};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+/// Why a call to a runtime failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ClientError {
+    /// The connection or the TLS handshake failed, for example because the certificate is not
+    /// the pinned one.
+    #[error("connection: {0}")]
+    Connection(String),
+    /// The runtime answered with an error.
+    #[error("the runtime says ({status}): {message}")]
+    Runtime {
+        /// The HTTP status.
+        status: u16,
+        /// What the runtime said.
+        message: String,
+    },
+    /// The answer was not what the API promises.
+    #[error("unexpected answer: {0}")]
+    Answer(String),
+}
+
+impl From<reqwest::Error> for ClientError {
+    fn from(error: reqwest::Error) -> Self {
+        // reqwest nests the cause (the rejected certificate) several errors deep.
+        let mut text = error.to_string();
+        let mut cause = std::error::Error::source(&error);
+        while let Some(inner) = cause {
+            text = format!("{text}: {inner}");
+            cause = inner.source();
+        }
+        Self::Connection(text)
+    }
+}
+
+/// The SHA-256 of a DER certificate as hex pairs with colons, the form people compare.
+#[must_use]
+pub fn fingerprint(der: &[u8]) -> String {
+    Sha256::digest(der)
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+/// Accepts the certificate with the pinned fingerprint, or any certificate while recording it
+/// (the first contact, where the user has not confirmed a fingerprint yet).
+#[derive(Debug)]
+struct Pinned {
+    pin: Option<String>,
+    seen: Mutex<Option<String>>,
+    provider: Arc<CryptoProvider>,
+}
+
+impl ServerCertVerifier for Pinned {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _name: &ServerName<'_>,
+        _ocsp: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let seen = fingerprint(end_entity.as_ref());
+        *self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(seen.clone());
+        match &self.pin {
+            Some(pin) if *pin != seen => Err(rustls::Error::General(format!(
+                "the certificate is not the pinned one (it is {seen})"
+            ))),
+            _ => Ok(ServerCertVerified::assertion()),
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            signature,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            signature,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+// The `ring` backend has no post-quantum key exchange, which is why rustls marks it deprecated.
+// The maintainer chose `ring` because it needs no more than a C compiler to build.
+#[allow(deprecated)]
+fn http(verifier: Arc<Pinned>) -> Result<Http, ClientError> {
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| ClientError::Connection(error.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    Ok(Http::builder().use_preconfigured_tls(config).build()?)
+}
+
+#[allow(deprecated)]
+fn verifier(pin: Option<&str>) -> Arc<Pinned> {
+    Arc::new(Pinned {
+        pin: pin.map(str::to_owned),
+        seen: Mutex::new(None),
+        provider: Arc::new(ring::default_provider()),
+    })
+}
+
+/// Connects once without trusting anything and returns the fingerprint of the certificate the
+/// runtime at `address` (`host:port`) shows. The user must compare it with the one the runtime
+/// printed before it is pinned.
+///
+/// # Errors
+///
+/// [`ClientError::Connection`] when the runtime cannot be reached.
+pub fn fetch_fingerprint(address: &str) -> Result<String, ClientError> {
+    let check = verifier(None);
+    let client = http(Arc::clone(&check))?;
+    // Any answer, even 401, means the handshake happened.
+    client.get(format!("https://{address}/api/status")).send()?;
+    let seen = check
+        .seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    seen.ok_or_else(|| ClientError::Answer("no certificate was shown".to_owned()))
+}
+
+/// What `GET /api/status` says.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Status {
+    /// `"activated"` or `"deactivated"`.
+    pub state: String,
+    /// What stopped the runtime, if anything.
+    pub fault: Option<String>,
+    /// The active program's package id.
+    pub program: Option<String>,
+    /// Whether the runtime has a GPU.
+    pub gpu: bool,
+    /// Whether the GPU kernels were made ready.
+    pub kernels_prepared: bool,
+    /// The runtime's version.
+    pub version: String,
+}
+
+/// What a scan reported.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ScanAnswer {
+    /// The scan counter.
+    pub number: u64,
+    /// How long the scan took.
+    pub duration_ms: f64,
+    /// How many nodes failed.
+    pub failed_nodes: usize,
+    /// The first failure: node and message.
+    pub first_failure: Option<(String, String)>,
+}
+
+/// The package ids a runtime keeps.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Packages {
+    /// The active one.
+    pub active: Option<String>,
+    /// All of them, newest last.
+    pub history: Vec<String>,
+}
+
+/// A connection to one runtime.
+pub struct Client {
+    http: Http,
+    base: String,
+    token: Option<String>,
+}
+
+impl Client {
+    /// Prepares calls to the runtime at `address` (`host:port`). With `pin` only the certificate
+    /// with that fingerprint is accepted.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Connection`] when the TLS setup fails.
+    pub fn connect(address: &str, pin: &str) -> Result<Self, ClientError> {
+        Ok(Self {
+            http: http(verifier(Some(pin)))?,
+            base: format!("https://{address}"),
+            token: None,
+        })
+    }
+
+    /// Uses an access token (made by an administrator) instead of a sign-in.
+    #[must_use]
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::blocking::RequestBuilder {
+        let request = self.http.request(method, format!("{}{path}", self.base));
+        match &self.token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        }
+    }
+
+    /// Turns a non-success answer into an error carrying the runtime's message.
+    fn check(
+        response: reqwest::blocking::Response,
+    ) -> Result<reqwest::blocking::Response, ClientError> {
+        if response.status().is_success() {
+            return Ok(response);
+        }
+        let status = response.status().as_u16();
+        let text = response.text().unwrap_or_default();
+        let message = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|json| {
+                json.get("error")
+                    .and_then(|e| e.as_str())
+                    .map(str::to_owned)
+            })
+            .unwrap_or(text);
+        Err(ClientError::Runtime { status, message })
+    }
+
+    fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        response: reqwest::blocking::Response,
+    ) -> Result<T, ClientError> {
+        Self::check(response)?
+            .json()
+            .map_err(|error| ClientError::Answer(error.to_string()))
+    }
+
+    /// Makes the first account (an administrator) on a runtime that has none.
+    ///
+    /// # Errors
+    ///
+    /// The runtime refuses, for example because an account exists.
+    pub fn setup(&self, name: &str, password: &str) -> Result<(), ClientError> {
+        let body = serde_json::json!({ "name": name, "password": password });
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/setup")
+                .json(&body)
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Signs in and keeps the session token for the next calls.
+    ///
+    /// # Errors
+    ///
+    /// The runtime refuses the name or password.
+    pub fn login(&mut self, name: &str, password: &str) -> Result<(), ClientError> {
+        let body = serde_json::json!({ "name": name, "password": password });
+        let answer: serde_json::Value = self.json(
+            self.request(reqwest::Method::POST, "/api/login")
+                .json(&body)
+                .send()?,
+        )?;
+        let token = answer
+            .get("token")
+            .and_then(|token| token.as_str())
+            .ok_or_else(|| ClientError::Answer("no token".to_owned()))?;
+        self.token = Some(token.to_owned());
+        Ok(())
+    }
+
+    /// The runtime's state.
+    ///
+    /// # Errors
+    ///
+    /// The call fails or the role may not view the status.
+    pub fn status(&self) -> Result<Status, ClientError> {
+        self.json(self.request(reqwest::Method::GET, "/api/status").send()?)
+    }
+
+    /// Activates or deactivates the runtime.
+    ///
+    /// # Errors
+    ///
+    /// The call fails or the role may not change the state.
+    pub fn set_state(&self, activated: bool) -> Result<(), ClientError> {
+        let state = if activated {
+            "activated"
+        } else {
+            "deactivated"
+        };
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/state")
+                .json(&serde_json::json!({ "state": state }))
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Runs one scan now.
+    ///
+    /// # Errors
+    ///
+    /// The runtime has no program or is deactivated and refuses manual scans, or the call fails.
+    pub fn scan(&self) -> Result<ScanAnswer, ClientError> {
+        self.json(self.request(reqwest::Method::POST, "/api/scan").send()?)
+    }
+
+    /// The last image as PNG bytes and the scan that made it.
+    ///
+    /// # Errors
+    ///
+    /// No scan has made an image yet, or the call fails.
+    pub fn last_image(&self) -> Result<(u64, Vec<u8>), ClientError> {
+        let response = Self::check(
+            self.request(reqwest::Method::GET, "/api/image/last")
+                .send()?,
+        )?;
+        let scan = response
+            .headers()
+            .get("x-scan")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        Ok((scan, response.bytes()?.to_vec()))
+    }
+
+    /// The package ids the runtime keeps.
+    ///
+    /// # Errors
+    ///
+    /// The call fails.
+    pub fn packages(&self) -> Result<Packages, ClientError> {
+        self.json(self.request(reqwest::Method::GET, "/api/packages").send()?)
+    }
+
+    /// Deploys a package: asks which files the runtime lacks, uploads only those, then
+    /// activates. `confirm` is needed when the runtime is activated.
+    ///
+    /// # Errors
+    ///
+    /// The runtime refuses, or a call fails.
+    pub fn deploy(
+        &self,
+        manifest: &Manifest,
+        objects: &BTreeMap<Hash, Vec<u8>>,
+        confirm: bool,
+    ) -> Result<String, ClientError> {
+        let plan: serde_json::Value = self.json(
+            self.request(reqwest::Method::POST, "/api/deploy/plan")
+                .json(manifest)
+                .send()?,
+        )?;
+        let missing = plan
+            .get("missing")
+            .and_then(|list| list.as_array())
+            .ok_or_else(|| ClientError::Answer("no list of missing files".to_owned()))?;
+        for hash in missing.iter().filter_map(|hash| hash.as_str()) {
+            let parsed: Hash = hash
+                .parse()
+                .map_err(|_| ClientError::Answer(format!("'{hash}' is not a hash")))?;
+            let bytes = objects.get(&parsed).ok_or_else(|| {
+                ClientError::Answer(format!(
+                    "the runtime wants {hash}, which the package does not hold"
+                ))
+            })?;
+            Self::check(
+                self.request(reqwest::Method::PUT, &format!("/api/objects/{hash}"))
+                    .body(bytes.clone())
+                    .send()?,
+            )?;
+        }
+        let answer: serde_json::Value = self.json(
+            self.request(reqwest::Method::POST, "/api/deploy/activate")
+                .json(&serde_json::json!({ "manifest": manifest, "confirm": confirm }))
+                .send()?,
+        )?;
+        Ok(answer
+            .get("active")
+            .and_then(|id| id.as_str())
+            .unwrap_or_default()
+            .to_owned())
+    }
+}

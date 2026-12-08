@@ -187,6 +187,15 @@ pub struct Status {
     pub version: String,
 }
 
+/// A crash report the runtime wrote and nobody has acknowledged.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct CrashReport {
+    /// The report's file name.
+    pub name: Option<String>,
+    /// The report: version, thread, message, location, what the runtime was doing, backtrace.
+    pub text: String,
+}
+
 /// What a scan reported.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ScanAnswer {
@@ -477,6 +486,39 @@ impl Client {
                 .send()?,
         )?;
         Ok(())
+    }
+
+    /// The crash reports nobody has acknowledged yet.
+    ///
+    /// # Errors
+    ///
+    /// The role may not view the status, or the call fails.
+    pub fn crashes(&self) -> Result<Vec<CrashReport>, ClientError> {
+        #[derive(Deserialize)]
+        struct Crashes {
+            reports: Vec<CrashReport>,
+        }
+        let answer: Crashes =
+            self.json(self.request(reqwest::Method::GET, "/api/crashes").send()?)?;
+        Ok(answer.reports)
+    }
+
+    /// Marks the crash reports as read, so the boot state applies again at the next start. Answers
+    /// how many it marked.
+    ///
+    /// # Errors
+    ///
+    /// The role may not activate the runtime, or the call fails.
+    pub fn acknowledge_crashes(&self) -> Result<usize, ClientError> {
+        #[derive(Deserialize)]
+        struct Done {
+            acknowledged: usize,
+        }
+        let answer: Done = self.json(
+            self.request(reqwest::Method::POST, "/api/crashes/acknowledge")
+                .send()?,
+        )?;
+        Ok(answer.acknowledged)
     }
 
     /// The installed drivers with the schemas of their settings.

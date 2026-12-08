@@ -12,6 +12,7 @@ use service::{App, Handle, TlsIdentity, serve_tls};
 use studio::Studio;
 
 struct Server {
+    data: std::path::PathBuf,
     address: String,
     handle: Handle<std::net::SocketAddr>,
     fingerprint: String,
@@ -48,6 +49,7 @@ fn start(name: &str) -> Result<Server, Box<dyn Error>> {
         .block_on(handle.listening())
         .ok_or("the server did not start")?;
     Ok(Server {
+        data: base.join("data"),
         address: address.to_string(),
         handle,
         fingerprint,
@@ -266,5 +268,71 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
     let _ = std::fs::remove_dir_all(&pictures);
     server.handle.shutdown();
     let _ = std::fs::remove_file(&file);
+    Ok(())
+}
+
+#[test]
+fn the_pane_shows_the_crash_reports_and_acknowledges_them() -> Result<(), Box<dyn Error>> {
+    let server = start("crashpane")?;
+    runtime::crash::write_report(
+        &server.data,
+        &runtime::crash::CrashInfo {
+            version: "test".to_owned(),
+            when: 7,
+            thread: "scan".to_owned(),
+            message: "boom in the scan".to_owned(),
+            location: "here:1".to_owned(),
+            context: "scan 1".to_owned(),
+            backtrace: String::new(),
+        },
+    )?;
+    let file =
+        std::env::temp_dir().join(format!("studio-crash-runtimes-{}.json", std::process::id()));
+    std::fs::write(
+        &file,
+        format!(
+            r#"[{{"name":"Bench","address":"{}","fingerprint":"{}"}}]"#,
+            server.address, server.fingerprint
+        ),
+    )?;
+    let studio = Studio::new().with_runtimes_file(file);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 1000.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Runtimes").click();
+    harness.run();
+    harness.get_by_label_contains("Bench").click();
+    harness.run();
+    type_into(&mut harness, Role::TextInput, "Account", "admin");
+    type_into(
+        &mut harness,
+        Role::PasswordInput,
+        "Password",
+        "correct horse",
+    );
+    harness.get_by_label("Create the first account").click();
+    wait(&mut harness, |studio| studio.runtimes().status().is_some())?;
+    harness.run();
+    assert_eq!(harness.state().runtimes().crash_count(), 1);
+    harness.get_by_label_contains("The runtime crashed 1 time(s)");
+    harness.get_by_label("crash-7.txt").click();
+    harness.run();
+    harness.get_by_label_contains("boom in the scan");
+
+    harness
+        .get_by_label("Acknowledge the crash reports")
+        .scroll_to_me();
+    harness.run();
+    harness
+        .get_by_label("Acknowledge the crash reports")
+        .click();
+    wait(&mut harness, |studio| studio.runtimes().crash_count() == 0)?;
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("The runtime crashed")
+            .is_none()
+    );
     Ok(())
 }

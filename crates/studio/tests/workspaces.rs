@@ -114,6 +114,15 @@ fn the_view_menu_saves_the_layout_and_offers_it_again_and_the_last_layout_return
     harness.state().save_last_workspace();
     let next = Studio::new().with_workspaces_dir(dir.clone());
     assert_eq!(next.layout(), mine);
+    // A workspace can be deleted from the menu; the layout of the last session stays.
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Delete workspace").click();
+    harness.run();
+    harness.get_by_label("Mine").click();
+    harness.run();
+    assert!(Workspaces::new(dir.clone()).names().is_empty());
+    assert!(dir.join("last.json").is_file());
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

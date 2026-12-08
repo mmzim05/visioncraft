@@ -10,7 +10,8 @@ use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 use runtime_client::{
-    Client, ClientError, DevicesAnswer, ScanAnswer, Status, TagEntry, fetch_fingerprint,
+    Client, ClientError, CrashReport, DevicesAnswer, ScanAnswer, Status, TagEntry,
+    fetch_fingerprint,
 };
 use serde::{Deserialize, Serialize};
 use visioncore::Job;
@@ -29,9 +30,10 @@ pub struct KnownRuntime {
 /// The result of a call that ran on another thread.
 enum Outcome {
     Fingerprint(String),
-    SignedIn(Arc<Client>, Status, Option<DevicesAnswer>),
-    Status(Status, Option<DevicesAnswer>),
-    Deployed(String, Status, Option<DevicesAnswer>),
+    SignedIn(Arc<Client>, Probe),
+    Status(Probe),
+    Deployed(String, Probe),
+    Acknowledged(usize, Probe),
     Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
@@ -54,10 +56,21 @@ pub struct RemoteFrame {
     pub scan_answer: ScanAnswer,
 }
 
-/// The runtime's status and, when the role may see them, its devices: what the review before a
-/// deploy needs.
-fn probe(client: &Client) -> Result<(Status, Option<DevicesAnswer>), ClientError> {
-    Ok((client.status()?, client.devices().ok()))
+/// What the studio asks a runtime for after each change.
+struct Probe {
+    status: Status,
+    /// The devices, when the role may see them: what the review before a deploy needs.
+    devices: Option<DevicesAnswer>,
+    /// The crash reports nobody has acknowledged.
+    crashes: Vec<CrashReport>,
+}
+
+fn probe(client: &Client) -> Result<Probe, ClientError> {
+    Ok(Probe {
+        status: client.status()?,
+        devices: client.devices().ok(),
+        crashes: client.crashes().unwrap_or_default(),
+    })
 }
 
 /// Fetches what a scan left: the image, its overlay and the tags. Anything the role may not see
@@ -103,6 +116,8 @@ pub struct Runtimes {
     /// The runtime's devices as of the last status check, for the review before a deploy. `None`
     /// when the role may not see them.
     checked_devices: Option<DevicesAnswer>,
+    /// The crash reports the runtime has not had acknowledged.
+    crashes: Vec<CrashReport>,
     deploy_despite_warnings: bool,
     task: Option<Task>,
     messages: Vec<String>,
@@ -128,6 +143,12 @@ impl Runtimes {
     #[must_use]
     pub fn known(&self) -> &[KnownRuntime] {
         &self.known
+    }
+
+    /// How many crash reports the connected runtime has not had acknowledged.
+    #[must_use]
+    pub const fn crash_count(&self) -> usize {
+        self.crashes.len()
     }
 
     /// What the last connection reported, if one is open.
@@ -236,22 +257,59 @@ impl Runtimes {
             .map_or_else(String::new, |runtime| runtime.name.clone());
         match outcome {
             Outcome::Fingerprint(fingerprint) => self.seen = Some(fingerprint),
-            Outcome::SignedIn(client, status, devices) => {
+            Outcome::SignedIn(
+                client,
+                Probe {
+                    status,
+                    devices,
+                    crashes,
+                },
+            ) => {
                 self.password.clear();
                 self.checked_devices = devices;
+                self.crashes = crashes;
                 self.messages.push(format!("Signed in to {name}."));
                 if let Some(index) = self.selected {
                     self.connected = Some((index, client, status));
                 }
             }
-            Outcome::Status(status, devices) => {
+            Outcome::Status(Probe {
+                status,
+                devices,
+                crashes,
+            }) => {
                 self.checked_devices = devices;
+                self.crashes = crashes;
                 if let Some((_, _, current)) = &mut self.connected {
                     *current = status;
                 }
             }
-            Outcome::Deployed(id, status, devices) => {
+            Outcome::Acknowledged(
+                count,
+                Probe {
+                    status,
+                    devices,
+                    crashes,
+                },
+            ) => {
                 self.checked_devices = devices;
+                self.crashes = crashes;
+                self.messages
+                    .push(format!("{name}: {count} crash report(s) acknowledged."));
+                if let Some((_, _, current)) = &mut self.connected {
+                    *current = status;
+                }
+            }
+            Outcome::Deployed(
+                id,
+                Probe {
+                    status,
+                    devices,
+                    crashes,
+                },
+            ) => {
+                self.checked_devices = devices;
+                self.crashes = crashes;
                 self.messages.push(format!(
                     "Deployed to {name}: package {}.",
                     &id[..id.len().min(12)]
@@ -490,6 +548,7 @@ impl Runtimes {
         if let Some(fault) = &status.fault {
             ui.colored_label(egui::Color32::LIGHT_RED, format!("Fault: {fault}"));
         }
+        self.show_crashes(ui, ctx, &client, idle);
         let activated = status.state == "activated";
         if activated {
             ui.checkbox(
@@ -536,8 +595,7 @@ impl Runtimes {
                     let (manifest, objects) =
                         crate::deploy::package(&job).map_err(ClientError::Answer)?;
                     let id = client.deploy(&manifest, &objects, confirm)?;
-                    let (status, devices) = probe(&client)?;
-                    Ok(Outcome::Deployed(id, status, devices))
+                    Ok(Outcome::Deployed(id, probe(&client)?))
                 });
             }
             let toggle = if activated { "Deactivate" } else { "Activate" };
@@ -545,8 +603,7 @@ impl Runtimes {
                 let client = Arc::clone(&client);
                 self.spawn(ctx, "Changing the state", move || {
                     client.set_state(!activated)?;
-                    let (status, devices) = probe(&client)?;
-                    Ok(Outcome::Status(status, devices))
+                    Ok(Outcome::Status(probe(&client)?))
                 });
             }
             if ui
@@ -563,11 +620,58 @@ impl Runtimes {
             if ui.add_enabled(idle, egui::Button::new("Refresh")).clicked() {
                 let client = Arc::clone(&client);
                 self.spawn(ctx, "Refreshing", move || {
-                    let (status, devices) = probe(&client)?;
-                    Ok(Outcome::Status(status, devices))
+                    Ok(Outcome::Status(probe(&client)?))
                 });
             }
         });
+    }
+
+    /// The crash reports the runtime has not had acknowledged: the text of each, and the button
+    /// that tells the runtime they were read.
+    fn show_crashes(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        client: &Arc<Client>,
+        idle: bool,
+    ) {
+        if self.crashes.is_empty() {
+            return;
+        }
+        let red = egui::Color32::LIGHT_RED;
+        ui.colored_label(
+            red,
+            format!(
+                "The runtime crashed {} time(s) since the last acknowledgement.",
+                self.crashes.len()
+            ),
+        );
+        for report in &self.crashes {
+            let title = report.name.as_deref().unwrap_or("crash report");
+            egui::CollapsingHeader::new(title)
+                .id_salt(title)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(200.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&report.text).monospace())
+                                    .selectable(true),
+                            );
+                        });
+                });
+        }
+        if ui
+            .add_enabled(idle, egui::Button::new("Acknowledge the crash reports"))
+            .on_hover_text("The runtime then starts in its boot state again after a restart")
+            .clicked()
+        {
+            let client = Arc::clone(client);
+            self.spawn(ctx, "Acknowledging the crash reports", move || {
+                let count = client.acknowledge_crashes()?;
+                Ok(Outcome::Acknowledged(count, probe(&client)?))
+            });
+        }
     }
 
     fn show_sign_in(
@@ -599,8 +703,8 @@ impl Runtimes {
                 self.spawn(ctx, "Signing in", move || {
                     let mut client = Client::connect(&address, &pin)?;
                     client.login(&user, &password)?;
-                    let (status, devices) = probe(&client)?;
-                    Ok(Outcome::SignedIn(Arc::new(client), status, devices))
+                    let probed = probe(&client)?;
+                    Ok(Outcome::SignedIn(Arc::new(client), probed))
                 });
             }
             if ui
@@ -614,8 +718,8 @@ impl Runtimes {
                     let mut client = Client::connect(&address, &pin)?;
                     client.setup(&user, &password)?;
                     client.login(&user, &password)?;
-                    let (status, devices) = probe(&client)?;
-                    Ok(Outcome::SignedIn(Arc::new(client), status, devices))
+                    let probed = probe(&client)?;
+                    Ok(Outcome::SignedIn(Arc::new(client), probed))
                 });
             }
         });

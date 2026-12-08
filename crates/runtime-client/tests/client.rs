@@ -11,6 +11,7 @@ use visioncore::Job;
 
 /// A service on its own thread and Tokio runtime; the test thread uses the blocking client.
 struct Server {
+    data: std::path::PathBuf,
     address: String,
     handle: Handle<std::net::SocketAddr>,
     fingerprint: String,
@@ -45,6 +46,7 @@ fn start(name: &str) -> Result<Server, Box<dyn Error>> {
         .block_on(handle.listening())
         .ok_or("the server did not start")?;
     Ok(Server {
+        data: base.join("data"),
         address: address.to_string(),
         handle,
         fingerprint,
@@ -151,5 +153,33 @@ fn a_studio_pins_the_fingerprint_signs_in_and_deploys_a_program() -> Result<(), 
         Err(ClientError::Runtime { status: 429, .. })
     ));
     server.handle.shutdown();
+    Ok(())
+}
+
+#[test]
+fn crash_reports_are_listed_and_acknowledged() -> Result<(), Box<dyn Error>> {
+    let server = start("crashes")?;
+    let mut client = Client::connect(&server.address, &server.fingerprint)?;
+    client.setup("admin", "correct horse")?;
+    client.login("admin", "correct horse")?;
+    assert!(client.crashes()?.is_empty());
+    runtime::crash::write_report(
+        &server.data,
+        &runtime::crash::CrashInfo {
+            version: "test".to_owned(),
+            when: 7,
+            thread: "scan".to_owned(),
+            message: "boom".to_owned(),
+            location: "here:1".to_owned(),
+            context: "scan 1".to_owned(),
+            backtrace: String::new(),
+        },
+    )?;
+    let listed = client.crashes()?;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name.as_deref(), Some("crash-7.txt"));
+    assert!(listed[0].text.contains("boom"));
+    assert_eq!(client.acknowledge_crashes()?, 1);
+    assert!(client.crashes()?.is_empty());
     Ok(())
 }

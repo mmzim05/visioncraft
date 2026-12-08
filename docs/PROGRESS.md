@@ -727,6 +727,14 @@ dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screensh
   the same code, and never failed locally). The job now runs tests one at a time
   (`RUST_TEST_THREADS=1`). If it still crashes, share one software device per test binary.
 
+## Crash reports and workspaces in the studio
+
+The Runtimes pane shows the unacknowledged crash reports of the connected runtime (`GET
+/api/crashes`, `Client::crashes`): a red line with the count, the text of each report under a
+collapsing header, and the button "Acknowledge the crash reports" (`Client::acknowledge_crashes`;
+needs the Activate permission). The View menu has "Delete workspace" next to "Workspaces".
+Tests: `crates/studio/tests/runtimes.rs`, `workspaces.rs`, `crates/runtime-client/tests/client.rs`.
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -756,8 +764,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 6. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
    must back up `~/vc-keys/*.key` offline.
 7. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, stepping inside
-   folders, a native folder picker, deleting workspaces, the accounts
-   screen, a screen for crash reports, a live view of a running runtime.
+   folders, a native folder picker, the accounts screen, a live view of a running runtime.
 8. **Tools (#10):** more real-image tests (find circle and find line have one each), golden-image
    tests for the tools that return numbers, packed pixel formats, native 16-bit paths on the GPU
    (done for most tools), Tier 2 tools.

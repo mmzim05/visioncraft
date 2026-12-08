@@ -827,6 +827,22 @@ impl Studio {
                                 }
                             }
                         });
+                        ui.menu_button("Delete workspace", |ui| {
+                            for name in &names {
+                                if ui.button(name).clicked() {
+                                    let deleted = self
+                                        .workspaces
+                                        .as_ref()
+                                        .map(|workspaces| workspaces.delete(name));
+                                    if let Some(Err(error)) = deleted {
+                                        self.behavior.log.push(format!(
+                                            "Cannot delete workspace {name}: {error}"
+                                        ));
+                                    }
+                                    ui.close();
+                                }
+                            }
+                        });
                     }
                 });
                 ui.menu_button("Help", |ui| {

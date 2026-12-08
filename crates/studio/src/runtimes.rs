@@ -29,9 +29,9 @@ pub struct KnownRuntime {
 /// The result of a call that ran on another thread.
 enum Outcome {
     Fingerprint(String),
-    SignedIn(Arc<Client>, Status),
-    Status(Status),
-    Deployed(String, Status),
+    SignedIn(Arc<Client>, Status, Option<DevicesAnswer>),
+    Status(Status, Option<DevicesAnswer>),
+    Deployed(String, Status, Option<DevicesAnswer>),
     Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
@@ -52,6 +52,12 @@ pub struct RemoteFrame {
     pub tags: Vec<TagEntry>,
     /// How each node did.
     pub scan_answer: ScanAnswer,
+}
+
+/// The runtime's status and, when the role may see them, its devices: what the review before a
+/// deploy needs.
+fn probe(client: &Client) -> Result<(Status, Option<DevicesAnswer>), ClientError> {
+    Ok((client.status()?, client.devices().ok()))
 }
 
 /// Fetches what a scan left: the image, its overlay and the tags. Anything the role may not see
@@ -94,6 +100,10 @@ pub struct Runtimes {
     deploy_while_activated: bool,
     devices: crate::devices_pane::DevicesEditor,
     devices_failed: bool,
+    /// The runtime's devices as of the last status check, for the review before a deploy. `None`
+    /// when the role may not see them.
+    checked_devices: Option<DevicesAnswer>,
+    deploy_despite_warnings: bool,
     task: Option<Task>,
     messages: Vec<String>,
     frame: Option<RemoteFrame>,
@@ -226,19 +236,22 @@ impl Runtimes {
             .map_or_else(String::new, |runtime| runtime.name.clone());
         match outcome {
             Outcome::Fingerprint(fingerprint) => self.seen = Some(fingerprint),
-            Outcome::SignedIn(client, status) => {
+            Outcome::SignedIn(client, status, devices) => {
                 self.password.clear();
+                self.checked_devices = devices;
                 self.messages.push(format!("Signed in to {name}."));
                 if let Some(index) = self.selected {
                     self.connected = Some((index, client, status));
                 }
             }
-            Outcome::Status(status) => {
+            Outcome::Status(status, devices) => {
+                self.checked_devices = devices;
                 if let Some((_, _, current)) = &mut self.connected {
                     *current = status;
                 }
             }
-            Outcome::Deployed(id, status) => {
+            Outcome::Deployed(id, status, devices) => {
+                self.checked_devices = devices;
                 self.messages.push(format!(
                     "Deployed to {name}: package {}.",
                     &id[..id.len().min(12)]
@@ -258,9 +271,13 @@ impl Runtimes {
                 }
                 self.messages.push(line);
             }
-            Outcome::Devices(answer, drivers) => self.devices.load(answer, drivers),
+            Outcome::Devices(answer, drivers) => {
+                self.checked_devices = Some(answer.clone());
+                self.devices.load(answer, drivers);
+            }
             Outcome::DevicesApplied(answer, drivers) => {
                 self.messages.push(format!("Devices applied to {name}."));
+                self.checked_devices = Some(answer.clone());
                 self.devices.load(answer, drivers);
             }
             Outcome::Failed(error) => {
@@ -480,8 +497,31 @@ impl Runtimes {
                 "I know the runtime is activated: deploy anyway",
             );
         }
+        // The review: things that will not work on this runtime. They are shown, and the user
+        // confirms; they never stop a deploy by themselves.
+        let warnings = crate::review::review(
+            job,
+            env!("CARGO_PKG_VERSION"),
+            &status,
+            self.checked_devices.as_ref(),
+        );
+        if !warnings.is_empty() {
+            ui.colored_label(
+                egui::Color32::from_rgb(0xe0, 0xc0, 0x60),
+                "Check before deploying:",
+            );
+            for warning in &warnings {
+                ui.colored_label(egui::Color32::from_rgb(0xe0, 0xc0, 0x60), warning);
+            }
+            ui.checkbox(
+                &mut self.deploy_despite_warnings,
+                "Deploy despite these warnings",
+            );
+        }
         ui.horizontal(|ui| {
-            let may_deploy = idle && (!activated || self.deploy_while_activated);
+            let may_deploy = idle
+                && (!activated || self.deploy_while_activated)
+                && (warnings.is_empty() || self.deploy_despite_warnings);
             if ui
                 .add_enabled(may_deploy, egui::Button::new("Deploy program"))
                 .clicked()
@@ -496,7 +536,8 @@ impl Runtimes {
                     let (manifest, objects) =
                         crate::deploy::package(&job).map_err(ClientError::Answer)?;
                     let id = client.deploy(&manifest, &objects, confirm)?;
-                    Ok(Outcome::Deployed(id, client.status()?))
+                    let (status, devices) = probe(&client)?;
+                    Ok(Outcome::Deployed(id, status, devices))
                 });
             }
             let toggle = if activated { "Deactivate" } else { "Activate" };
@@ -504,7 +545,8 @@ impl Runtimes {
                 let client = Arc::clone(&client);
                 self.spawn(ctx, "Changing the state", move || {
                     client.set_state(!activated)?;
-                    Ok(Outcome::Status(client.status()?))
+                    let (status, devices) = probe(&client)?;
+                    Ok(Outcome::Status(status, devices))
                 });
             }
             if ui
@@ -521,7 +563,8 @@ impl Runtimes {
             if ui.add_enabled(idle, egui::Button::new("Refresh")).clicked() {
                 let client = Arc::clone(&client);
                 self.spawn(ctx, "Refreshing", move || {
-                    client.status().map(Outcome::Status)
+                    let (status, devices) = probe(&client)?;
+                    Ok(Outcome::Status(status, devices))
                 });
             }
         });
@@ -556,8 +599,8 @@ impl Runtimes {
                 self.spawn(ctx, "Signing in", move || {
                     let mut client = Client::connect(&address, &pin)?;
                     client.login(&user, &password)?;
-                    let status = client.status()?;
-                    Ok(Outcome::SignedIn(Arc::new(client), status))
+                    let (status, devices) = probe(&client)?;
+                    Ok(Outcome::SignedIn(Arc::new(client), status, devices))
                 });
             }
             if ui
@@ -571,8 +614,8 @@ impl Runtimes {
                     let mut client = Client::connect(&address, &pin)?;
                     client.setup(&user, &password)?;
                     client.login(&user, &password)?;
-                    let status = client.status()?;
-                    Ok(Outcome::SignedIn(Arc::new(client), status))
+                    let (status, devices) = probe(&client)?;
+                    Ok(Outcome::SignedIn(Arc::new(client), status, devices))
                 });
             }
         });

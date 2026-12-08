@@ -132,6 +132,22 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
         &egui_kittest::SnapshotOptions::new().max_failed_pixels(600),
     );
 
+    // The review: the runtime has no camera named cam yet, which the program grabs from. The
+    // warning is shown, and the deploy waits for the user to accept it.
+    harness.get_by_label_contains("no camera with that name");
+    harness.get_by_label("Deploy program").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .runtimes()
+            .status()
+            .is_some_and(|status| status.program.is_none())
+    );
+    harness
+        .get_by_label("Deploy despite these warnings")
+        .click();
+    harness.run();
     harness.get_by_label("Deploy program").click();
     wait(&mut harness, |studio| {
         studio
@@ -205,9 +221,15 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
     let log = harness.state().log().join("\n");
     assert!(log.contains("Devices applied to Bench"), "{log}");
 
-    // A scan on the runtime brings its image, tag values and node timings back into the studio.
+    // With the camera set up the review has nothing to say.
     harness.get_by_label("Runtimes").click();
     harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("no camera with that name")
+            .is_none()
+    );
+    // A scan on the runtime brings its image, tag values and node timings back into the studio.
     assert!(!harness.state().has_image());
     harness.get_by_label("Scan now").scroll_to_me();
     harness.run();

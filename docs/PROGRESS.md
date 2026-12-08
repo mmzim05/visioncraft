@@ -588,6 +588,12 @@ save windows take a typed folder path (no native file dialog yet, so nothing out
 touched). The Project pane shows and edits the program name, the folder, the node and tag counts.
 Not done: several programs per project, function blocks and types folders, recent projects, dirty
 marker and a warning when closing with unsaved changes, a native folder picker.
+**Review before a deploy** (`review.rs`): the Runtimes pane lists what will not work on the signed-in
+runtime (studio and runtime versions differ, the runtime reports a fault, the program grabs from a
+camera the runtime lacks or one that does not work, a protocol mapping does not fit) and the deploy
+waits for "Deploy despite these warnings". A role that may not see the devices gets only the
+version and fault checks. Not done: checks against the tag mappings of a runtime other than
+the active program, an OverrideWarnings permission check on the runtime, GPU memory estimates.
 **Tag table** (`tags.rs`, the Tags tab): add and delete tags, rename, type (bool, the eight integers,
 REAL, LREAL, STRING, point, line, circle), retentive flag, comment, and the value the last local run
 left in the tag. The Properties pane has "Write outputs to tags": per output of the selected node, a

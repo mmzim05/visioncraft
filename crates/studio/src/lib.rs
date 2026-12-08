@@ -14,6 +14,7 @@ mod local_run;
 mod panes;
 mod project;
 mod properties;
+mod review;
 mod runtimes;
 mod tags;
 mod theme;

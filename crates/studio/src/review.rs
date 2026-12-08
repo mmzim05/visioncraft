@@ -4,26 +4,36 @@
 //! they are shown, and the user confirms.
 
 use runtime_client::{DevicesAnswer, Status};
-use visioncore::{Binding, Job, NodeKind};
+use visioncore::{Binding, Graph, Job, NodeKind};
 
 /// The id of the Acquire tool, which names a camera.
 const ACQUIRE: &str = "vision.acquire";
 
+/// Adds the cameras the nodes of `graph` grab from, and those of the folders and function blocks
+/// inside it.
+fn collect_cameras(graph: &Graph, names: &mut Vec<String>) {
+    for node in graph.nodes.values() {
+        match &node.kind {
+            NodeKind::Tool(tool) if tool.tool == ACQUIRE => {
+                if let Some(Binding::Literal(tool_api::ParamValue::Text(name))) =
+                    tool.params.get("device")
+                    && !names.contains(name)
+                {
+                    names.push(name.clone());
+                }
+            }
+            NodeKind::Folder(folder) => collect_cameras(&folder.body.graph, names),
+            _ => {}
+        }
+    }
+}
+
 /// The cameras the program grabs from, by the name the program uses.
 fn cameras_used(job: &Job) -> Vec<String> {
     let mut names = Vec::new();
-    for node in job.graph.nodes.values() {
-        let NodeKind::Tool(tool) = &node.kind else {
-            continue;
-        };
-        if tool.tool != ACQUIRE {
-            continue;
-        }
-        if let Some(Binding::Literal(tool_api::ParamValue::Text(name))) = tool.params.get("device")
-            && !names.contains(name)
-        {
-            names.push(name.clone());
-        }
+    collect_cameras(&job.graph, &mut names);
+    for block in job.blocks.values() {
+        collect_cameras(&block.body.graph, &mut names);
     }
     names
 }
@@ -146,6 +156,29 @@ mod tests {
         );
         assert_eq!(broken.len(), 1);
         assert!(broken[0].contains("no images"));
+    }
+
+    #[test]
+    fn a_camera_inside_a_folder_is_checked_too() -> Result<(), crate::EditError> {
+        let mut project = crate::Project::new();
+        let folder = project.add_folder("Grab");
+        project.enter(folder)?;
+        let grab = project.add_tool(ACQUIRE)?;
+        project.set_param(
+            grab,
+            "device",
+            tool_api::ParamValue::Text("inner".to_owned()),
+        );
+        project.leave_to(0);
+        let found = review(
+            &project.job,
+            "1.0",
+            &status("1.0", None),
+            Some(&devices(&[("cam", true)], &[])),
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("'inner'"), "{found:?}");
+        Ok(())
     }
 
     #[test]

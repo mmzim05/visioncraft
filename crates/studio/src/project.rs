@@ -116,6 +116,23 @@ impl Project {
         &self.scope[..valid]
     }
 
+    /// The names of the open folders, outermost first.
+    #[must_use]
+    pub fn scope_names(&self) -> Vec<String> {
+        let mut graph = &self.job.graph;
+        let mut names = Vec::new();
+        for id in self.scope() {
+            let Some(node) = graph.nodes.get(id) else {
+                break;
+            };
+            names.push(node.name.clone());
+            if let NodeKind::Folder(folder) = &node.kind {
+                graph = &folder.body.graph;
+            }
+        }
+        names
+    }
+
     /// The graph being edited: the top level, or the inside of the open folder.
     #[must_use]
     pub fn graph(&self) -> &Graph {

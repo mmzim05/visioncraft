@@ -2,7 +2,7 @@
 //! descriptor.
 
 use eframe::egui::{self, Ui};
-use tool_api::{Descriptor, ParamKind, ParamSpec, ParamValue, PortType, Region};
+use tool_api::{ParamKind, ParamSpec, ParamValue, PortType, Region};
 use visioncore::{Binding, DataType, NodeId, NodeKind};
 
 use crate::project::Project;
@@ -23,6 +23,10 @@ pub fn show(
         ui.weak("Select a node to see its parameters.");
         return;
     };
+    if matches!(node.kind, NodeKind::Folder(_)) {
+        show_folder(ui, project, id, timings);
+        return;
+    }
     let Some(descriptor) = project.descriptor_of(node).cloned() else {
         ui.weak("This node has no parameters.");
         return;
@@ -84,7 +88,112 @@ pub fn show(
             ui.end_row();
         }
     });
-    writes_section(ui, project, id, &descriptor);
+    let outputs: Vec<(String, PortType)> = descriptor
+        .outputs
+        .iter()
+        .map(|port| (port.name.clone(), port.port_type.clone()))
+        .collect();
+    writes_section(ui, project, id, &outputs);
+}
+
+/// The properties of a folder: its name, its pins and where its outputs are written.
+fn show_folder(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::Timings) {
+    ui.heading("Folder");
+    ui.weak("Groups nodes. Its pins are what goes in and out; open it to wire them.");
+    node_settings(ui, project, id);
+    if let Some(timing) = timings.of(&id)
+        && let visioncore::NodeStatus::Failed(message) = &timing.status
+    {
+        ui.colored_label(
+            crate::timings::status_color(&timing.status),
+            format!("Failed in the last run: {message}"),
+        );
+    }
+    ui.separator();
+    ui.strong("Pins");
+    let Some(ports) = project
+        .graph()
+        .nodes
+        .get(&id)
+        .and_then(|node| project.ports_of(node))
+    else {
+        return;
+    };
+    let mut remove: Option<(bool, String)> = None;
+    egui::Grid::new("folder-pins")
+        .num_columns(3)
+        .show(ui, |ui| {
+            for (input, pins) in [(true, &ports.inputs), (false, &ports.outputs)] {
+                for (name, port_type) in pins {
+                    ui.label(if input { "Input" } else { "Output" });
+                    ui.label(format!("{name}: {port_type}"));
+                    if ui
+                        .small_button("Remove")
+                        .on_hover_text(format!("Remove the pin {name} and its wires"))
+                        .clicked()
+                    {
+                        remove = Some((input, name.clone()));
+                    }
+                    ui.end_row();
+                }
+            }
+        });
+    if ports.inputs.is_empty() && ports.outputs.is_empty() {
+        ui.weak("No pins yet.");
+    }
+    if let Some((input, name)) = remove {
+        let _ = project.remove_pin(id, input, &name);
+    }
+    new_pin(ui, project, id);
+    writes_section(ui, project, id, &ports.outputs);
+}
+
+/// The form that adds a pin to a folder.
+fn new_pin(ui: &mut Ui, project: &mut Project, id: NodeId) {
+    #[derive(Clone, Default)]
+    struct Form {
+        name: String,
+        input: bool,
+        type_index: usize,
+    }
+    let key = ui.make_persistent_id(("new-pin", id));
+    let mut form: Form = ui.data_mut(|data| data.get_temp(key)).unwrap_or(Form {
+        input: true,
+        ..Form::default()
+    });
+    let types = crate::tags::pin_types();
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label("New pin name").id;
+        ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(100.0))
+            .labelled_by(label);
+        ui.radio_value(&mut form.input, true, "Input");
+        ui.radio_value(&mut form.input, false, "Output");
+        let type_label = ui.label("Type of the new pin").id;
+        let shown = types
+            .get(form.type_index)
+            .map_or_else(String::new, ToString::to_string);
+        egui::ComboBox::from_id_salt(("new-pin-type", id))
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                for (index, port_type) in types.iter().enumerate() {
+                    ui.selectable_value(&mut form.type_index, index, port_type.to_string());
+                }
+            })
+            .response
+            .labelled_by(type_label);
+        if ui
+            .add_enabled(!form.name.trim().is_empty(), egui::Button::new("Add pin"))
+            .clicked()
+            && let Some(port_type) = types.get(form.type_index).cloned()
+            && project
+                .add_pin(id, form.input, &form.name, port_type)
+                .is_ok()
+        {
+            form.name.clear();
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(key, form));
 }
 
 /// The name of the node and whether it runs. A disabled node does not run and holds its last
@@ -107,11 +216,10 @@ fn node_settings(ui: &mut Ui, project: &mut Project, id: NodeId) {
 }
 
 /// Where the outputs of the node go: for each output, the tag it writes to after every scan.
-fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, descriptor: &Descriptor) {
-    let outputs: Vec<_> = descriptor
-        .outputs
+fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(String, PortType)]) {
+    let outputs: Vec<_> = ports
         .iter()
-        .filter(|port| port.port_type != PortType::Image)
+        .filter(|(_, port_type)| *port_type != PortType::Image)
         .collect();
     if outputs.is_empty() {
         return;
@@ -120,32 +228,31 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, descriptor: &D
     ui.strong("Write outputs to tags");
     let mut change = None;
     egui::Grid::new("writes").num_columns(2).show(ui, |ui| {
-        for port in outputs {
-            let label = ui.label(&port.name).id;
+        for (port_name, port_type) in outputs {
+            let label = ui.label(port_name).id;
             let current = project
-                .job
-                .graph
+                .graph()
                 .nodes
                 .get(&id)
-                .and_then(|node| node.writes.get(&port.name))
+                .and_then(|node| node.writes.get(port_name))
                 .copied();
             let shown = current
                 .and_then(|tag| project.job.tags.tags.get(&tag))
                 .map_or("(none)", |tag| tag.name.as_str())
                 .to_owned();
-            let combo = egui::ComboBox::from_id_salt(("write", &port.name))
+            let combo = egui::ComboBox::from_id_salt(("write", port_name))
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
                     if ui.selectable_label(current.is_none(), "(none)").clicked() {
-                        change = Some((port.name.clone(), None));
+                        change = Some((port_name.clone(), None));
                     }
                     for tag in project.job.tags.tags.values() {
-                        if tag.data_type == DataType::Scalar(port.port_type.clone())
+                        if tag.data_type == DataType::Scalar(port_type.clone())
                             && ui
                                 .selectable_label(current == Some(tag.id), &tag.name)
                                 .clicked()
                         {
-                            change = Some((port.name.clone(), Some(tag.id)));
+                            change = Some((port_name.clone(), Some(tag.id)));
                         }
                     }
                 });

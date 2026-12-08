@@ -405,3 +405,150 @@ fn removing_a_pin_drops_the_wires_that_used_it() -> Result<(), EditError> {
     assert!(project.graph().nodes.contains_key(&source));
     Ok(())
 }
+
+/// A project with a folder "Double" (pin x in, pin y out, a math node inside wired to both) and a
+/// math node outside that feeds it. Gives the project, the folder and the outer node.
+fn project_with_a_folder() -> Result<(Project, visioncore::NodeId, visioncore::NodeId), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let seven = project.add_tool("vision.math")?;
+    let folder = project.add_folder("Double");
+    project.add_pin(folder, true, "x", PortType::LReal)?;
+    project.add_pin(folder, false, "y", PortType::LReal)?;
+    project.connect(seven, "result", folder, "x")?;
+    project.enter(folder)?;
+    let add = project.add_tool("vision.math")?;
+    project.connect_pin("x", add, "a")?;
+    project.connect_output_pin(add, "result", "y")?;
+    project.leave_to(0);
+    let _ = add;
+    Ok((project, folder, seven))
+}
+
+#[test]
+fn the_editor_shows_the_inside_of_a_folder_with_its_pins_and_goes_back_out() -> Result<(), EditError>
+{
+    let (mut project, folder, _) = project_with_a_folder()?;
+    let mut editor = GraphEditor::new();
+    editor.rebuild(&project, &std::collections::BTreeMap::new());
+    // Top level: the outer node and the folder, joined by one wire.
+    assert_eq!(editor.positions().len(), 2);
+    assert_eq!(editor.wire_count(), 1);
+
+    editor.enter(&mut project, folder);
+    assert_eq!(project.scope(), [folder]);
+    // Inside: the inner node and the two pin nodes (not counted as nodes of the program), joined by
+    // the wire from the input pin and the wire to the output pin.
+    assert_eq!(editor.wire_count(), 2);
+    assert_eq!(editor.positions().len(), 3, "two outside, one inside");
+
+    editor.leave_to(&mut project, 0);
+    assert!(project.scope().is_empty());
+    assert_eq!(editor.wire_count(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::{Pos2, accesskit::Role};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    let (project, folder, outer) = project_with_a_folder()?;
+    let dir = std::env::temp_dir().join("studio-folder-open");
+    let _ = std::fs::remove_dir_all(&dir);
+    // Where the two top-level nodes sit, apart so they do not cover each other.
+    let positions = [
+        (outer, Pos2::new(20.0, 60.0)),
+        (folder, Pos2::new(60.0, 160.0)),
+    ]
+    .into_iter()
+    .collect();
+    project.save(&dir, &positions)?;
+    let mut studio = studio::Studio::new();
+    studio.open_project(&dir)?;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut studio::Studio| studio.show(ui), studio);
+    harness.run();
+    // At the top level there is no path above the editor.
+    assert!(harness.query_by_label("Top level").is_none());
+    // The node editor takes pointer events, not accessibility clicks: press where the button is.
+    let type_in =
+        |harness: &mut Harness<'_, studio::Studio>, role: Role, label: &str, text: &str| {
+            harness.get_by_role_and_label(role, label).focus();
+            harness.run();
+            harness.get_by_role_and_label(role, label).type_text(text);
+            harness.run();
+        };
+    let press = |harness: &mut Harness<'_, studio::Studio>, at: Pos2| {
+        harness.hover_at(at);
+        harness.run();
+        harness.drag_at(at);
+        harness.run();
+        harness.drop_at(at);
+        harness.run();
+    };
+    harness.snapshot_options(
+        "folder_at_top_level",
+        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
+    );
+    // The editor draws in a zoomed, panned layer, so the button's own rectangle is not where it
+    // is on screen: press where the snapshot shows the folder's Open button.
+    // A click on the folder's title selects it, and the properties pane shows its pins.
+    press(&mut harness, Pos2::new(858.0, 401.0));
+    harness.get_by_label("Folder");
+    harness.get_by_label_contains("x: ");
+    harness.get_by_label_contains("y: ");
+    // A pin is added with a name and a type, and removed again with its wires.
+    type_in(&mut harness, Role::TextInput, "New pin name", "z");
+    harness.get_by_label("Add pin").click();
+    harness.run();
+    let pins = |harness: &Harness<'_, studio::Studio>| -> Vec<String> {
+        let found = harness
+            .state()
+            .project()
+            .graph()
+            .nodes
+            .values()
+            .find_map(|node| match &node.kind {
+                NodeKind::Folder(folder) => Some(
+                    folder
+                        .body
+                        .inputs
+                        .iter()
+                        .map(|pin| pin.name.clone())
+                        .collect(),
+                ),
+                _ => None,
+            });
+        found.unwrap_or_default()
+    };
+    assert_eq!(pins(&harness), ["x", "z"]);
+    let second = harness
+        .get_all_by_label("Remove")
+        .nth(1)
+        .ok_or("a Remove button for the second pin")?;
+    second.click();
+    harness.run();
+    assert_eq!(pins(&harness), ["x"]);
+    let at = Pos2::new(940.0, 401.0);
+    press(&mut harness, at);
+    assert_eq!(harness.state().project().scope().len(), 1);
+    harness.snapshot_options(
+        "folder_inside",
+        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
+    );
+    // Inside: the path, and the two pin nodes with the folder's pins.
+    harness.get_by_label("Top level");
+    harness.get_by_label("Inputs");
+    harness.get_by_label("Outputs");
+    harness.get_by_label("x");
+    harness.get_by_label("y");
+    let back = harness.get_by_label("Top level").rect().center();
+    press(&mut harness, back);
+    assert!(harness.state().project().scope().is_empty());
+    assert!(harness.query_by_label("Inputs").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

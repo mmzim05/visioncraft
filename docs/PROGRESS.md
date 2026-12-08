@@ -748,6 +748,29 @@ Every change goes to the runtime and the list is read again. Lesson from the tes
 in a pane must wrap (`horizontal_wrapped`), or buttons end up under the next pane and cannot be
 clicked.
 
+## Folders in the studio (#16)
+
+`Project` has a scope (the open folders): `graph()`/`graph_mut()` are the graph being edited, `enter`,
+`leave_to`, `scope_names`, `scope_pins`, `add_folder`, `add_pin`, `remove_pin` (also drops the wires
+that used the pin, outside and inside), `connect_pin` (input pin of the open folder to a node
+input, a `Binding::Pin`), `connect_output_pin` (node output to an output pin, an entry of
+`output_bindings`), `ports_of` (ports of a tool or a folder). `remove_tag` clears writes in folders too.
+The node editor (`graph_editor.rs`) shows the open folder with two stand-in nodes, "Inputs" and
+"Outputs" (fixed ids `PINS_IN`, `PINS_OUT`, not part of the program), a path above the editor
+("Top level > Folder", only when a folder is open, so the top-level snapshots did not change), an Open
+button on a folder node's header, and "Add a folder" in the canvas menu. Node positions of other
+folders are remembered while one is open. The view is built again when pins change
+(`pins_signature`), because wires are numbered by pin position. The properties pane shows a
+folder's name, pins (add with a name, direction and type, remove with its wires) and
+"Write outputs to tags". The deploy review also looks for cameras inside folders and blocks.
+Tests: `tests/project.rs` (folder run through the executor: 3 + 4 into a folder that doubles it
+gives 14; removing pins; the editor entering and leaving; the UI test that opens a folder with the
+pointer at a position taken from the snapshot, selects it, adds and removes a pin). In the node
+editor tests press with the pointer (`hover_at`, `drag_at`, `drop_at`): the editor draws in a
+zoomed, panned layer, so a node's accessibility rectangle is not where it is on screen.
+Not done: nodes inside folders in the Timings pane (timings are by top-level node id), breakpoints
+inside folders, grouping selected nodes, function block definitions and instances.
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -767,8 +790,10 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
 2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
-3. **Function blocks, folders and data types in the studio.** `visioncore` has them; the node
-   editor only draws tool nodes, there is no data type editor (#17), no spreadsheet editor (#19).
+3. **Function blocks and data types in the studio.** Folders are done (see Folders in the studio).
+   `visioncore` has function blocks and user data types; the node editor has no block library, no
+   instances of blocks, no "group selected nodes into a folder", no data type editor (#17), no
+   spreadsheet editor (#19).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for

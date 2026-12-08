@@ -12,7 +12,20 @@ use egui_snarl::{InPin, InPinId, NodeId as SnarlId, OutPin, OutPinId, Snarl};
 use tool_api::PortType;
 use visioncore::{Binding, NodeId, NodeKind};
 
-use crate::project::Project;
+use crate::project::{Ports, Project};
+
+/// The view's stand-in for the input pins of the open folder: a node whose outputs are the pins.
+pub const PINS_IN: NodeId = NodeId::from_u128(1);
+/// The view's stand-in for the output pins of the open folder: a node whose inputs are the pins.
+pub const PINS_OUT: NodeId = NodeId::from_u128(2);
+
+/// What one end of a wire is, in the project's terms.
+enum End {
+    /// A port of a node of the open graph.
+    Port(NodeId, String),
+    /// A pin of the open folder.
+    Pin(String),
+}
 
 /// The node editor's state.
 pub struct GraphEditor {
@@ -25,6 +38,11 @@ pub struct GraphEditor {
     pub breakpoints: std::collections::BTreeSet<NodeId>,
     /// The node a running scan is stopped before.
     pub paused: Option<NodeId>,
+    /// Where nodes of other folders sit, so a layout keeps them while one folder is open.
+    remembered: BTreeMap<NodeId, Pos2>,
+    /// What the pins of the open graph looked like when the view was built. The view numbers a wire's
+    /// ends by pin position, so when pins come or go (in the properties pane) it is built again.
+    pins_seen: u64,
 }
 
 impl GraphEditor {
@@ -37,59 +55,113 @@ impl GraphEditor {
             selected: None,
             breakpoints: std::collections::BTreeSet::new(),
             paused: None,
+            remembered: BTreeMap::new(),
+            pins_seen: 0,
         }
     }
 
-    /// Builds the view from the project: a node for each node of the job, at the given position
-    /// or in a row, and a wire for each wire binding.
+    /// Builds the view from the project: a node for each node of the open graph, at the given
+    /// position or in a row, and a wire for each wire binding. Inside a folder the pins of the
+    /// folder are two more nodes, at the left and the right.
     pub fn rebuild(&mut self, project: &Project, positions: &BTreeMap<NodeId, Pos2>) {
+        self.remembered.clone_from(positions);
+        self.pins_seen = pins_signature(project);
         self.snarl = Snarl::new();
         let mut placed: BTreeMap<NodeId, SnarlId> = BTreeMap::new();
+        let inside = project.scope_pins().is_some();
+        let count = project.graph().nodes.len();
+        if inside {
+            placed.insert(
+                PINS_IN,
+                self.snarl.insert_node(Pos2::new(20.0, 60.0), PINS_IN),
+            );
+        }
+        let first = usize::from(inside);
         for (index, (id, _)) in project.graph().nodes.iter().enumerate() {
             let at = positions
                 .get(id)
                 .copied()
-                .unwrap_or_else(|| Pos2::new(20.0 + 150.0 * index as f32, 60.0));
+                .unwrap_or_else(|| Pos2::new(20.0 + 150.0 * (index + first) as f32, 60.0));
             placed.insert(*id, self.snarl.insert_node(at, *id));
         }
-        for (id, node) in &project.job.graph.nodes {
-            let (Some(descriptor), NodeKind::Tool(tool)) =
-                (project.descriptor_of(node), &node.kind)
-            else {
-                continue;
+        if inside {
+            placed.insert(
+                PINS_OUT,
+                self.snarl.insert_node(
+                    Pos2::new(20.0 + 150.0 * (count + first) as f32, 60.0),
+                    PINS_OUT,
+                ),
+            );
+        }
+        let ports = |id: NodeId| node_ports(project, id);
+        let wire = |this: &mut Self, from: (NodeId, &str), to: (NodeId, &str)| {
+            let from_index = ports(from.0)
+                .and_then(|ports| ports.outputs.iter().position(|(name, _)| name == from.1));
+            let to_index = ports(to.0)
+                .and_then(|ports| ports.inputs.iter().position(|(name, _)| name == to.1));
+            if let (Some(from_node), Some(to_node), Some(output), Some(input)) =
+                (placed.get(&from.0), placed.get(&to.0), from_index, to_index)
+            {
+                this.snarl.connect(
+                    OutPinId {
+                        node: *from_node,
+                        output,
+                    },
+                    InPinId {
+                        node: *to_node,
+                        input,
+                    },
+                );
+            }
+        };
+        for (id, node) in &project.graph().nodes {
+            let inputs = match &node.kind {
+                NodeKind::Tool(tool) => &tool.inputs,
+                NodeKind::Folder(folder) => &folder.inputs,
+                NodeKind::Block(block) => &block.inputs,
             };
-            for (input, binding) in &tool.inputs {
-                let Binding::Wire {
-                    node: source,
-                    output,
-                } = binding
-                else {
-                    continue;
-                };
-                let source_node = project.graph().nodes.get(source);
-                let source_descriptor = source_node.and_then(|node| project.descriptor_of(node));
-                let from = source_descriptor
-                    .and_then(|d| d.outputs.iter().position(|port| &port.name == output));
-                let to = descriptor
-                    .inputs
-                    .iter()
-                    .position(|port| &port.name == input);
-                if let (Some(from_node), Some(to_node), Some(from), Some(to)) =
-                    (placed.get(source), placed.get(id), from, to)
-                {
-                    self.snarl.connect(
-                        OutPinId {
-                            node: *from_node,
-                            output: from,
-                        },
-                        InPinId {
-                            node: *to_node,
-                            input: to,
-                        },
-                    );
+            for (input, binding) in inputs {
+                match binding {
+                    Binding::Wire {
+                        node: source,
+                        output,
+                    } => wire(self, (*source, output), (*id, input)),
+                    Binding::Pin(pin) => wire(self, (PINS_IN, pin), (*id, input)),
+                    _ => {}
                 }
             }
         }
+        if let Some(body) = project.scope_pins() {
+            for (pin, binding) in &body.output_bindings {
+                if let Binding::Wire { node, output } = binding {
+                    wire(self, (*node, output), (PINS_OUT, pin));
+                }
+            }
+        }
+    }
+
+    /// Opens a folder of the graph being edited and shows its inside.
+    pub fn enter(&mut self, project: &mut Project, folder: NodeId) {
+        self.leave_view();
+        if project.enter(folder).is_ok() {
+            self.selected = None;
+        }
+        let remembered = self.remembered.clone();
+        self.rebuild(project, &remembered);
+    }
+
+    /// Goes out to the folder at `depth` (0 is the top level).
+    pub fn leave_to(&mut self, project: &mut Project, depth: usize) {
+        self.leave_view();
+        project.leave_to(depth);
+        self.selected = None;
+        let remembered = self.remembered.clone();
+        self.rebuild(project, &remembered);
+    }
+
+    /// Keeps where the nodes of the graph on show sit, before another graph replaces it.
+    fn leave_view(&mut self) {
+        self.remembered = self.positions();
     }
 
     /// How many wires the view shows.
@@ -122,15 +194,52 @@ impl GraphEditor {
     /// Where each node is, so a layout can be saved.
     #[must_use]
     pub fn positions(&self) -> BTreeMap<NodeId, Pos2> {
-        self.snarl
-            .nodes_pos_ids()
-            .map(|(_, position, id)| (*id, position))
-            .collect()
+        let mut all = self.remembered.clone();
+        all.extend(
+            self.snarl
+                .nodes_pos_ids()
+                .filter(|(_, _, id)| **id != PINS_IN && **id != PINS_OUT)
+                .map(|(_, position, id)| (*id, position)),
+        );
+        all
+    }
+
+    /// The path of open folders above the editor, when one is open: each name goes back out to it.
+    fn show_path(&mut self, ui: &mut Ui, project: &mut Project) {
+        let names = project.scope_names();
+        if names.is_empty() {
+            return;
+        }
+        let mut go: Option<usize> = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Top level").clicked() {
+                go = Some(0);
+            }
+            for (index, name) in names.iter().enumerate() {
+                ui.label(">");
+                if index + 1 == names.len() {
+                    ui.strong(name);
+                } else if ui.button(name).clicked() {
+                    go = Some(index + 1);
+                }
+            }
+        });
+        if let Some(depth) = go {
+            self.leave_to(project, depth);
+        }
     }
 
     /// Draws the editor.
     pub fn show(&mut self, ui: &mut Ui, project: &mut Project, timings: &crate::Timings) {
+        if self.pins_seen != pins_signature(project) {
+            self.leave_view();
+            let remembered = self.remembered.clone();
+            self.rebuild(project, &remembered);
+        }
+        self.show_path(ui, project);
+        let depth = project.scope().len();
         let mut clicked: Option<NodeId> = None;
+        let mut open: Option<NodeId> = None;
         let mut viewer = Viewer {
             project,
             timings,
@@ -138,9 +247,14 @@ impl GraphEditor {
             paused: self.paused,
             message: &mut self.message,
             clicked: &mut clicked,
+            open: &mut open,
         };
-        let widget = || SnarlWidget::new().id_salt("studio-node-editor");
+        let widget = || SnarlWidget::new().id_salt(("studio-node-editor", depth));
         widget().show(&mut self.snarl, &mut viewer, ui);
+        if let Some(folder) = open {
+            self.enter(project, folder);
+            return;
+        }
         // The properties pane follows a click on a node's title, or a selection by rectangle.
         if clicked.is_some() {
             self.selected = clicked;
@@ -180,6 +294,50 @@ pub fn type_color(port: &PortType) -> Color32 {
     }
 }
 
+/// A number that changes when the pins of any node of the open graph, or of the open folder,
+/// change.
+fn pins_signature(project: &Project) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    project.scope().len().hash(&mut hasher);
+    for (id, node) in &project.graph().nodes {
+        id.hash(&mut hasher);
+        if let Some(ports) = project.ports_of(node) {
+            format!("{ports:?}").hash(&mut hasher);
+        }
+    }
+    for id in [PINS_IN, PINS_OUT] {
+        if let Some(ports) = node_ports(project, id) {
+            format!("{ports:?}").hash(&mut hasher);
+        }
+    }
+    hasher.finish()
+}
+
+/// The ports of a node of the open graph, or of the stand-ins for the folder's pins.
+fn node_ports(project: &Project, id: NodeId) -> Option<Ports> {
+    if id == PINS_IN || id == PINS_OUT {
+        let body = project.scope_pins()?;
+        let pins = |pins: &[visioncore::Pin]| -> Vec<(String, PortType)> {
+            pins.iter()
+                .map(|pin| (pin.name.clone(), pin.port_type.clone()))
+                .collect()
+        };
+        return Some(if id == PINS_IN {
+            Ports {
+                inputs: Vec::new(),
+                outputs: pins(&body.inputs),
+            }
+        } else {
+            Ports {
+                inputs: pins(&body.outputs),
+                outputs: Vec::new(),
+            }
+        });
+    }
+    project.ports_of(project.graph().nodes.get(&id)?)
+}
+
 struct Viewer<'a> {
     project: &'a mut Project,
     timings: &'a crate::Timings,
@@ -188,6 +346,8 @@ struct Viewer<'a> {
     message: &'a mut Option<String>,
     /// The node whose title was clicked in this frame.
     clicked: &'a mut Option<NodeId>,
+    /// The folder the user asked to open in this frame.
+    open: &'a mut Option<NodeId>,
 }
 
 impl Viewer<'_> {
@@ -195,40 +355,53 @@ impl Viewer<'_> {
         snarl.get_node(id).copied()
     }
 
-    /// The names of the output and input a wire joins.
-    fn pin_names(
-        &self,
-        snarl: &Snarl<NodeId>,
-        from: OutPinId,
-        to: InPinId,
-    ) -> Option<(NodeId, String, NodeId, String)> {
-        let (source, target) = (
-            self.job_node(snarl, from.node)?,
-            self.job_node(snarl, to.node)?,
-        );
-        let output = self
-            .project
-            .descriptor_of(self.project.graph().nodes.get(&source)?)?
+    /// What the two ends of a wire are.
+    fn ends(&self, snarl: &Snarl<NodeId>, from: OutPinId, to: InPinId) -> Option<(End, End)> {
+        let source = self.job_node(snarl, from.node)?;
+        let target = self.job_node(snarl, to.node)?;
+        let output = node_ports(self.project, source)?
             .outputs
             .get(from.output)?
-            .name
+            .0
             .clone();
-        let input = self
-            .project
-            .descriptor_of(self.project.graph().nodes.get(&target)?)?
+        let input = node_ports(self.project, target)?
             .inputs
             .get(to.input)?
-            .name
+            .0
             .clone();
-        Some((source, output, target, input))
+        Some((
+            if source == PINS_IN {
+                End::Pin(output)
+            } else {
+                End::Port(source, output)
+            },
+            if target == PINS_OUT {
+                End::Pin(input)
+            } else {
+                End::Port(target, input)
+            },
+        ))
+    }
+
+    /// Takes away the wire into the input that `to` ends in.
+    fn cut(&mut self, target: End) {
+        match target {
+            End::Port(node, input) => self.project.disconnect(node, &input),
+            End::Pin(pin) => self.project.disconnect_output_pin(&pin),
+        }
     }
 }
 
 impl SnarlViewer<NodeId> for Viewer<'_> {
     fn title(&mut self, node: &NodeId) -> String {
+        if *node == PINS_IN {
+            return "Inputs".to_owned();
+        }
+        if *node == PINS_OUT {
+            return "Outputs".to_owned();
+        }
         self.project
-            .job
-            .graph
+            .graph()
             .nodes
             .get(node)
             .map_or_else(|| "?".to_owned(), |node| node.name.clone())
@@ -246,6 +419,10 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             return;
         };
         let title = self.title(&id);
+        if id == PINS_IN || id == PINS_OUT {
+            ui.label(title);
+            return;
+        }
         // A breakpoint is a red ring; a scan stopped before the node adds a yellow arrow.
         if self.breakpoints.contains(&id) {
             let (ring, _) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
@@ -285,6 +462,15 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         if response.clicked() {
             *self.clicked = Some(id);
         }
+        let is_folder = self
+            .project
+            .graph()
+            .nodes
+            .get(&id)
+            .is_some_and(|node| matches!(node.kind, NodeKind::Folder(_)));
+        if is_folder && ui.small_button("Open").clicked() {
+            *self.open = Some(id);
+        }
         if let Some(timing) = self.timings.of(&id) {
             let ms = timing.duration.as_secs_f64() * 1000.0;
             response.on_hover_text(match &timing.status {
@@ -297,23 +483,11 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     }
 
     fn inputs(&mut self, node: &NodeId) -> usize {
-        self.project
-            .job
-            .graph
-            .nodes
-            .get(node)
-            .and_then(|node| self.project.descriptor_of(node))
-            .map_or(0, |descriptor| descriptor.inputs.len())
+        node_ports(self.project, *node).map_or(0, |ports| ports.inputs.len())
     }
 
     fn outputs(&mut self, node: &NodeId) -> usize {
-        self.project
-            .job
-            .graph
-            .nodes
-            .get(node)
-            .and_then(|node| self.project.descriptor_of(node))
-            .map_or(0, |descriptor| descriptor.outputs.len())
+        node_ports(self.project, *node).map_or(0, |ports| ports.outputs.len())
     }
 
     fn show_input(
@@ -324,13 +498,12 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let port = self
             .job_node(snarl, pin.id.node)
-            .and_then(|id| self.project.graph().nodes.get(&id))
-            .and_then(|node| self.project.descriptor_of(node))
-            .and_then(|descriptor| descriptor.inputs.get(pin.id.input).cloned());
+            .and_then(|id| node_ports(self.project, id))
+            .and_then(|ports| ports.inputs.get(pin.id.input).cloned());
         match port {
-            Some(port) => {
-                ui.label(&port.name);
-                PinInfo::circle().with_fill(type_color(&port.port_type))
+            Some((name, port_type)) => {
+                ui.label(&name);
+                PinInfo::circle().with_fill(type_color(&port_type))
             }
             None => PinInfo::circle(),
         }
@@ -344,23 +517,36 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let port = self
             .job_node(snarl, pin.id.node)
-            .and_then(|id| self.project.graph().nodes.get(&id))
-            .and_then(|node| self.project.descriptor_of(node))
-            .and_then(|descriptor| descriptor.outputs.get(pin.id.output).cloned());
+            .and_then(|id| node_ports(self.project, id))
+            .and_then(|ports| ports.outputs.get(pin.id.output).cloned());
         match port {
-            Some(port) => {
-                ui.label(&port.name);
-                PinInfo::circle().with_fill(type_color(&port.port_type))
+            Some((name, port_type)) => {
+                ui.label(&name);
+                PinInfo::circle().with_fill(type_color(&port_type))
             }
             None => PinInfo::circle(),
         }
     }
 
     fn connect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<NodeId>) {
-        let Some((source, output, target, input)) = self.pin_names(snarl, from.id, to.id) else {
+        let Some((source, target)) = self.ends(snarl, from.id, to.id) else {
             return;
         };
-        match self.project.connect(source, &output, target, &input) {
+        let result = match (source, target) {
+            (End::Port(node, output), End::Port(to_node, input)) => {
+                self.project.connect(node, &output, to_node, &input)
+            }
+            (End::Pin(pin), End::Port(to_node, input)) => {
+                self.project.connect_pin(&pin, to_node, &input)
+            }
+            (End::Port(node, output), End::Pin(pin)) => {
+                self.project.connect_output_pin(node, &output, &pin)
+            }
+            (End::Pin(_), End::Pin(_)) => Err(crate::EditError::Unknown(
+                "a node between the input and the output pin".to_owned(),
+            )),
+        };
+        match result {
             Ok(()) => {
                 // An input has one source.
                 snarl.drop_inputs(to.id);
@@ -372,16 +558,16 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     }
 
     fn disconnect(&mut self, from: &OutPin, to: &InPin, snarl: &mut Snarl<NodeId>) {
-        if let Some((_, _, target, input)) = self.pin_names(snarl, from.id, to.id) {
-            self.project.disconnect(target, &input);
+        if let Some((_, target)) = self.ends(snarl, from.id, to.id) {
+            self.cut(target);
         }
         snarl.disconnect(from.id, to.id);
     }
 
     fn drop_inputs(&mut self, pin: &InPin, snarl: &mut Snarl<NodeId>) {
         for remote in &pin.remotes {
-            if let Some((_, _, target, input)) = self.pin_names(snarl, *remote, pin.id) {
-                self.project.disconnect(target, &input);
+            if let Some((_, target)) = self.ends(snarl, *remote, pin.id) {
+                self.cut(target);
             }
         }
         snarl.drop_inputs(pin.id);
@@ -392,6 +578,12 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     }
 
     fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, snarl: &mut Snarl<NodeId>) {
+        if ui.button("Add a folder").clicked() {
+            let node = self.project.add_folder("Folder");
+            snarl.insert_node(pos, node);
+            ui.close();
+        }
+        ui.separator();
         ui.label("Add a tool");
         let mut by_category: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
         for descriptor in self.project.tools.descriptors() {
@@ -415,8 +607,8 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         }
     }
 
-    fn has_node_menu(&mut self, _node: &NodeId) -> bool {
-        true
+    fn has_node_menu(&mut self, node: &NodeId) -> bool {
+        *node != PINS_IN && *node != PINS_OUT
     }
 
     fn show_node_menu(

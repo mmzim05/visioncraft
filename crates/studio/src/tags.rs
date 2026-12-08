@@ -35,6 +35,13 @@ fn offered() -> Vec<PortType> {
     types
 }
 
+/// The types a pin of a folder can have: those of a tag, and an image.
+pub(crate) fn pin_types() -> Vec<PortType> {
+    let mut types = vec![PortType::Image];
+    types.extend(offered());
+    types
+}
+
 /// A value as one line of text.
 #[must_use]
 pub fn value_text(value: &Value) -> String {

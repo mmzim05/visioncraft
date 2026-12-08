@@ -21,6 +21,8 @@ pub const CAMERA: &str = "cam";
 /// A local runtime.
 pub struct LocalRun {
     runtime: Runtime,
+    /// The program the runtime runs now. An unchanged program is not packaged again.
+    deployed: std::sync::Mutex<Option<visioncore::Job>>,
 }
 
 /// What a run produced.
@@ -64,7 +66,10 @@ impl LocalRun {
             )]);
         }
         let runtime = Runtime::open(config, tools, &drivers).map_err(|error| error.to_string())?;
-        Ok(Self { runtime })
+        Ok(Self {
+            runtime,
+            deployed: std::sync::Mutex::new(None),
+        })
     }
 
     /// The tag values as of the end of the last scan.
@@ -73,25 +78,30 @@ impl LocalRun {
         self.runtime.tags()
     }
 
-    /// Deploys the project to the runtime and runs one scan.
+    /// Deploys the project to the runtime when it changed since the last run, and runs one scan.
     ///
     /// # Errors
     ///
     /// The package could not be built or activated, or the scan could not run.
     pub fn run_once(&self, project: &Project) -> Result<RunResult, String> {
-        // The studio compiles the kernels; the runtime only loads them.
-        let (manifest, objects) = crate::deploy::package(&project.job)?;
-        let id = self
-            .runtime
-            .store()
-            .add_package(&manifest, &objects)
-            .map_err(|error| error.to_string())?;
-        // An unchanged program is already running: its caches stay warm.
-        if self.runtime.active_program() != Some(id) {
+        let mut deployed = self
+            .deployed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if deployed.as_ref() != Some(&project.job) {
+            // The studio compiles the kernels; the runtime only loads them.
+            let (manifest, objects) = crate::deploy::package(&project.job)?;
+            let id = self
+                .runtime
+                .store()
+                .add_package(&manifest, &objects)
+                .map_err(|error| error.to_string())?;
             self.runtime
                 .activate_package(&id)
                 .map_err(|error| error.to_string())?;
+            *deployed = Some(project.job.clone());
         }
+        drop(deployed);
         let report = self.runtime.scan_now().map_err(|error| error.to_string())?;
         Ok(RunResult {
             report,

@@ -75,6 +75,78 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         "run_tags",
         &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
     );
+    // The wheel over the picture zooms it.
+    assert!((harness.state().image_zoom() - 1.0).abs() < 1e-6);
+    let over_image = eframe::egui::pos2(350.0, 140.0);
+    harness.hover_at(over_image);
+    harness.run();
+    harness.event(eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: eframe::egui::vec2(0.0, 120.0),
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Wheel,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    harness.run();
+    assert!(
+        harness.state().image_zoom() > 1.2,
+        "{}",
+        harness.state().image_zoom()
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+/// The number of the last scan the toolbar reports.
+fn last_scan(studio: &Studio) -> u64 {
+    studio
+        .status()
+        .strip_prefix("Scan ")
+        .and_then(|rest| rest.split(':').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(0)
+}
+
+#[test]
+fn run_continuously_keeps_scanning_until_it_is_switched_off()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("continuous")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run continuously").click();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while last_scan(harness.state()) < 5 && std::time::Instant::now() < end {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert!(
+        last_scan(harness.state()) >= 5,
+        "{}",
+        harness.state().status()
+    );
+    // Only failures reach the log while it runs continuously.
+    assert!(
+        harness
+            .state()
+            .log()
+            .iter()
+            .all(|line| !line.starts_with("Scan "))
+    );
+    harness.get_by_label("Run continuously").click();
+    harness.step();
+    let stopped_at = last_scan(harness.state());
+    for _ in 0..5 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    assert!(!harness.state().continuous());
+    assert_eq!(last_scan(harness.state()), stopped_at);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

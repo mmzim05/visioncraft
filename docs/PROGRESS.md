@@ -486,6 +486,11 @@ reported. The local camera `cam` reads pictures from a folder (`Studio::with_cam
 example program's Acquire node uses it). Later the local runtime becomes a child process fed over
 the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
 GPU and snapshots the window.
+**Image viewer**: wheel zooms around the cursor (0.2x to 64x of the fitted size, nearest-pixel when
+magnified), dragging pans, a double click fits the picture; a readout shows the pixel under the
+cursor. **Run continuously** (toolbar toggle): about 30 scans a second, the program is packaged only
+when it changed (`LocalRun` compares the job), so editing a parameter takes effect on the next scan;
+only failures go to the log, the toolbar shows the last scan.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
 **Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic

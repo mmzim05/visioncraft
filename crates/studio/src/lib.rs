@@ -38,6 +38,9 @@ pub struct Studio {
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
     dialog: Option<Dialog>,
+    continuous: bool,
+    last_run: Option<std::time::Instant>,
+    status: String,
 }
 
 /// A question the window asks: which folder to open or save to.
@@ -65,6 +68,9 @@ impl Studio {
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
             dialog: None,
+            continuous: false,
+            last_run: None,
+            status: String::new(),
         }
     }
 
@@ -182,6 +188,12 @@ impl Studio {
         &self.behavior.tag_values
     }
 
+    /// The zoom of the image pane, 1 being the picture fitted to the pane.
+    #[must_use]
+    pub const fn image_zoom(&self) -> f32 {
+        self.behavior.viewer.zoom()
+    }
+
     /// The overlay items on show in the image pane.
     #[must_use]
     pub fn overlay(&self) -> &[tool_api::OverlayItem] {
@@ -190,6 +202,29 @@ impl Studio {
 
     /// Deploys the program to the local runtime and runs one scan, then shows the result.
     pub fn run_once(&mut self, ctx: &egui::Context) {
+        self.run(ctx, false);
+    }
+
+    /// The result of the last run as one line, for the toolbar.
+    #[must_use]
+    pub fn status(&self) -> &str {
+        &self.status
+    }
+
+    /// Whether the studio keeps running the program on its own.
+    #[must_use]
+    pub const fn continuous(&self) -> bool {
+        self.continuous
+    }
+
+    /// Starts or stops running the program over and over.
+    pub fn set_continuous(&mut self, on: bool) {
+        self.continuous = on;
+    }
+
+    /// One run. A continuous run does not write a log line for every scan, only for failures.
+    fn run(&mut self, ctx: &egui::Context, quiet: bool) {
+        self.last_run = Some(std::time::Instant::now());
         if self.local.is_none() {
             match local_run::LocalRun::start(
                 self.data_dir.clone(),
@@ -201,6 +236,7 @@ impl Studio {
                     self.behavior
                         .log
                         .push(format!("Cannot start the local runtime: {error}"));
+                    self.continuous = false;
                     return;
                 }
             }
@@ -219,7 +255,10 @@ impl Studio {
                 if let Some((name, message)) = &report.first_failure {
                     line.push_str(&format!(" ({name}: {message})"));
                 }
-                self.behavior.log.push(line);
+                self.status.clone_from(&line);
+                if !quiet || report.failed_nodes > 0 {
+                    self.behavior.log.push(line);
+                }
                 if let Some(frame) = result.frame {
                     let shown = frame.image().and_then(|image| {
                         self.behavior
@@ -233,7 +272,10 @@ impl Studio {
                     }
                 }
             }
-            Err(error) => self.behavior.log.push(format!("Run failed: {error}")),
+            Err(error) => {
+                self.behavior.log.push(format!("Run failed: {error}"));
+                self.continuous = false;
+            }
         }
     }
 
@@ -383,13 +425,23 @@ impl Studio {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 run = ui.button("Run once").clicked();
-                if let Some(last) = self.behavior.log.last() {
-                    ui.weak(last);
+                ui.toggle_value(&mut self.continuous, "Run continuously");
+                if !self.status.is_empty() {
+                    ui.weak(&self.status);
                 }
             });
         });
+        let ctx = ui.ctx().clone();
         if run {
-            self.run_once(&ui.ctx().clone());
+            self.run_once(&ctx);
+        } else if self.continuous {
+            // About 30 scans a second at most.
+            let wait = std::time::Duration::from_millis(33);
+            let due = self.last_run.is_none_or(|last| last.elapsed() >= wait);
+            if due {
+                self.run(&ctx, true);
+            }
+            ctx.request_repaint_after(wait);
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))

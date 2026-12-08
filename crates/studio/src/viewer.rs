@@ -5,12 +5,44 @@ use tool_api::{Image, OverlayItem, OverlayRole, OverlayShape, Point, Region};
 
 use crate::theme::Palette;
 
+/// How far the picture is zoomed and moved: zoom 1 fits the picture to the pane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct View {
+    zoom: f32,
+    /// Where the picture's center is, from the center of the pane, in screen points.
+    pan: Vec2,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+        }
+    }
+}
+
+/// The smallest and largest zoom.
+const ZOOM_RANGE: (f32, f32) = (0.2, 64.0);
+
+impl View {
+    /// Zooms by `factor` so the point under the cursor stays where it is. `cursor` is measured
+    /// from the center of the pane.
+    fn zoom_about(&mut self, cursor: Vec2, factor: f32) {
+        let zoom = (self.zoom * factor).clamp(ZOOM_RANGE.0, ZOOM_RANGE.1);
+        let applied = zoom / self.zoom;
+        self.pan = cursor - (cursor - self.pan) * applied;
+        self.zoom = zoom;
+    }
+}
+
 /// The picture and overlays being shown.
 #[derive(Default)]
 pub struct ImageViewer {
     texture: Option<egui::TextureHandle>,
     size: (u32, u32),
     overlay: Vec<OverlayItem>,
+    view: View,
     /// The scan the picture comes from.
     pub scan: u64,
 }
@@ -56,10 +88,24 @@ impl ImageViewer {
         let (width, height) = rgba.dimensions();
         let color = egui::ColorImage::from_rgb([width as usize, height as usize], rgba.as_raw());
         match &mut self.texture {
-            Some(texture) => texture.set(color, egui::TextureOptions::LINEAR),
+            Some(texture) => texture.set(
+                color,
+                egui::TextureOptions {
+                    magnification: egui::TextureFilter::Nearest,
+                    minification: egui::TextureFilter::Linear,
+                    ..egui::TextureOptions::LINEAR
+                },
+            ),
             None => {
-                self.texture =
-                    Some(ctx.load_texture("run-image", color, egui::TextureOptions::LINEAR));
+                self.texture = Some(ctx.load_texture(
+                    "run-image",
+                    color,
+                    egui::TextureOptions {
+                        magnification: egui::TextureFilter::Nearest,
+                        minification: egui::TextureFilter::Linear,
+                        ..egui::TextureOptions::LINEAR
+                    },
+                ));
             }
         }
         self.size = (width, height);
@@ -68,21 +114,41 @@ impl ImageViewer {
         Ok(())
     }
 
-    /// Draws the picture, fitted to the pane, and the overlays over it.
-    pub fn show(&self, ui: &mut Ui, palette: &Palette) {
+    /// Draws the picture and the overlays over it. The wheel zooms around the cursor, dragging
+    /// moves the picture and a double click fits it to the pane again.
+    pub fn show(&mut self, ui: &mut Ui, palette: &Palette) {
         let Some(texture) = &self.texture else {
             ui.colored_label(palette.muted, "Run the program to see its image here.");
             return;
         };
-        let available = ui.available_size();
+        let texture_id = texture.id();
+        let (area, response) =
+            ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let (width, height) = (self.size.0 as f32, self.size.1 as f32);
-        let scale = (available.x / width).min(available.y / height).max(0.01);
-        let (rect, _) = ui.allocate_exact_size(
+        let fit = (area.width() / width).min(area.height() / height).max(0.01);
+        if response.hovered() {
+            let wheel = ui.input(|input| input.smooth_scroll_delta.y);
+            if wheel != 0.0
+                && let Some(cursor) = response.hover_pos()
+            {
+                self.view
+                    .zoom_about(cursor - area.center(), (wheel * 0.004).exp());
+            }
+        }
+        if response.dragged() {
+            self.view.pan += response.drag_delta();
+        }
+        if response.double_clicked() {
+            self.view = View::default();
+        }
+        let scale = fit * self.view.zoom;
+        let rect = Rect::from_center_size(
+            area.center() + self.view.pan,
             Vec2::new(width * scale, height * scale),
-            egui::Sense::hover(),
         );
-        ui.painter().image(
-            texture.id(),
+        let painter = ui.painter().with_clip_rect(area);
+        painter.image(
+            texture_id,
             rect,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::WHITE,
@@ -93,10 +159,31 @@ impl ImageViewer {
                 rect.min.y + point.y as f32 * scale,
             )
         };
-        let painter = ui.painter().with_clip_rect(rect);
         for item in &self.overlay {
             draw(&painter, item, &to_screen);
         }
+        // The pixel under the cursor, for reading positions off the picture.
+        if let Some(cursor) = response.hover_pos() {
+            let (x, y) = (
+                (cursor.x - rect.min.x) / scale,
+                (cursor.y - rect.min.y) / scale,
+            );
+            if x >= 0.0 && y >= 0.0 && x < width && y < height {
+                painter.text(
+                    area.left_bottom() + Vec2::new(6.0, -6.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    format!("x {} y {}   zoom {:.0}%", x as u32, y as u32, scale * 100.0),
+                    egui::FontId::monospace(12.0),
+                    palette.muted,
+                );
+            }
+        }
+    }
+
+    /// The zoom, 1 being the picture fitted to the pane.
+    #[must_use]
+    pub const fn zoom(&self) -> f32 {
+        self.view.zoom
     }
 }
 
@@ -168,5 +255,32 @@ fn draw_region(
             }
         }
         Region::Polygon(points) => closed(points.iter().map(|p| to_screen(*p)).collect()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zooming_keeps_the_point_under_the_cursor_where_it_is() {
+        let mut view = View::default();
+        let cursor = Vec2::new(40.0, -10.0);
+        // The picture point under the cursor, in picture units at zoom 1.
+        let before = (cursor - view.pan) / view.zoom;
+        view.zoom_about(cursor, 2.0);
+        view.zoom_about(cursor, 1.5);
+        let after = (cursor - view.pan) / view.zoom;
+        assert!((before - after).length() < 1e-4, "{before:?} {after:?}");
+        assert!((view.zoom - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_zoom_stops_at_its_limits() {
+        let mut view = View::default();
+        view.zoom_about(Vec2::ZERO, 1e9);
+        assert_eq!(view.zoom, ZOOM_RANGE.1);
+        view.zoom_about(Vec2::ZERO, 1e-9);
+        assert_eq!(view.zoom, ZOOM_RANGE.0);
     }
 }

@@ -35,7 +35,8 @@ pub struct Studio {
     palette: Palette,
     behavior: panes::Behavior,
     local: Option<local_run::LocalRun>,
-    camera_folder: Option<std::path::PathBuf>,
+    /// The camera folder the local runtime was started with.
+    started_with: Option<std::path::PathBuf>,
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
     dialog: Option<Dialog>,
@@ -65,7 +66,7 @@ impl Studio {
             palette: Palette::visioncraft(Mode::Dark),
             behavior: panes::Behavior::new(),
             local: None,
-            camera_folder: None,
+            started_with: None,
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
             dialog: None,
@@ -78,7 +79,7 @@ impl Studio {
     /// The folder the local camera reads its pictures from.
     #[must_use]
     pub fn with_camera_folder(mut self, folder: std::path::PathBuf) -> Self {
-        self.camera_folder = Some(folder);
+        self.behavior.camera_folder = folder.display().to_string();
         self
     }
 
@@ -226,13 +227,17 @@ impl Studio {
     /// One run. A continuous run does not write a log line for every scan, only for failures.
     fn run(&mut self, ctx: &egui::Context, quiet: bool) {
         self.last_run = Some(std::time::Instant::now());
+        let wanted = self.behavior.camera_path();
+        // A new camera folder needs a new local runtime: the camera is opened when it starts.
+        if self.local.is_some() && self.started_with != wanted {
+            self.local = None;
+        }
         if self.local.is_none() {
-            match local_run::LocalRun::start(
-                self.data_dir.clone(),
-                self.camera_folder.clone(),
-                self.gpu,
-            ) {
-                Ok(local) => self.local = Some(local),
+            match local_run::LocalRun::start(self.data_dir.clone(), wanted.clone(), self.gpu) {
+                Ok(local) => {
+                    self.local = Some(local);
+                    self.started_with = wanted;
+                }
                 Err(error) => {
                     self.behavior
                         .log

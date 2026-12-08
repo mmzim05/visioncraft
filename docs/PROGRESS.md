@@ -525,7 +525,8 @@ verifier that accepts exactly the pinned certificate; `fetch_fingerprint` for th
 `tests/runtimes.rs` drives the pane through the UI against a real HTTPS service. Not done: showing the
 remote image and overlays in the Image pane, tag values from the runtime, log from the runtime,
 rollback, accounts and roles screens, remembering the user name, a start-up check of the status.
-Not done: a way to choose the camera folder in the UI, continuous runs, step and breakpoints, node
+Camera folder: typed in the Project pane ("Picture folder"); changing it restarts the local runtime on the next run. Not saved between sessions yet.
+Not done: continuous runs, step and breakpoints, node
 previews, zoom and pan of the image, the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
 `NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties
 from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy

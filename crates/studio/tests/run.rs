@@ -150,3 +150,35 @@ fn run_continuously_keeps_scanning_until_it_is_switched_off()
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn the_camera_folder_is_chosen_in_the_project_pane() -> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    let folder = pictures("camera-choice")?;
+    // No folder is set: the camera does not exist and the grab fails.
+    let studio = Studio::new()
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    assert!(!harness.state().has_image(), "{:?}", harness.state().log());
+    harness.get_by_label("Project").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Picture folder")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Picture folder")
+        .type_text(&folder.display().to_string());
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    assert!(harness.state().has_image(), "{:?}", harness.state().log());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

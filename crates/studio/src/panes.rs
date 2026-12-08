@@ -61,6 +61,8 @@ pub struct Behavior {
     pub runtimes: crate::Runtimes,
     /// The folder the project is saved in, once it has one.
     pub folder: Option<std::path::PathBuf>,
+    /// The folder the local camera `cam` reads its pictures from, as typed.
+    pub camera_folder: String,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -96,6 +98,7 @@ impl Behavior {
             log: Vec::new(),
             runtimes: crate::Runtimes::default(),
             folder: None,
+            camera_folder: String::new(),
             tag_values: std::collections::BTreeMap::new(),
         }
     }
@@ -199,6 +202,12 @@ impl Behavior {
         }
     }
 
+    /// The camera folder as a path, when one is typed.
+    pub fn camera_path(&self) -> Option<std::path::PathBuf> {
+        let text = self.camera_folder.trim();
+        (!text.is_empty()).then(|| std::path::PathBuf::from(text))
+    }
+
     /// The Project pane: the program's name, where it is saved and how big it is.
     fn show_project(&mut self, ui: &mut egui::Ui) {
         let label = ui.label("Program name").id;
@@ -214,6 +223,16 @@ impl Behavior {
             self.project.job.graph.nodes.len(),
             self.project.job.tags.tags.len()
         ));
+        ui.separator();
+        ui.strong("Local camera");
+        ui.weak("The camera named cam reads the pictures in this folder, one after the other.");
+        let folder = ui.label("Picture folder").id;
+        ui.add(egui::TextEdit::singleline(&mut self.camera_folder).desired_width(f32::INFINITY))
+            .labelled_by(folder);
+        if !self.camera_folder.trim().is_empty() && !self.camera_path().is_some_and(|p| p.is_dir())
+        {
+            ui.colored_label(egui::Color32::LIGHT_RED, "That folder does not exist.");
+        }
     }
 
     /// Tells the panes which colors to paint with.

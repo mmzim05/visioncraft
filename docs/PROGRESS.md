@@ -727,6 +727,15 @@ dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screensh
   the same code, and never failed locally). The job now runs tests one at a time
   (`RUST_TEST_THREADS=1`). If it still crashes, share one software device per test binary.
 
+## Studio start-up settings
+
+`visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
+(workspaces folder, saved on exit) and the theme choice. Before this, main.rs did not pass the
+workspaces folder, so the layout was never remembered in the real window. The theme choice is the
+file `theme` (`dark`, `light` or `omarchy`) next to `runtimes.json` in `~/.config/visioncraft-studio`;
+the View menu writes it. With no file the studio follows the Omarchy theme when `colors.toml` exists,
+else it is dark. Tested with `Studio::with_theme_file`; the window itself is not run in tests.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
@@ -747,7 +756,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 6. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
    must back up `~/vc-keys/*.key` offline.
 7. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, stepping inside
-   folders, remembering the theme choice, a native folder picker, deleting workspaces, the accounts
+   folders, a native folder picker, deleting workspaces, the accounts
    screen, a screen for crash reports, a live view of a running runtime.
 8. **Tools (#10):** more real-image tests (find circle and find line have one each), golden-image
    tests for the tools that return numbers, packed pixel formats, native 16-bit paths on the GPU

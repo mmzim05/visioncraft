@@ -3,6 +3,7 @@
 use std::error::Error;
 
 use eframe::egui::Color32;
+use egui_kittest::kittest::Queryable;
 use studio::{Mode, Palette, Studio};
 
 const DARK: &str = r##"
@@ -76,6 +77,38 @@ fn the_studio_follows_a_theme_file_and_notices_when_it_changes() -> Result<(), B
     );
     harness.state_mut().stop_following_theme();
     assert!(!harness.state().follows_theme());
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("studio-theme-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let file = dir.join("settings").join("theme");
+
+    // A saved choice is applied at start.
+    std::fs::create_dir_all(dir.join("settings"))?;
+    std::fs::write(&file, "light")?;
+    let studio = Studio::new().with_theme_file(file.clone());
+    assert_eq!(studio.palette().mode, Mode::Light);
+    assert!(!studio.follows_theme());
+
+    // The choice in the View menu is saved, also into a folder that does not exist yet.
+    std::fs::remove_dir_all(dir.join("settings"))?;
+    let mut harness = egui_kittest::Harness::builder()
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.step();
+    harness.get_by_label("View").click();
+    harness.run();
+    harness.get_by_label("Dark theme").click();
+    harness.run();
+    assert_eq!(harness.state().palette().mode, Mode::Dark);
+    assert_eq!(std::fs::read_to_string(&file)?, "dark");
+
+    // The next session starts dark again.
+    let next = Studio::new().with_theme_file(file.clone());
+    assert_eq!(next.palette().mode, Mode::Dark);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

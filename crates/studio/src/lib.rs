@@ -55,6 +55,8 @@ pub struct Studio {
     workspaces: Option<Workspaces>,
     /// The Omarchy colors file being followed, and its modification time when last read.
     follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+    /// The file that remembers which theme the user chose.
+    theme_file: Option<std::path::PathBuf>,
     history: history::History,
     /// The window title last sent.
     title: String,
@@ -100,6 +102,7 @@ impl Studio {
             dialog: None,
             workspaces: None,
             follow_theme: None,
+            theme_file: None,
             history,
             title: String::new(),
             continuous: false,
@@ -486,6 +489,42 @@ impl Studio {
         self
     }
 
+    /// Where the choice of theme is remembered. The saved choice is applied now: `dark`, `light` or
+    /// `omarchy`. With no saved choice the studio follows the Omarchy theme when the system has one,
+    /// and is dark otherwise. A choice made in the View menu is saved again.
+    #[must_use]
+    pub fn with_theme_file(mut self, file: std::path::PathBuf) -> Self {
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        let choice = match saved.trim() {
+            "dark" => "dark",
+            "light" => "light",
+            "omarchy" => "omarchy",
+            _ if omarchy_colors_path().is_file() => "omarchy",
+            _ => "dark",
+        };
+        self.theme_file = Some(file);
+        match choice {
+            "light" => self.set_mode(Mode::Light),
+            "omarchy" => {
+                self.follow_theme = Some((omarchy_colors_path(), None));
+                self.refresh_theme();
+            }
+            _ => self.set_mode(Mode::Dark),
+        }
+        self
+    }
+
+    /// Saves the theme the user chose, when a file for it is set.
+    fn remember_theme(&self, choice: &str) {
+        let Some(file) = &self.theme_file else {
+            return;
+        };
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(file, choice);
+    }
+
     /// Stops following the Omarchy theme.
     pub fn stop_following_theme(&mut self) {
         self.follow_theme = None;
@@ -746,14 +785,17 @@ impl Studio {
                     if ui.button("Dark theme").clicked() {
                         self.stop_following_theme();
                         self.set_mode(Mode::Dark);
+                        self.remember_theme("dark");
                     }
                     if ui.button("Light theme").clicked() {
                         self.stop_following_theme();
                         self.set_mode(Mode::Light);
+                        self.remember_theme("light");
                     }
                     if ui.button("Follow the Omarchy theme").clicked() {
                         self.follow_theme = Some((omarchy_colors_path(), None));
                         self.refresh_theme();
+                        self.remember_theme("omarchy");
                         ui.close();
                     }
                     ui.separator();
@@ -956,6 +998,15 @@ pub fn default_workspaces_dir() -> std::path::PathBuf {
     default_runtimes_file().parent().map_or_else(
         || std::path::PathBuf::from("workspaces"),
         |dir| dir.join("workspaces"),
+    )
+}
+
+/// Where the studio remembers the theme the user chose: next to the saved runtimes.
+#[must_use]
+pub fn default_theme_file() -> std::path::PathBuf {
+    default_runtimes_file().parent().map_or_else(
+        || std::path::PathBuf::from("theme"),
+        |dir| dir.join("theme"),
     )
 }
 

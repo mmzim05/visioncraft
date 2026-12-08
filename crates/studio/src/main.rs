@@ -14,7 +14,10 @@ fn main() -> eframe::Result {
         options,
         Box::new(|_creation| {
             Ok(Box::new(
-                studio::Studio::new().with_runtimes_file(studio::default_runtimes_file()),
+                studio::Studio::new()
+                    .with_runtimes_file(studio::default_runtimes_file())
+                    .with_workspaces_dir(studio::default_workspaces_dir())
+                    .with_theme_file(studio::default_theme_file()),
             ))
         }),
     )

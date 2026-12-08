@@ -22,6 +22,8 @@ pub enum Pane {
     Log,
     /// The tag table.
     Tags,
+    /// How long each node took.
+    Timings,
     /// The runtimes the studio can deploy to.
     Runtimes,
 }
@@ -38,6 +40,7 @@ impl Pane {
             Self::Properties => "Properties",
             Self::Log => "Log",
             Self::Tags => "Tags",
+            Self::Timings => "Timings",
             Self::Runtimes => "Runtimes",
         }
     }
@@ -59,6 +62,8 @@ pub struct Behavior {
     pub log: Vec<String>,
     /// The runtimes the studio knows.
     pub runtimes: crate::Runtimes,
+    /// How each node did in the recent scans.
+    pub timings: crate::Timings,
     /// The folder the project is saved in, once it has one.
     pub folder: Option<std::path::PathBuf>,
     /// The folder the local camera `cam` reads its pictures from, as typed.
@@ -97,6 +102,7 @@ impl Behavior {
             viewer: crate::viewer::ImageViewer::default(),
             log: Vec::new(),
             runtimes: crate::Runtimes::default(),
+            timings: crate::Timings::default(),
             folder: None,
             camera_folder: String::new(),
             tag_values: std::collections::BTreeMap::new(),
@@ -353,7 +359,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
             .inner_margin(8.0)
             .show(ui, |ui| match pane {
                 Pane::Tools => self.show_tools(ui),
-                Pane::NodeEditor => self.graph.show(ui, &mut self.project),
+                Pane::NodeEditor => self.graph.show(ui, &mut self.project, &self.timings),
                 Pane::Viewer => {
                     let targets = self.edit_targets();
                     if let Some(edit) = self.viewer.show(ui, &self.palette, &targets) {
@@ -372,8 +378,24 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                             }
                         });
                 }
+                Pane::Timings => {
+                    let names = self
+                        .project
+                        .job
+                        .graph
+                        .nodes
+                        .iter()
+                        .map(|(id, node)| (*id, node.name.clone()))
+                        .collect();
+                    self.timings.show(ui, &names, &self.palette);
+                }
                 Pane::Properties => {
-                    crate::properties::show(ui, &mut self.project, self.graph.selected);
+                    crate::properties::show(
+                        ui,
+                        &mut self.project,
+                        self.graph.selected,
+                        &self.timings,
+                    );
                 }
                 Pane::Project => self.show_project(ui),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),

@@ -198,6 +198,26 @@ pub struct ScanAnswer {
     pub failed_nodes: usize,
     /// The first failure: node and message.
     pub first_failure: Option<(String, String)>,
+    /// How each node did.
+    #[serde(default)]
+    pub nodes: Vec<NodeAnswer>,
+}
+
+/// How one node did in a scan.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct NodeAnswer {
+    /// The node ids from the top of the program down to the node.
+    pub path: Vec<String>,
+    /// The node's name.
+    pub name: String,
+    /// `ok`, `failed`, `skipped` or `disabled`.
+    pub status: String,
+    /// The failure message, when it failed.
+    pub message: Option<String>,
+    /// How long the tool ran, in milliseconds.
+    pub duration_ms: f64,
+    /// Whether the result came from the cache.
+    pub cached: bool,
 }
 
 /// The package ids a runtime keeps.

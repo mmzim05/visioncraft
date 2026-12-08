@@ -551,6 +551,14 @@ Not done: creating a polygon, adding and deleting polygon corners, snapping, edi
 node's region is wired from another node, undo.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
+**Node status and timings** (`timings.rs`): a scan report now lists every node (`ScanReport.nodes`:
+path, name, status ok/failed/skipped/disabled with the message, tool time, whether the result came
+from the cache); the API's scan answer carries the same (`nodes`) and `runtime-client` reads it. The
+studio shows a dot in the status color in each node header (hover for the time or the failure), the
+failure message at the top of the Properties pane, and a Timings tab: scan average, maximum and scans
+per second over the last 100 scans, and per node the last, average and largest time (a cached node
+does not count as a run). Not done: stepping and breakpoints, time studies saved to a file,
+percentiles and jitter, trigger-to-result latency, per-node timings from a remote runtime.
 **Undo and redo** (`history.rs`): each edit to the program is a step (a copy of the job, 200 kept);
 a change is noticed by comparing the job with the last one seen once a frame, and a change made while
 the pointer is down waits for the release, so one slider or handle drag is one step. Edit menu (Undo,

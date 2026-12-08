@@ -114,6 +114,23 @@ pub struct ScanReport {
     pub failed_nodes: usize,
     /// The name and message of the first node that failed.
     pub first_failure: Option<(String, String)>,
+    /// How each node did, in the order they ran.
+    pub nodes: Vec<NodeTiming>,
+}
+
+/// How one node did in a scan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NodeTiming {
+    /// Where the node is: the folders it sits in and its own id last.
+    pub path: Vec<visioncore::NodeId>,
+    /// The node's name.
+    pub name: String,
+    /// How it ended.
+    pub status: visioncore::NodeStatus,
+    /// How long the tool ran. Zero for cached, skipped and disabled nodes.
+    pub duration: Duration,
+    /// Whether the result came from the cache because the inputs did not change.
+    pub cached: bool,
 }
 
 /// What the last scan showed: its last image and the overlay of every node.
@@ -553,11 +570,19 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
+        let mut nodes: Vec<NodeTiming> = Vec::new();
         let summary = executor.scan(
             tags.snapshot(),
             ScanOptions { overlays: true },
             &mut |event| {
                 if let Event::NodeFinished(report) = event {
+                    nodes.push(NodeTiming {
+                        path: report.path.clone(),
+                        name: report.name.clone(),
+                        status: report.status.clone(),
+                        duration: report.duration,
+                        cached: report.cached,
+                    });
                     if let Some(found) = report
                         .outputs
                         .as_ref()
@@ -589,6 +614,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
             duration: summary.duration,
             failed_nodes: summary.failed_nodes,
             first_failure: summary.first_failure,
+            nodes,
         }
     };
     let beat_every = std::time::Duration::from_secs(1);

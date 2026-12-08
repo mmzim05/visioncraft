@@ -16,6 +16,7 @@ mod properties;
 mod runtimes;
 mod tags;
 mod theme;
+mod timings;
 mod viewer;
 
 pub use files::FileError;
@@ -26,6 +27,7 @@ pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
 pub use tags::value_text;
 pub use theme::{Mode, Palette};
+pub use timings::Timings;
 
 use eframe::egui;
 use egui_tiles::{Tiles, Tree};
@@ -130,6 +132,7 @@ impl Studio {
             .graph
             .rebuild(&project, &placed.into_iter().collect());
         self.history.reset(&project.job, false);
+        self.behavior.timings.clear();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.folder = None;
@@ -178,6 +181,7 @@ impl Studio {
         self.behavior.graph.rebuild(&project, &positions);
         self.behavior.graph.selected = None;
         self.history.reset(&project.job, true);
+        self.behavior.timings.clear();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.folder = Some(folder.to_owned());
@@ -244,6 +248,12 @@ impl Studio {
         self.behavior.viewer.zoom()
     }
 
+    /// How each node did in the recent scans.
+    #[must_use]
+    pub const fn timings(&self) -> &Timings {
+        &self.behavior.timings
+    }
+
     /// The overlay items on show in the image pane.
     #[must_use]
     pub fn overlay(&self) -> &[tool_api::OverlayItem] {
@@ -300,6 +310,7 @@ impl Studio {
             Ok(result) => {
                 self.behavior.tag_values = local.tags();
                 let report = &result.report;
+                self.behavior.timings.record(report);
                 let mut line = format!(
                     "Scan {}: {:.1} ms, {} node(s) failed",
                     report.number,
@@ -596,7 +607,8 @@ pub fn default_workspace() -> Tree<Pane> {
     let log = tiles.insert_pane(Pane::Log);
     let tags = tiles.insert_pane(Pane::Tags);
     let runtimes = tiles.insert_pane(Pane::Runtimes);
-    let bottom = tiles.insert_tab_tile(vec![log, tags, runtimes]);
+    let timings = tiles.insert_pane(Pane::Timings);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);

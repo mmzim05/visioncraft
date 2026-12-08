@@ -293,6 +293,21 @@ struct ScanAnswer {
     duration_ms: f64,
     failed_nodes: usize,
     first_failure: Option<(String, String)>,
+    nodes: Vec<NodeAnswer>,
+}
+
+/// How one node did, as the API tells it.
+#[derive(Serialize)]
+struct NodeAnswer {
+    /// The node ids from the top of the program down to the node, as text.
+    path: Vec<String>,
+    name: String,
+    /// `ok`, `failed`, `skipped` or `disabled`.
+    status: &'static str,
+    /// The failure message, when it failed.
+    message: Option<String>,
+    duration_ms: f64,
+    cached: bool,
 }
 
 impl From<ScanReport> for ScanAnswer {
@@ -302,6 +317,26 @@ impl From<ScanReport> for ScanAnswer {
             duration_ms: report.duration.as_secs_f64() * 1000.0,
             failed_nodes: report.failed_nodes,
             first_failure: report.first_failure,
+            nodes: report
+                .nodes
+                .into_iter()
+                .map(|node| {
+                    let (status, message) = match node.status {
+                        visioncore::NodeStatus::Ok => ("ok", None),
+                        visioncore::NodeStatus::Failed(message) => ("failed", Some(message)),
+                        visioncore::NodeStatus::Skipped => ("skipped", None),
+                        visioncore::NodeStatus::Disabled => ("disabled", None),
+                    };
+                    NodeAnswer {
+                        path: node.path.iter().map(ToString::to_string).collect(),
+                        name: node.name,
+                        status,
+                        message,
+                        duration_ms: node.duration.as_secs_f64() * 1000.0,
+                        cached: node.cached,
+                    }
+                })
+                .collect(),
         }
     }
 }

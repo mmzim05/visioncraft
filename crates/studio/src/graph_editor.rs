@@ -123,10 +123,11 @@ impl GraphEditor {
     }
 
     /// Draws the editor.
-    pub fn show(&mut self, ui: &mut Ui, project: &mut Project) {
+    pub fn show(&mut self, ui: &mut Ui, project: &mut Project, timings: &crate::Timings) {
         let mut clicked: Option<NodeId> = None;
         let mut viewer = Viewer {
             project,
+            timings,
             message: &mut self.message,
             clicked: &mut clicked,
         };
@@ -173,6 +174,7 @@ pub fn type_color(port: &PortType) -> Color32 {
 
 struct Viewer<'a> {
     project: &'a mut Project,
+    timings: &'a crate::Timings,
     message: &'a mut Option<String>,
     /// The node whose title was clicked in this frame.
     clicked: &'a mut Option<NodeId>,
@@ -234,11 +236,31 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             return;
         };
         let title = self.title(&id);
+        // A dot in the color of the node's status in the last scan; the time is in the hover text and
+        // the Timings pane, so the header does not grow.
+        if let Some(timing) = self.timings.of(&id) {
+            let (dot, _) = ui.allocate_exact_size(egui::Vec2::splat(8.0), egui::Sense::hover());
+            ui.painter().circle_filled(
+                dot.center(),
+                4.0,
+                crate::timings::status_color(&timing.status),
+            );
+        }
         let label = egui::Label::new(title)
             .selectable(false)
             .sense(egui::Sense::click());
-        if ui.add(label).clicked() {
+        let response = ui.add(label);
+        if response.clicked() {
             *self.clicked = Some(id);
+        }
+        if let Some(timing) = self.timings.of(&id) {
+            let ms = timing.duration.as_secs_f64() * 1000.0;
+            response.on_hover_text(match &timing.status {
+                visioncore::NodeStatus::Failed(message) => format!("Failed: {message}"),
+                visioncore::NodeStatus::Skipped => "Skipped: an input has no value".to_owned(),
+                visioncore::NodeStatus::Disabled => "Disabled".to_owned(),
+                visioncore::NodeStatus::Ok => format!("{ms:.2} ms"),
+            });
         }
     }
 

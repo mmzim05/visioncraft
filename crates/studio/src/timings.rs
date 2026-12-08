@@ -1,0 +1,144 @@
+//! How each node did in the last scans: status, time, and a rolling average and maximum.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use eframe::egui::{self, Color32, Ui};
+use runtime::{NodeTiming, ScanReport};
+use visioncore::{NodeId, NodeStatus};
+
+use crate::theme::Palette;
+
+/// How many scans the averages cover.
+const WINDOW: usize = 100;
+
+fn milliseconds(duration: std::time::Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+/// The times of recent scans, per node and for the scan as a whole.
+#[derive(Default)]
+pub struct Timings {
+    last: BTreeMap<NodeId, NodeTiming>,
+    node_ms: BTreeMap<NodeId, VecDeque<f64>>,
+    scan_ms: VecDeque<f64>,
+}
+
+fn push(window: &mut VecDeque<f64>, value: f64) {
+    window.push_back(value);
+    if window.len() > WINDOW {
+        window.pop_front();
+    }
+}
+
+fn average(window: &VecDeque<f64>) -> f64 {
+    if window.is_empty() {
+        0.0
+    } else {
+        window.iter().sum::<f64>() / window.len() as f64
+    }
+}
+
+fn maximum(window: &VecDeque<f64>) -> f64 {
+    window.iter().copied().fold(0.0, f64::max)
+}
+
+impl Timings {
+    /// Takes the report of a scan. Only the nodes of the top level are kept: a node inside a folder
+    /// has a longer path.
+    pub fn record(&mut self, report: &ScanReport) {
+        push(&mut self.scan_ms, milliseconds(report.duration));
+        for node in &report.nodes {
+            let [id] = node.path.as_slice() else { continue };
+            // A cached node did not run: its time is not a time of the tool.
+            if !node.cached {
+                push(
+                    self.node_ms.entry(*id).or_default(),
+                    milliseconds(node.duration),
+                );
+            }
+            self.last.insert(*id, node.clone());
+        }
+    }
+
+    /// Forgets everything, for a new or an opened project.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// How the node ended in the last scan.
+    #[must_use]
+    pub fn of(&self, node: &NodeId) -> Option<&NodeTiming> {
+        self.last.get(node)
+    }
+
+    /// The average scan time in milliseconds over the recent scans.
+    #[must_use]
+    pub fn scan_average_ms(&self) -> f64 {
+        average(&self.scan_ms)
+    }
+
+    /// Draws the table: one row per node, and the scan totals above it.
+    pub fn show(&self, ui: &mut Ui, names: &BTreeMap<NodeId, String>, palette: &Palette) {
+        if self.scan_ms.is_empty() {
+            ui.colored_label(palette.muted, "Nothing has run yet.");
+            return;
+        }
+        let mean = average(&self.scan_ms);
+        let rate = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+        ui.label(format!(
+            "Scan: {mean:.1} ms on average, {:.1} ms at most over the last {} scan(s), {rate:.0} scans a second",
+            maximum(&self.scan_ms),
+            self.scan_ms.len()
+        ));
+        ui.separator();
+        egui::ScrollArea::both().show(ui, |ui| {
+            egui::Grid::new("timings")
+                .num_columns(5)
+                .striped(true)
+                .show(ui, |ui| {
+                    for heading in ["Node", "Last run", "Last ms", "Average ms", "Largest ms"] {
+                        ui.strong(heading);
+                    }
+                    ui.end_row();
+                    for (id, timing) in &self.last {
+                        let name = names.get(id).map_or(timing.name.as_str(), String::as_str);
+                        ui.label(name);
+                        let (text, color) = status_text(&timing.status, timing.cached, palette);
+                        ui.colored_label(color, text);
+                        ui.monospace(format!("{:.2}", milliseconds(timing.duration)));
+                        let window = self.node_ms.get(id);
+                        ui.monospace(format!("{:.2}", window.map_or(0.0, average)));
+                        ui.monospace(format!("{:.2}", window.map_or(0.0, maximum)));
+                        ui.end_row();
+                    }
+                });
+        });
+    }
+}
+
+/// The color of a node's status dot: one color per way a node can end.
+#[must_use]
+pub fn status_color(status: &NodeStatus) -> Color32 {
+    match status {
+        NodeStatus::Ok => Color32::from_rgb(0x4c, 0xd9, 0x64),
+        NodeStatus::Failed(_) => Color32::from_rgb(0xff, 0x5a, 0x5a),
+        NodeStatus::Skipped => Color32::from_rgb(0xe0, 0xc0, 0x60),
+        NodeStatus::Disabled => Color32::from_rgb(0x80, 0x88, 0x99),
+    }
+}
+
+/// A status in words, and its color.
+fn status_text(status: &NodeStatus, cached: bool, palette: &Palette) -> (String, Color32) {
+    let text = match status {
+        NodeStatus::Ok if cached => "ok (same inputs)".to_owned(),
+        NodeStatus::Ok => "ok".to_owned(),
+        NodeStatus::Failed(message) => format!("failed: {message}"),
+        NodeStatus::Skipped => "skipped (an input has no value)".to_owned(),
+        NodeStatus::Disabled => "disabled".to_owned(),
+    };
+    let color = match status {
+        NodeStatus::Ok => palette.foreground,
+        other => status_color(other),
+    };
+    (text, color)
+}

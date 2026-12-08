@@ -173,6 +173,16 @@ fn a_deployed_program_runs_scan_by_scan_and_writes_its_tag() -> TestResult {
             report.first_failure
         );
         counts.push(runtime.tag(&tag));
+        // Every node reports how it ended, in the order they ran.
+        let names: Vec<&str> = report.nodes.iter().map(|node| node.name.as_str()).collect();
+        assert_eq!(names, ["grab", "binarize", "count"]);
+        assert!(
+            report
+                .nodes
+                .iter()
+                .all(|node| node.status == visioncore::NodeStatus::Ok)
+        );
+        assert!(report.nodes.iter().all(|node| node.path.len() == 1));
     }
     // One square, two squares, one again: the folder camera starts over.
     let count = |n: i128| Value::integer(IntKind::DInt, n).ok();

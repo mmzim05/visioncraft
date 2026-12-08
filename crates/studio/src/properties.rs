@@ -8,7 +8,12 @@ use visioncore::{Binding, DataType, NodeId, NodeKind};
 use crate::project::Project;
 
 /// Draws the parameters of `selected`, or a hint when nothing is selected.
-pub fn show(ui: &mut Ui, project: &mut Project, selected: Option<NodeId>) {
+pub fn show(
+    ui: &mut Ui,
+    project: &mut Project,
+    selected: Option<NodeId>,
+    timings: &crate::Timings,
+) {
     let Some(id) = selected else {
         ui.weak("Select a node to see its parameters.");
         return;
@@ -23,6 +28,24 @@ pub fn show(ui: &mut Ui, project: &mut Project, selected: Option<NodeId>) {
     };
     ui.heading(&descriptor.name);
     ui.weak(&descriptor.category);
+    // Why the node failed, in words, where the user is looking at its settings.
+    if let Some(timing) = timings.of(&id) {
+        match &timing.status {
+            visioncore::NodeStatus::Failed(message) => {
+                ui.colored_label(
+                    crate::timings::status_color(&timing.status),
+                    format!("Failed in the last run: {message}"),
+                );
+            }
+            visioncore::NodeStatus::Skipped => {
+                ui.colored_label(
+                    crate::timings::status_color(&timing.status),
+                    "Skipped in the last run: an input has no value.",
+                );
+            }
+            visioncore::NodeStatus::Ok | visioncore::NodeStatus::Disabled => {}
+        }
+    }
     ui.separator();
     if descriptor.params.is_empty() {
         ui.weak("This tool has no parameters.");

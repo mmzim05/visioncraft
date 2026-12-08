@@ -50,6 +50,12 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         "run_once",
         &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
     );
+    // Every node of the example ran: the timings pane lists them with their times.
+    let timings = harness.state().timings();
+    for node in harness.state().project().job.graph.nodes.keys() {
+        let timing = timings.of(node).ok_or("a node has no timing")?;
+        assert_eq!(timing.status, visioncore::NodeStatus::Ok, "{}", timing.name);
+    }
     // The count the blob node wrote to its tag shows in the tag table.
     let count = harness
         .state()
@@ -68,6 +74,9 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         .map(studio::value_text)
         .ok_or("the run wrote the tag")?;
     assert!(value.parse::<i64>()? > 0, "{value}");
+    harness.get_by_label("Timings").click();
+    harness.run();
+    harness.get_by_label("Average ms");
     harness.get_by_label("Tags").click();
     harness.run();
     harness.get_by_label(&value);
@@ -166,6 +175,28 @@ fn the_camera_folder_is_chosen_in_the_project_pane() -> Result<(), Box<dyn std::
     harness.get_by_label("Run once").click();
     harness.run();
     assert!(!harness.state().has_image(), "{:?}", harness.state().log());
+    // The grab failed, and the failed node says why.
+    let grab = harness
+        .state()
+        .project()
+        .job
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, node)| node.name == "Acquire")
+        .map(|(id, _)| *id)
+        .ok_or("the example has an Acquire node")?;
+    match harness
+        .state()
+        .timings()
+        .of(&grab)
+        .map(|timing| &timing.status)
+    {
+        Some(visioncore::NodeStatus::Failed(message)) => {
+            assert!(message.contains("cam"), "{message}");
+        }
+        other => return Err(format!("expected a failed grab, got {other:?}").into()),
+    }
     harness.get_by_label("Project").click();
     harness.run();
     harness

@@ -12,7 +12,7 @@ use package::{Hash, PackageBuilder};
 use runtime::{GpuChoice, Runtime, RuntimeConfig, RuntimeError, State};
 use tool_api::{IntKind, ParamValue, Params, PortType, Registry, Value};
 use vision_gpu::{BUNDLE_PATH, KernelBundle};
-use visioncore::{Binding, DataType, Job, Node, NodeKind, Tag, TagId, ToolNode};
+use visioncore::{Binding, DataType, Job, Node, NodeKind, Tag, TagId, ToolNode, Trigger, system};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -184,10 +184,10 @@ fn a_deployed_program_runs_scan_by_scan_and_writes_its_tag() -> TestResult {
 fn states_gate_continuous_scanning() -> TestResult {
     let folder = recording("state")?;
     let runtime = runtime(&folder, "state", GpuChoice::Software)?;
-    let (job, tag) = program();
+    let (mut job, tag) = program();
+    job.trigger = Trigger::Continuous;
     deploy(&runtime, &job, true)?;
-    runtime.set_continuous(true);
-    // Deactivated: continuous scanning is on but nothing runs on its own.
+    // Deactivated: the job scans continuously but nothing runs on its own.
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(runtime.tag(&tag) == Value::integer(IntKind::DInt, 0).ok());
     runtime.set_state(State::Activated);
@@ -200,7 +200,6 @@ fn states_gate_continuous_scanning() -> TestResult {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     runtime.set_state(State::Deactivated);
-    runtime.set_continuous(false);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
@@ -304,6 +303,117 @@ fn a_restart_goes_back_to_the_program_and_keeps_retentive_values() -> TestResult
     // It boots deactivated, and the value is back.
     assert_eq!(again.state(), State::Deactivated);
     assert_eq!(again.tag(&tag), Value::integer(IntKind::DInt, 42).ok());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+/// Waits until `done` holds, or fails after 20 seconds.
+fn wait_for(what: &str, done: impl Fn() -> bool) -> TestResult {
+    let started = std::time::Instant::now();
+    while !done() {
+        if started.elapsed().as_secs() >= 20 {
+            return Err(format!("timed out waiting for {what}").into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_timer_trigger_scans_on_its_own_only_while_activated_and_counts_dropped_triggers() -> TestResult
+{
+    let folder = recording("timer")?;
+    let runtime = runtime(&folder, "timer", GpuChoice::Software)?;
+    let (mut job, tag) = program();
+    job.trigger = Trigger::Timer { interval_ms: 50 };
+    deploy(&runtime, &job, true)?;
+    // Deactivated: the timer does not run the program.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 0).ok());
+    runtime.set_state(State::Activated);
+    wait_for("the first timed scan", || {
+        runtime.tag(&tag) != Value::integer(IntKind::DInt, 0).ok()
+    })?;
+    // Scans keep coming: the picture changes between one and two squares.
+    let first = runtime.tag(&tag);
+    wait_for("another timed scan", || runtime.tag(&tag) != first)?;
+    runtime.set_state(State::Deactivated);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_timer_faster_than_the_scan_drops_triggers_and_counts_them() -> TestResult {
+    let folder = recording("missed")?;
+    let runtime = runtime(&folder, "missed", GpuChoice::Software)?;
+    let (mut job, _) = program();
+    // One millisecond is shorter than any scan here.
+    job.trigger = Trigger::Timer { interval_ms: 1 };
+    deploy(&runtime, &job, true)?;
+    runtime.set_state(State::Activated);
+    let missed = || match runtime.tags().get(&system::MISSED_TRIGGERS) {
+        Some(Value::Integer(count)) => count.value(),
+        _ => 0,
+    };
+    wait_for("a dropped trigger to be counted", || missed() > 0)?;
+    runtime.set_state(State::Deactivated);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_rising_edge_on_a_bool_tag_starts_one_scan() -> TestResult {
+    let folder = recording("edge")?;
+    let runtime = runtime(&folder, "edge", GpuChoice::Software)?;
+    let (mut job, tag) = program();
+    let go = Tag {
+        id: TagId::new(),
+        name: "Go".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::Bool),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let go_id = go.id;
+    job.tags.tags.insert(go_id, go);
+    job.trigger = Trigger::TagRising { tag: go_id };
+    deploy(&runtime, &job, true)?;
+    runtime.set_state(State::Activated);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(
+        runtime.tag(&tag),
+        Value::integer(IntKind::DInt, 0).ok(),
+        "nothing runs without an edge"
+    );
+    runtime.set_tag(go_id, Value::Bool(true))?;
+    wait_for("the scan the edge starts", || {
+        runtime.tag(&tag) == Value::integer(IntKind::DInt, 1).ok()
+    })?;
+    // Writing true again is not an edge, and neither is going low.
+    runtime.set_tag(go_id, Value::Bool(true))?;
+    runtime.set_tag(go_id, Value::Bool(false))?;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
+    // The next rise scans again.
+    runtime.set_tag(go_id, Value::Bool(true))?;
+    wait_for("the second edge's scan", || {
+        runtime.tag(&tag) == Value::integer(IntKind::DInt, 2).ok()
+    })?;
+    runtime.set_state(State::Deactivated);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn the_heartbeat_ticks_on_its_own_timer_even_with_no_scans() -> TestResult {
+    let folder = recording("beat")?;
+    let runtime = runtime(&folder, "beat", GpuChoice::Software)?;
+    let (job, _) = program();
+    deploy(&runtime, &job, true)?;
+    let beat = || runtime.tags().get(&system::HEARTBEAT).cloned();
+    let first = beat();
+    wait_for("the heartbeat to change", || beat() != first)?;
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

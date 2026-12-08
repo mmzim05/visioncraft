@@ -17,7 +17,7 @@ pub use executor::{
 };
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,
-    NodeKind, ParamBinding, Pin, Subgraph, ToolNode,
+    NodeKind, ParamBinding, Pin, Subgraph, ToolNode, Trigger,
 };
 pub use id::{
     BlockId, BlockMark, DataTypeId, DataTypeMark, FolderId, FolderMark, Id, IdError, NodeId,

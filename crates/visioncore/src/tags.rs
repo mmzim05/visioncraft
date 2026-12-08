@@ -57,7 +57,8 @@ pub mod system {
 
     /// The built-in folder that holds the System tags.
     pub const FOLDER: FolderId = FolderId::from_u128(0x5359_5354_454d_0000_0000_0000_0000_0000);
-    /// BOOL: flips every scan, so a PLC can see that the runtime is alive.
+    /// BOOL: flips about once a second, on a timer of its own and not with the scans, so a PLC can
+    /// see that the runtime is alive even when scans are far apart.
     pub const HEARTBEAT: TagId = TagId::from_u128(0x5359_5354_454d_0000_0000_0000_0000_0001);
     /// BOOL: the last scan had a failed node.
     pub const FAULT: TagId = TagId::from_u128(0x5359_5354_454d_0000_0000_0000_0000_0002);
@@ -93,7 +94,7 @@ fn system_tags() -> &'static BTreeMap<TagId, Tag> {
                 system::HEARTBEAT,
                 "Heartbeat",
                 PortType::Bool,
-                "Flips every scan.",
+                "Flips about once a second, independent of the scans.",
             ),
             make(
                 system::FAULT,
@@ -325,8 +326,6 @@ impl TagStore {
             .iter()
             .filter_map(|(id, value)| self.set(table, types, *id, value.clone()).err())
             .collect();
-        let beat = matches!(self.values.get(&system::HEARTBEAT), Some(Value::Bool(true)));
-        self.values.insert(system::HEARTBEAT, Value::Bool(!beat));
         let failed = summary.failed_nodes > 0;
         self.values.insert(system::FAULT, Value::Bool(failed));
         let (name, message) = summary.first_failure.clone().unwrap_or_default();
@@ -338,6 +337,13 @@ impl TagStore {
             self.count_up(system::FAILED_SCANS);
         }
         refused
+    }
+
+    /// Flips the heartbeat. The runtime calls this about once a second, on its own timer, so a
+    /// PLC sees that the runtime is alive even when scans are far apart.
+    pub fn beat(&mut self) {
+        let beat = matches!(self.values.get(&system::HEARTBEAT), Some(Value::Bool(true)));
+        self.values.insert(system::HEARTBEAT, Value::Bool(!beat));
     }
 
     /// Counts a trigger that arrived during a scan and was dropped.

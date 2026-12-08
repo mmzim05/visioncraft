@@ -22,7 +22,7 @@ use package::{Hash, Store};
 use tool_api::{Image, OverlayItem, Registry, ToolError, Value, Values};
 use vision_gpu::{BUNDLE_PATH, Gpu, KernelBundle, Preference};
 use visioncore::{
-    Event, Executor, Job, ScanOptions, StoreError, TagId, TagStore, carry_over, validate,
+    Event, Executor, Job, ScanOptions, StoreError, TagId, TagStore, Trigger, carry_over, validate,
 };
 
 /// Whether automatic triggers are accepted.
@@ -146,7 +146,6 @@ enum Command {
     Load(Box<Program>, Sender<()>),
     Scan(Sender<Result<ScanReport, RuntimeError>>),
     SetTag(TagId, Value, Sender<Result<(), RuntimeError>>),
-    Continuous(bool),
     Wake,
     Shutdown,
 }
@@ -335,11 +334,6 @@ impl Runtime {
         wait.recv().map_err(|_| RuntimeError::Stopped)?
     }
 
-    /// Starts or stops scanning back to back. It only scans while the runtime is activated.
-    pub fn set_continuous(&self, on: bool) {
-        let _ = self.commands.send(Command::Continuous(on));
-    }
-
     /// The names of the tags of the active program, by tag id (with their folders).
     #[must_use]
     pub fn tag_names(&self) -> BTreeMap<TagId, String> {
@@ -417,7 +411,7 @@ fn scan_thread(
                     let _ = reply.send(Err(RuntimeError::NoProgram));
                     continue;
                 }
-                Ok(Command::Continuous(_) | Command::Wake) => continue,
+                Ok(Command::Wake) => continue,
                 Ok(Command::Shutdown) | Err(_) => return,
             },
         };
@@ -478,7 +472,6 @@ fn serve(
 ) -> Exit {
     let mut executor = Executor::new(job, tools).with_environment(devices);
     let mut scans = 0_u64;
-    let mut continuous = false;
     let mut last_saved = std::time::Instant::now();
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
         let mut image: Option<Value> = None;
@@ -521,14 +514,51 @@ fn serve(
             first_failure: summary.first_failure,
         }
     };
+    let beat_every = std::time::Duration::from_secs(1);
+    let mut next_beat = std::time::Instant::now() + beat_every;
+    let mut next_timer: Option<std::time::Instant> = None;
     loop {
+        let now = std::time::Instant::now();
         // Retentive values reach the disk at least once a second while scans change them.
         if last_saved.elapsed() >= std::time::Duration::from_secs(1) {
             let _ = retentive::save(retentive_path, job, tags.snapshot());
-            last_saved = std::time::Instant::now();
+            last_saved = now;
+        }
+        // The heartbeat has a timer of its own: it must tick when scans are far apart.
+        if now >= next_beat {
+            tags.beat();
+            locked(shared).tags = tags.snapshot().clone();
+            next_beat = now + beat_every;
         }
         let activated = locked(shared).state == Some(State::Activated);
-        let command = if continuous && activated {
+        let period = match job.trigger {
+            Trigger::Timer { interval_ms } => Some(std::time::Duration::from_millis(u64::from(
+                interval_ms.max(1),
+            ))),
+            _ => None,
+        };
+        next_timer = match (activated, period, next_timer) {
+            (true, Some(period), None) => Some(now + period),
+            (true, Some(_), due) => due,
+            _ => None,
+        };
+        if let (Some(due), Some(period)) = (next_timer, period)
+            && now >= due
+        {
+            run_scan(tags, &mut scans);
+            // A period that passed while the scan ran is a trigger that was dropped.
+            let end = std::time::Instant::now();
+            let mut due = due + period;
+            while due <= end {
+                tags.count_missed_trigger();
+                due += period;
+            }
+            locked(shared).tags = tags.snapshot().clone();
+            next_timer = Some(due);
+            continue;
+        }
+        let continuous = activated && job.trigger == Trigger::Continuous;
+        let command = if continuous {
             match inbox.try_recv() {
                 Ok(command) => command,
                 Err(mpsc::TryRecvError::Empty) => {
@@ -538,9 +568,11 @@ fn serve(
                 Err(mpsc::TryRecvError::Disconnected) => return Exit::Shutdown,
             }
         } else {
-            match inbox.recv() {
+            let wake = next_timer.map_or(next_beat, |due| due.min(next_beat));
+            match inbox.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(command) => command,
-                Err(_) => return Exit::Shutdown,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Exit::Shutdown,
             }
         };
         match command {
@@ -549,13 +581,22 @@ fn serve(
                 let _ = reply.send(Ok(run_scan(tags, &mut scans)));
             }
             Command::SetTag(id, value, reply) => {
+                let was_high = matches!(tags.get(&id), Some(Value::Bool(true)));
                 let result = tags
                     .set(&job.tags, &job.types, id, value)
                     .map_err(|error| RuntimeError::Tag(error.to_string()));
                 locked(shared).tags = tags.snapshot().clone();
+                // A watched tag that went from false to true starts a scan, once the writer has
+                // its answer.
+                let rose = result.is_ok()
+                    && !was_high
+                    && matches!(tags.get(&id), Some(Value::Bool(true)))
+                    && job.trigger == (Trigger::TagRising { tag: id });
                 let _ = reply.send(result);
+                if rose && activated {
+                    run_scan(tags, &mut scans);
+                }
             }
-            Command::Continuous(on) => continuous = on,
             Command::Wake => {}
             Command::Shutdown => return Exit::Shutdown,
         }

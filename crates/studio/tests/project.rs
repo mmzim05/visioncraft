@@ -140,3 +140,47 @@ fn the_tool_list_searches_and_a_click_adds_the_tool_to_the_program()
     );
     Ok(())
 }
+
+#[test]
+fn the_project_pane_sets_what_triggers_a_scan() -> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use visioncore::Trigger;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(
+            |ui, studio: &mut studio::Studio| studio.show(ui),
+            studio::Studio::new(),
+        );
+    harness.run();
+    harness.get_by_label("Project").click();
+    harness.run();
+    assert_eq!(harness.state().project().job.trigger, Trigger::Manual);
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Trigger kind")
+        .click();
+    harness.run();
+    harness.get_by_label("Timer").click();
+    harness.run();
+    assert!(matches!(
+        harness.state().project().job.trigger,
+        Trigger::Timer { interval_ms: 100 }
+    ));
+    // The period is a number the user sets.
+    harness.get_by_role_and_label(Role::SpinButton, "Timer period");
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Trigger kind")
+        .click();
+    harness.run();
+    harness.get_by_label("Continuous").click();
+    harness.run();
+    assert_eq!(harness.state().project().job.trigger, Trigger::Continuous);
+    // A tag edge needs a BOOL tag: the example has none, so the choice is not offered.
+    harness
+        .get_by_role_and_label(Role::ComboBox, "Trigger kind")
+        .click();
+    harness.run();
+    assert!(harness.query_by_label("Tag goes true").is_some());
+    Ok(())
+}

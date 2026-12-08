@@ -1044,6 +1044,9 @@ mod tests {
         );
         assert!(store.end_scan(&job.tags, &job.types, &summary).is_empty());
         assert_eq!(store.get(&result_id), Some(&Value::LReal(3.0)));
+        // The heartbeat is not the scans' business: a scan leaves it alone.
+        assert_eq!(store.get(&system::HEARTBEAT), Some(&Value::Bool(false)));
+        store.beat();
         assert_eq!(store.get(&system::HEARTBEAT), Some(&Value::Bool(true)));
         assert_eq!(store.get(&system::FAULT), Some(&Value::Bool(false)));
 
@@ -1058,6 +1061,7 @@ mod tests {
         let mut executor = Executor::new(&job, &fixture.registry);
         let (summary, _, _) = scan(&mut executor, store.snapshot());
         store.end_scan(&job.tags, &job.types, &summary);
+        store.beat();
         assert_eq!(store.get(&system::HEARTBEAT), Some(&Value::Bool(false)));
         assert_eq!(store.get(&system::FAULT), Some(&Value::Bool(true)));
         assert_eq!(

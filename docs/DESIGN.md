@@ -167,7 +167,7 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   are collected and published together at its end. A node that failed, was skipped or is
   disabled writes nothing. When two nodes write one tag, the one that runs later wins.
   The tag's type must equal the output's type.
-- **System tags** have fixed ids in every job: Heartbeat (flips every scan), Fault,
+- **System tags** have fixed ids in every job: Heartbeat (flips about once a second, independent of scans), Fault,
   FailedScans, FirstFailedNode, FirstFailedMessage, MissedTriggers and ProgramRequest.
 - Mapping a tag to a protocol address is per device, not part of the program, so
   the same program runs on different systems.

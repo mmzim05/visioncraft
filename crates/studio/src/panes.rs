@@ -202,6 +202,95 @@ impl Behavior {
         }
     }
 
+    /// What starts a scan on an activated runtime.
+    fn show_trigger(&mut self, ui: &mut egui::Ui) {
+        use tool_api::PortType;
+        use visioncore::{DataType, Trigger};
+        ui.strong("Trigger");
+        ui.weak("What starts a scan while a runtime is activated. Run once always works.");
+        let name = |trigger: &Trigger| match trigger {
+            Trigger::Manual => "Manual only",
+            Trigger::Continuous => "Continuous",
+            Trigger::Timer { .. } => "Timer",
+            Trigger::TagRising { .. } => "Tag goes true",
+        };
+        let flags: Vec<_> = self
+            .project
+            .job
+            .tags
+            .tags
+            .values()
+            .filter(|tag| tag.data_type == DataType::Scalar(PortType::Bool))
+            .map(|tag| (tag.id, tag.name.clone()))
+            .collect();
+        let mut wanted = None;
+        let label = ui.label("Trigger kind").id;
+        let combo = egui::ComboBox::from_id_salt("trigger")
+            .selected_text(name(&self.project.job.trigger))
+            .show_ui(ui, |ui| {
+                let current = &self.project.job.trigger;
+                for (text, trigger) in [
+                    ("Manual only", Some(Trigger::Manual)),
+                    ("Continuous", Some(Trigger::Continuous)),
+                    ("Timer", Some(Trigger::Timer { interval_ms: 100 })),
+                    (
+                        "Tag goes true",
+                        flags.first().map(|(id, _)| Trigger::TagRising { tag: *id }),
+                    ),
+                ] {
+                    let Some(trigger) = trigger else {
+                        ui.add_enabled(false, egui::Button::selectable(false, text))
+                            .on_disabled_hover_text("Add a BOOL tag first.");
+                        continue;
+                    };
+                    let selected =
+                        std::mem::discriminant(current) == std::mem::discriminant(&trigger);
+                    if ui.selectable_label(selected, text).clicked() && !selected {
+                        wanted = Some(trigger);
+                    }
+                }
+            });
+        combo.response.labelled_by(label);
+        if let Some(trigger) = wanted {
+            self.project.job.trigger = trigger;
+        }
+        match &mut self.project.job.trigger {
+            Trigger::Timer { interval_ms } => {
+                let mut every = f64::from(*interval_ms);
+                let response = ui.add(
+                    egui::DragValue::new(&mut every)
+                        .range(1.0..=3_600_000.0)
+                        .suffix(" ms"),
+                );
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::SpinButton,
+                        true,
+                        "Timer period".to_owned(),
+                    )
+                });
+                *interval_ms = every as u32;
+            }
+            Trigger::TagRising { tag } => {
+                let current = flags
+                    .iter()
+                    .find(|(id, _)| id == tag)
+                    .map_or("(missing)", |(_, name)| name.as_str())
+                    .to_owned();
+                let label = ui.label("Watched tag").id;
+                let combo = egui::ComboBox::from_id_salt("trigger-tag")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (id, name) in &flags {
+                            ui.selectable_value(tag, *id, name);
+                        }
+                    });
+                combo.response.labelled_by(label);
+            }
+            Trigger::Manual | Trigger::Continuous => {}
+        }
+    }
+
     /// The camera folder as a path, when one is typed.
     pub fn camera_path(&self) -> Option<std::path::PathBuf> {
         let text = self.camera_folder.trim();
@@ -223,6 +312,8 @@ impl Behavior {
             self.project.job.graph.nodes.len(),
             self.project.job.tags.tags.len()
         ));
+        ui.separator();
+        self.show_trigger(ui);
         ui.separator();
         ui.strong("Local camera");
         ui.weak("The camera named cam reads the pictures in this folder, one after the other.");

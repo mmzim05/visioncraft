@@ -3,7 +3,7 @@ use std::fmt;
 
 use tool_api::{PortType, Registry, Value};
 
-use crate::graph::{Binding, Graph, InputBinding, Job, Node, NodeKind, Pin, Subgraph};
+use crate::graph::{Binding, Graph, InputBinding, Job, Node, NodeKind, Pin, Subgraph, Trigger};
 use crate::id::{BlockId, NodeId};
 
 /// Something wrong with a job. A job with problems can still be saved and edited, but
@@ -36,6 +36,7 @@ pub fn validate(job: &Job, registry: &Registry) -> Vec<Problem> {
         problems: Vec::new(),
     };
     checker.tables();
+    checker.trigger();
     checker.graph(&job.graph, &[]);
     for (key, block) in &job.blocks {
         if *key != block.id {
@@ -150,6 +151,30 @@ impl Checker<'_> {
     }
 
     /// Checks the tag table and the user-defined data types.
+    /// The trigger must be possible: a timer needs a period, an edge needs a BOOL tag.
+    fn trigger(&mut self) {
+        match &self.job.trigger {
+            Trigger::Timer { interval_ms: 0 } => {
+                self.problem(
+                    None,
+                    "the timer trigger needs a period of at least 1 ms".to_owned(),
+                );
+            }
+            Trigger::TagRising { tag } => {
+                let is_bool = self.job.tags.get(tag).is_some_and(|found| {
+                    found.data_type == crate::types::DataType::Scalar(PortType::Bool)
+                });
+                if !is_bool {
+                    self.problem(
+                        None,
+                        "the tag-edge trigger needs a BOOL tag of this job".to_owned(),
+                    );
+                }
+            }
+            Trigger::Manual | Trigger::Continuous | Trigger::Timer { .. } => {}
+        }
+    }
+
     fn tables(&mut self) {
         for definition in self.job.types.values() {
             for member in &definition.members {
@@ -881,5 +906,39 @@ mod tests {
 
     fn number_wire() -> InputBinding {
         Binding::Literal(Value::LReal(1.0))
+    }
+
+    #[test]
+    fn a_trigger_must_be_possible() {
+        use crate::id::TagId;
+        use crate::tags::Tag;
+        use crate::types::DataType;
+        let registry = Registry::new();
+        let mut job = Job::new("triggers");
+        assert!(
+            validate(&job, &registry).is_empty(),
+            "manual is always fine"
+        );
+        job.trigger = Trigger::Timer { interval_ms: 0 };
+        assert_eq!(validate(&job, &registry).len(), 1);
+        job.trigger = Trigger::Timer { interval_ms: 20 };
+        assert!(validate(&job, &registry).is_empty());
+        // An edge needs a BOOL tag that exists in the job.
+        let flag = TagId::new();
+        job.trigger = Trigger::TagRising { tag: flag };
+        assert_eq!(validate(&job, &registry).len(), 1, "no such tag");
+        let make = |port_type| Tag {
+            id: flag,
+            name: "Go".to_owned(),
+            folder: None,
+            data_type: DataType::Scalar(port_type),
+            retentive: false,
+            initial: None,
+            comment: String::new(),
+        };
+        job.tags.tags.insert(flag, make(PortType::Real));
+        assert_eq!(validate(&job, &registry).len(), 1, "not a BOOL");
+        job.tags.tags.insert(flag, make(PortType::Bool));
+        assert!(validate(&job, &registry).is_empty());
     }
 }

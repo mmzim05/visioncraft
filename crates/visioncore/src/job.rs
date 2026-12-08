@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::graph::{FailurePolicy, Graph, Job};
+use crate::graph::{FailurePolicy, Graph, Job, Trigger};
 
 /// The version of the job file format this build writes and reads.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -28,6 +28,7 @@ impl Job {
             schema_version: SCHEMA_VERSION,
             name: name.to_owned(),
             on_failure: FailurePolicy::default(),
+            trigger: Trigger::default(),
             types: Default::default(),
             tags: Default::default(),
             blocks: Default::default(),

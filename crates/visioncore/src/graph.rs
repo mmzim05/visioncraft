@@ -44,6 +44,30 @@ pub enum FailurePolicy {
     KeepLast,
 }
 
+/// What starts a scan of the job while the runtime is activated.
+///
+/// A manual trigger (the studio's Run once, the API's scan call) always works, whatever the job
+/// says. There is no queue: a trigger that arrives while a scan runs is dropped and counted in the
+/// MissedTriggers system tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Trigger {
+    /// Only manual triggers (and network commands, which are manual triggers).
+    #[default]
+    Manual,
+    /// One scan after another, as fast as they run.
+    Continuous,
+    /// A scan every `interval_ms` milliseconds.
+    Timer {
+        /// The time between two scans, in milliseconds.
+        interval_ms: u32,
+    },
+    /// A scan whenever the BOOL tag goes from false to true.
+    TagRising {
+        /// The tag to watch.
+        tag: TagId,
+    },
+}
+
 /// An input or output pin of a function block or folder.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
@@ -202,6 +226,9 @@ pub struct Job {
     pub name: String,
     /// What happens to the outputs of a failed node, unless a node says otherwise.
     pub on_failure: FailurePolicy,
+    /// What starts a scan while the runtime is activated.
+    #[serde(default)]
+    pub trigger: Trigger,
     /// The user-defined data types.
     #[serde(default)]
     pub types: UserTypes,

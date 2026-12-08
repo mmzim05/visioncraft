@@ -441,6 +441,19 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Triggers and heartbeat (#12)
+
+`Job.trigger` (`visioncore::Trigger`, serde default `Manual`): `Manual`, `Continuous`, `Timer {
+interval_ms }`, `TagRising { tag }` (a BOOL tag of the job; `validate` checks both). The scan thread
+(`runtime::serve`) acts on it only while activated: continuous scans back to back; the timer scans on
+a fixed schedule and counts the periods that passed during a scan into MissedTriggers (no queue); a
+write to the watched tag (API `PUT /api/tags/{id}`, or `Runtime::set_tag`) that takes it false to true
+runs one scan once the writer has its answer. Manual scans (Run once, `POST /api/scan`) always work.
+The old `Runtime::set_continuous` is gone (use the trigger). The Heartbeat system tag now flips about
+once a second on its own timer (`TagStore::beat`), not with each scan, as DESIGN says. The studio's
+Project pane has the Trigger setting. Not done: hardware input triggers (come with the drivers),
+trigger-to-result latency, counting missed edge triggers.
+
 ### Runtime program (#12, started)
 
 `crates/visioncraft-runtime`: the binary `visioncraft-runtime [runtime.toml]`. Settings (`Settings`,

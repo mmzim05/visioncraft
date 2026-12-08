@@ -567,7 +567,7 @@ impl Gpu {
         );
         let bytes = self.read(&bins, 256 * 4)?;
         let mut histogram = [0_u32; 256];
-        for (slot, chunk) in histogram.iter_mut().zip(bytes.chunks_exact(4)) {
+        for (slot, chunk) in histogram.iter_mut().zip(bytes.as_chunks::<4>().0.iter()) {
             *slot = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         }
         Ok(histogram)

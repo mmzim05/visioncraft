@@ -113,12 +113,11 @@ impl Gpu {
         inputs: &Values,
         name: &str,
     ) -> Result<crate::GpuImage, tool_api::ToolError> {
-        if let Some(device) = inputs.device_image(name)? {
-            if let Some(image) = device.handle().as_any().downcast_ref::<crate::GpuImage>() {
-                if image.gpu.is_same(self) {
-                    return Ok(image.clone());
-                }
-            }
+        if let Some(device) = inputs.device_image(name)?
+            && let Some(image) = device.handle().as_any().downcast_ref::<crate::GpuImage>()
+            && image.gpu.is_same(self)
+        {
+            return Ok(image.clone());
         }
         Ok(self.upload(inputs.image(name)?)?)
     }

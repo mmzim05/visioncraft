@@ -64,12 +64,11 @@ fn run(
 ) -> Result<ToolOutput, ToolError> {
     // The GPU when the image is already there: copying a picture in to add up its pixels would
     // cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment) {
-        if inputs.device_image("image")?.is_some() {
-            if let Ok(output) = run_on_gpu(gpu, inputs) {
-                return Ok(output);
-            }
-        }
+    if let Some(gpu) = Gpu::from_environment(environment)
+        && inputs.device_image("image")?.is_some()
+        && let Ok(output) = run_on_gpu(gpu, inputs)
+    {
+        return Ok(output);
     }
     run_on_cpu(inputs)
 }

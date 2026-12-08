@@ -101,14 +101,14 @@ fn run(
 ) -> Result<ToolOutput, ToolError> {
     // The GPU when the image is already there: copying a picture in to sample a few thousand
     // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment) {
-        if inputs.device_image("image")?.is_some() {
-            let profiler = gpu
-                .input(inputs, "image")
-                .and_then(|image| Ok(gpu.profiler(&image)?));
-            if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
-                return Ok(output);
-            }
+    if let Some(gpu) = Gpu::from_environment(environment)
+        && inputs.device_image("image")?.is_some()
+    {
+        let profiler = gpu
+            .input(inputs, "image")
+            .and_then(|image| Ok(gpu.profiler(&image)?));
+        if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
+            return Ok(output);
         }
     }
     measure(params, &to_gray8(inputs.image("image")?)?)

@@ -430,11 +430,16 @@ buttons. It polls once a second. Not tried in a browser yet.
 Not done: HTTPS (see the open question below), the self-signed certificate and its fingerprint,
 the WebSocket, an HMI layout, per-tag controls on the page, per-tag write permissions, the pre-deploy
 review checks, a lost-password reset, login rate limiting, a binary.
-**Open question about HTTPS:** DESIGN.md says `rustls` means no C compiler. That is wrong for
-the usual crypto backends: `ring` and `aws-lc-rs` both compile C or assembly in their build.
-A pure-Rust backend (`rustls-rustcrypto`) exists but is young. The maintainer already accepts
-a build-time C compiler for Monty. Decide with the maintainer before adding TLS.
-The workspace `rust-version` is now 1.87 (a security fix in `ctutils` needs it).
+**HTTPS (decided by the maintainer: `ring`):** `service::serve_tls(app, addr, &identity, handle)` serves the
+router with `axum-server` and `rustls` on `ring`. `TlsIdentity::load_or_create(folder, names)` reads
+`cert.pem` and `key.pem` from the data folder, or makes a self-signed pair (`rcgen`), writes the key
+readable by its owner only, and gives the SHA-256 fingerprint (`fingerprint()`) that a studio shows
+the user to confirm and then pins. A certificate the user installs (the same two files) is used as it
+is. `ring` has no post-quantum key exchange (rustls marks its provider deprecated for that reason);
+`ring` needs a C compiler at build time. `tests/tls.rs` connects with a client that pins the
+fingerprint and is refused with any other. Not done: choosing the address and port in a config file,
+a binary that starts the service, redirecting HTTP, certificate renewal.
+The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
 ### Studio (#15, started)
 

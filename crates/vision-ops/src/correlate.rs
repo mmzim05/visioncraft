@@ -197,14 +197,14 @@ const FLAT: f64 = 0.01;
 /// Sums of products over one row, in eight independent lanes so the compiler can use SIMD.
 fn row_dot(image: &[f32], centered: &[f32]) -> f32 {
     let mut lanes = [0.0_f32; 8];
-    let (image_chunks, template_chunks) = (image.chunks_exact(8), centered.chunks_exact(8));
-    let tail: f32 = image_chunks
-        .remainder()
+    let ((image_chunks, image_tail), (template_chunks, template_tail)) =
+        (image.as_chunks::<8>(), centered.as_chunks::<8>());
+    let tail: f32 = image_tail
         .iter()
-        .zip(template_chunks.remainder())
+        .zip(template_tail)
         .map(|(a, b)| a * b)
         .sum();
-    for (a, b) in image_chunks.zip(template_chunks) {
+    for (a, b) in image_chunks.iter().zip(template_chunks) {
         for lane in 0..8 {
             lanes[lane] += a[lane] * b[lane];
         }
@@ -217,21 +217,16 @@ fn row_sums(image: &[f32], centered: &[f32], weight: &[f32]) -> (f32, f32, f32) 
     let mut dot = [0.0_f32; 8];
     let mut sum = [0.0_f32; 8];
     let mut squares = [0.0_f32; 8];
-    let image_chunks = image.chunks_exact(8);
-    let template_chunks = centered.chunks_exact(8);
-    let weight_chunks = weight.chunks_exact(8);
+    let (image_chunks, image_tail) = image.as_chunks::<8>();
+    let (template_chunks, template_tail) = centered.as_chunks::<8>();
+    let (weight_chunks, weight_tail) = weight.as_chunks::<8>();
     let (mut tail_dot, mut tail_sum, mut tail_squares) = (0.0_f32, 0.0_f32, 0.0_f32);
-    for ((a, c), w) in image_chunks
-        .remainder()
-        .iter()
-        .zip(template_chunks.remainder())
-        .zip(weight_chunks.remainder())
-    {
+    for ((a, c), w) in image_tail.iter().zip(template_tail).zip(weight_tail) {
         tail_dot += a * c;
         tail_sum += w * a;
         tail_squares += w * a * a;
     }
-    for ((a, c), w) in image_chunks.zip(template_chunks).zip(weight_chunks) {
+    for ((a, c), w) in image_chunks.iter().zip(template_chunks).zip(weight_chunks) {
         for lane in 0..8 {
             dot[lane] += a[lane] * c[lane];
             let weighted = w[lane] * a[lane];

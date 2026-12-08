@@ -8,6 +8,7 @@
 
 mod accounts;
 mod api;
+mod tls;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -16,7 +17,9 @@ use std::time::Instant;
 
 pub use accounts::{ADMIN_ROLE, AccountError, Accounts, Permission};
 pub use api::router;
+pub use axum_server::Handle;
 use runtime::Runtime;
+pub use tls::{TlsIdentity, fingerprint, serve_tls};
 
 /// How long a login lasts.
 const SESSION_HOURS: u64 = 12;

@@ -143,10 +143,10 @@ fn run(
     environment: &dyn Environment,
 ) -> Result<ToolOutput, ToolError> {
     // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment) {
-        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
-            return Ok(output);
-        }
+    if let Some(gpu) = Gpu::from_environment(environment)
+        && let Ok(output) = run_on_gpu(gpu, inputs, params)
+    {
+        return Ok(output);
     }
     run_on_cpu(inputs, params)
 }

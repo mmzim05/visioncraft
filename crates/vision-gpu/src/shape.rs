@@ -237,7 +237,7 @@ impl GpuShaper<'_> {
                 cells as u64,
             );
             let floats = self.gpu.read_floats(&out, cells as u64 * 2)?;
-            for (slot, pair) in best.iter_mut().zip(floats.chunks_exact(2)) {
+            for (slot, pair) in best.iter_mut().zip(floats.as_chunks::<2>().0.iter()) {
                 if pair[0] > slot.0 {
                     *slot = (pair[0], range.start as u32 + pair[1] as u32);
                 }

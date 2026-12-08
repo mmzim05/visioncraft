@@ -52,11 +52,15 @@ pub fn to_gray8(image: &Image) -> Result<GrayImage, ToolError> {
     let gray = match image.format().layout() {
         Layout::Mono | Layout::Bayer(_) => data,
         Layout::Rgb => data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| luma(p[0], p[1], p[2]))
             .collect(),
         Layout::Rgba => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| luma(p[0], p[1], p[2]))
             .collect(),
     };
@@ -77,7 +81,9 @@ pub fn to_rgb8(image: &Image) -> Result<RgbImage, ToolError> {
         Layout::Mono | Layout::Bayer(_) => data.iter().flat_map(|value| [*value; 3]).collect(),
         Layout::Rgb => data,
         Layout::Rgba => data
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2]])
             .collect(),
     };

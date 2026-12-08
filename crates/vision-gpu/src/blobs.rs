@@ -260,7 +260,7 @@ impl Gpu {
             return Ok(Vec::new());
         }
         let mut initial = vec![0_u32; sets * 11];
-        for set in initial.chunks_exact_mut(11) {
+        for set in initial.as_chunks_mut::<11>().0 {
             set[5] = NONE;
             set[6] = NONE;
         }
@@ -273,11 +273,15 @@ impl Gpu {
         );
         let words = self.read(&features, sets as u64 * 44)?;
         let words: Vec<u32> = words
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect();
         let mut found: Vec<(u32, BlobStats)> = words
-            .chunks_exact(11)
+            .as_chunks::<11>()
+            .0
+            .iter()
             .map(|set| {
                 let area = u64::from(set[0]);
                 let sum = |low: u32, high: u32| f64::from(low) + f64::from(high) * 256.0;

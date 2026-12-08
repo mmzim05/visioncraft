@@ -227,10 +227,10 @@ impl Runtime {
         };
         // After a restart the runtime goes back to the program it was running, in its boot
         // state. If that program cannot start, the runtime says why and runs no scans.
-        if let Ok(Some(id)) = runtime.store.active() {
-            if let Err(error) = runtime.activate_package(&id) {
-                locked(&runtime.shared).fault = Some(error.to_string());
-            }
+        if let Ok(Some(id)) = runtime.store.active()
+            && let Err(error) = runtime.activate_package(&id)
+        {
+            locked(&runtime.shared).fault = Some(error.to_string());
         }
         Ok(runtime)
     }

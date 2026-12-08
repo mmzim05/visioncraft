@@ -66,11 +66,15 @@ fn pixels(image: &Image) -> Vec<[f32; 4]> {
     match image.format().layout() {
         Layout::Mono | Layout::Bayer(_) => unit.iter().map(|v| [*v, *v, *v, 1.0]).collect(),
         Layout::Rgb => unit
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], 1.0])
             .collect(),
         Layout::Rgba => unit
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| [p[0], p[1], p[2], p[3]])
             .collect(),
     }
@@ -82,10 +86,10 @@ fn run(
     environment: &dyn Environment,
 ) -> Result<ToolOutput, ToolError> {
     // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment) {
-        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
-            return Ok(output);
-        }
+    if let Some(gpu) = Gpu::from_environment(environment)
+        && let Ok(output) = run_on_gpu(gpu, inputs, params)
+    {
+        return Ok(output);
     }
     run_on_cpu(inputs, params)
 }

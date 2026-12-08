@@ -46,6 +46,10 @@ pub struct Behavior {
     pub project: crate::Project,
     /// The node editor's view of it.
     pub graph: crate::GraphEditor,
+    /// The image of the last run.
+    pub viewer: crate::viewer::ImageViewer,
+    /// What the runs reported, oldest first.
+    pub log: Vec<String>,
 }
 
 impl Behavior {
@@ -69,6 +73,8 @@ impl Behavior {
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
             project,
             graph,
+            viewer: crate::viewer::ImageViewer::default(),
+            log: Vec::new(),
         }
     }
 
@@ -106,6 +112,19 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     });
                 }
                 Pane::NodeEditor => self.graph.show(ui, &mut self.project),
+                Pane::Viewer => self.viewer.show(ui, &self.palette),
+                Pane::Log => {
+                    egui::ScrollArea::vertical()
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            if self.log.is_empty() {
+                                ui.weak("Nothing has run yet.");
+                            }
+                            for line in &self.log {
+                                ui.label(line);
+                            }
+                        });
+                }
                 Pane::Properties => {
                     crate::properties::show(ui, &mut self.project, self.graph.selected);
                 }

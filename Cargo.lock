@@ -3729,14 +3729,23 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 name = "studio"
 version = "0.0.1"
 dependencies = [
+ "devices",
+ "driver-api",
+ "driver-file-camera",
  "eframe",
  "egui-snarl",
  "egui_kittest",
  "egui_tiles",
+ "image",
+ "package",
+ "runtime",
  "serde",
  "serde_json",
+ "testkit",
  "thiserror 2.0.21",
  "tool-api",
+ "vision-gpu",
+ "vision-ops",
  "visioncore",
  "visiontools",
 ]

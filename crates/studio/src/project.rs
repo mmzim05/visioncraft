@@ -161,6 +161,17 @@ impl Project {
         }
     }
 
+    /// Sets a parameter of a tool node to a fixed value.
+    pub fn set_param(&mut self, node: NodeId, name: &str, value: tool_api::ParamValue) {
+        if let Some(Node {
+            kind: NodeKind::Tool(tool),
+            ..
+        }) = self.job.graph.nodes.get_mut(&node)
+        {
+            tool.params.insert(name.to_owned(), Binding::Literal(value));
+        }
+    }
+
     /// A small example program: grab, threshold, count blobs. For the first start of the studio and
     /// for tests.
     #[must_use]
@@ -174,6 +185,9 @@ impl Project {
             .enumerate()
         {
             if let Ok(id) = project.add_tool(tool) {
+                if tool == "vision.acquire" {
+                    project.set_param(id, "device", tool_api::ParamValue::Text("cam".to_owned()));
+                }
                 if let Some(before) = previous {
                     let _ = project.connect(before, "image", id, "image");
                 }

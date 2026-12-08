@@ -5,14 +5,17 @@
 //! render it to a picture.
 
 mod graph_editor;
+mod local_run;
 mod panes;
 mod project;
 mod properties;
 mod theme;
+mod viewer;
 
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
 pub use project::{EditError, Project};
+pub use runtime::GpuChoice;
 pub use theme::{Mode, Palette};
 
 use eframe::egui;
@@ -23,6 +26,10 @@ pub struct Studio {
     tree: Tree<Pane>,
     palette: Palette,
     behavior: panes::Behavior,
+    local: Option<local_run::LocalRun>,
+    camera_folder: Option<std::path::PathBuf>,
+    data_dir: std::path::PathBuf,
+    gpu: GpuChoice,
 }
 
 impl Studio {
@@ -33,6 +40,97 @@ impl Studio {
             tree: default_workspace(),
             palette: Palette::visioncraft(Mode::Dark),
             behavior: panes::Behavior::new(),
+            local: None,
+            camera_folder: None,
+            data_dir: default_data_dir(),
+            gpu: GpuChoice::Fastest,
+        }
+    }
+
+    /// The folder the local camera reads its pictures from.
+    #[must_use]
+    pub fn with_camera_folder(mut self, folder: std::path::PathBuf) -> Self {
+        self.camera_folder = Some(folder);
+        self
+    }
+
+    /// Where the local runtime keeps its files.
+    #[must_use]
+    pub fn with_data_dir(mut self, folder: std::path::PathBuf) -> Self {
+        self.data_dir = folder;
+        self
+    }
+
+    /// Which GPU runs use.
+    #[must_use]
+    pub const fn with_gpu(mut self, gpu: GpuChoice) -> Self {
+        self.gpu = gpu;
+        self
+    }
+
+    /// What the runs reported.
+    #[must_use]
+    pub fn log(&self) -> &[String] {
+        &self.behavior.log
+    }
+
+    /// Whether the image pane has a picture.
+    #[must_use]
+    pub const fn has_image(&self) -> bool {
+        self.behavior.viewer.has_image()
+    }
+
+    /// The overlay items on show in the image pane.
+    #[must_use]
+    pub fn overlay(&self) -> &[tool_api::OverlayItem] {
+        self.behavior.viewer.overlay()
+    }
+
+    /// Deploys the program to the local runtime and runs one scan, then shows the result.
+    pub fn run_once(&mut self, ctx: &egui::Context) {
+        if self.local.is_none() {
+            match local_run::LocalRun::start(
+                self.data_dir.clone(),
+                self.camera_folder.clone(),
+                self.gpu,
+            ) {
+                Ok(local) => self.local = Some(local),
+                Err(error) => {
+                    self.behavior
+                        .log
+                        .push(format!("Cannot start the local runtime: {error}"));
+                    return;
+                }
+            }
+        }
+        let Some(local) = &self.local else { return };
+        match local.run_once(&self.behavior.project) {
+            Ok(result) => {
+                let report = &result.report;
+                let mut line = format!(
+                    "Scan {}: {:.1} ms, {} node(s) failed",
+                    report.number,
+                    report.duration.as_secs_f64() * 1000.0,
+                    report.failed_nodes
+                );
+                if let Some((name, message)) = &report.first_failure {
+                    line.push_str(&format!(" ({name}: {message})"));
+                }
+                self.behavior.log.push(line);
+                if let Some(frame) = result.frame {
+                    let shown = frame.image().and_then(|image| {
+                        self.behavior
+                            .viewer
+                            .set(ctx, image, frame.overlay.clone(), frame.scan)
+                    });
+                    if let Err(error) = shown {
+                        self.behavior
+                            .log
+                            .push(format!("Cannot show the image: {error}"));
+                    }
+                }
+            }
+            Err(error) => self.behavior.log.push(format!("Run failed: {error}")),
         }
     }
 
@@ -76,6 +174,18 @@ impl Studio {
                 });
             });
         });
+        let mut run = false;
+        egui::Panel::top("toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                run = ui.button("Run once").clicked();
+                if let Some(last) = self.behavior.log.last() {
+                    ui.weak(last);
+                }
+            });
+        });
+        if run {
+            self.run_once(&ui.ctx().clone());
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))
             .show(ui, |ui| {
@@ -128,4 +238,15 @@ pub fn default_workspace() -> Tree<Pane> {
         }
     }
     Tree::new(egui::Id::unique("studio"), root, tiles)
+}
+
+/// Where the local runtime keeps its files: the user's data folder.
+fn default_data_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share"))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("visioncraft-studio").join("local-runtime")
 }

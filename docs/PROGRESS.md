@@ -460,7 +460,17 @@ integers, check boxes, text boxes and drop-down lists, each labelled for accessi
 writes a literal binding into the node. It follows a click on a node's title (egui-snarl 0.13 only
 selects on shift-click or a rectangle). Points, lines, circles, regions and device settings still
 show as text until the on-image editors and settings panels exist.
-Not done: the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
+**Run from the studio** (`local_run.rs`, `viewer.rs`): the toolbar button "Run once" starts a runtime
+inside the studio (`<data dir>/visioncraft-studio/local-runtime`), compiles the GPU kernels
+(`KernelBundle::compile`, the studio has the `compile` feature), builds a package from the project
+(job plus kernel bundle), activates it and runs a scan; the Image pane shows the last image with the
+overlays (`role_color` maps roles to colors), the Log pane and the toolbar show what the scan
+reported. The local camera `cam` reads pictures from a folder (`Studio::with_camera_folder`; the
+example program's Acquire node uses it). Later the local runtime becomes a child process fed over
+the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
+GPU and snapshots the window.
+Not done: a way to choose the camera folder in the UI, continuous runs, step and breakpoints, node
+previews, zoom and pan of the image, the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
 `NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties
 from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
 dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).

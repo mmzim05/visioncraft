@@ -19,14 +19,23 @@ path = "src/main.rs"
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "accesskit"] }
 egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
+devices.workspace = true
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+package.workspace = true
+runtime.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 visioncore.workspace = true
 serde_json.workspace = true
 tool-api.workspace = true
+vision-gpu = { workspace = true, features = ["compile"] }
+vision-ops.workspace = true
 visiontools = { path = "../visiontools" }
 
 [dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+testkit.workspace = true
 egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }
 
 [lints]

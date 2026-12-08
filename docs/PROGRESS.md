@@ -252,7 +252,8 @@ close the issue.
 2. The rest of the drivers (#13): V4L2 first (no special hardware: any webcam), then the
    GigE Vision and USB3 Vision drivers on the user's cameras, then Modbus TCP and OPC UA.
 3. The runtime (#12, #14): the service (HTTPS, accounts, deploy protocol, states), the
-   operator page. This needs design decisions on the web stack: ask the user first.
+   operator page. Web stack is decided: `axum` on `tokio` with `rustls`; the scan loop runs
+   on its own thread (DESIGN.md, Runtime).
 
 ## Log
 

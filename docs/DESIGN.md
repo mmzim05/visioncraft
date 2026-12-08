@@ -286,6 +286,9 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   values, the deploy log and crash reports. One HTTPS port serves the deploy and
   control API, the WebSocket for live watching and the read-only web page. The
   web page files are embedded in the binary.
+- **Web stack** (decided by the user on 2026-12-07): `axum` on `tokio`, with `rustls`
+  for HTTPS (no OpenSSL, no C compiler). The scan loop runs on its own plain thread, not
+  on the async runtime, so scan timing does not depend on the web server.
 - **Programs:** a runtime holds several programs and can switch between them. A
   program is a manifest in the content-addressed store. A switch is activated
   between two scans, like a deploy. A System tag `ProgramRequest` is the command

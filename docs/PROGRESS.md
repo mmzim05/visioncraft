@@ -240,12 +240,13 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   signing and encryption and a user token (anonymous and unsecured sessions are refused); client
   certificates are trusted automatically (the password is what a client must have). The server is built
   on its own Tokio thread. Tested with the `async-opcua` client: read, write allowed and refused,
-  wrong type, the secured endpoint, refusals of open and short-password configurations. **Open
-  decision for the maintainer:** `cargo deny` reports RUSTSEC-2023-0071 (a timing side channel in
-  RSA decryption, the Marvin attack) in `rsa` 0.9, which `async-opcua` needs and which has no
-  fixed release; it is ignored in `deny.toml` with a comment. It matters only for the secured mode on a
-  network. Options: accept it, keep the OPC UA server on loopback or behind a VPN, or wait for
-  `async-opcua` to move to `rsa` 0.10. Not tested: a real PLC or UaExpert, certificate handling for
+  wrong type, the secured endpoint, refusals of open and short-password configurations. **RSA advisory
+  (decided by the maintainer, 2026-12-08, issue #34):** `cargo deny` reports RUSTSEC-2023-0071 (a timing
+  side channel in RSA decryption, the Marvin attack) in `rsa` 0.9, which `async-opcua` needs and which
+  has no fixed release; it is ignored in `deny.toml` with a comment. It matters only for the secured
+  mode on a network. Decision: keep `async-opcua` and `rsa`, force no firewall or VPN, and do not swap in
+  another crypto library for this one advisory. Wait for the fix upstream, or patch a fork of
+  `async-opcua` if it takes long. Check #34 now and then. Not tested: a real PLC or UaExpert, certificate handling for
   clients that do not auto-trust, historical access, methods, events.
 - **Protocol links and Modbus TCP** (decided as part of #13): `driver-api` has `ProtocolDriver`
   (opens a `Link`), `Link` (`bind` the mapped tags of the running program with their types,
@@ -731,8 +732,8 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 1. **Try the real hardware.** The maintainer has a GigE and a USB3 camera: run the GigE driver
    (`vision.gige-vision`) against the real camera, fix what the simulated one hid, then USB3 Vision
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
-2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); decide the RSA advisory
-   (RUSTSEC-2023-0071) and try it with a real PLC or UaExpert.
+2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
+   UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
 3. **Function blocks, folders and data types in the studio.** `visioncore` has them; the node
    editor only draws tool nodes, there is no data type editor (#17), no spreadsheet editor (#19).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in

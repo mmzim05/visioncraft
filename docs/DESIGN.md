@@ -452,6 +452,10 @@ first, and it must be very fast.
 - Protocol priority: Modbus TCP and OPC UA servers, raw TCP text, S7 client,
   EtherNet/IP, MQTT, and PROFINET last. Custom protocols use a generic TCP, UDP
   or serial driver with a Python script that builds and parses messages.
+- OPC UA uses `async-opcua` with its `rsa` 0.9 dependency, which carries advisory
+  RUSTSEC-2023-0071 (Marvin timing attack, no fix yet). Decided by the user: accept it for now,
+  require no firewall or VPN, use no weaker crypto library, and move to the fix or a patched fork
+  when one exists (issue #34).
 - Cameras: file or folder source first, then V4L2, then GigE Vision and USB3
   Vision after a spike.
 

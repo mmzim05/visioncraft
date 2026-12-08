@@ -748,7 +748,7 @@ Every change goes to the runtime and the list is read again. Lesson from the tes
 in a pane must wrap (`horizontal_wrapped`), or buttons end up under the next pane and cannot be
 clicked.
 
-## Folders in the studio (#16)
+## Folders and function blocks in the studio (#16)
 
 `Project` has a scope (the open folders): `graph()`/`graph_mut()` are the graph being edited, `enter`,
 `leave_to`, `scope_names`, `scope_pins`, `add_folder`, `add_pin`, `remove_pin` (also drops the wires
@@ -768,8 +768,16 @@ gives 14; removing pins; the editor entering and leaving; the UI test that opens
 pointer at a position taken from the snapshot, selects it, adds and removes a pin). In the node
 editor tests press with the pointer (`hover_at`, `drag_at`, `drop_at`): the editor draws in a
 zoomed, panned layer, so a node's accessibility rectangle is not where it is on screen.
-Not done: nodes inside folders in the Timings pane (timings are by top-level node id), breakpoints
-inside folders, grouping selected nodes, function block definitions and instances.
+Function blocks use the same machinery: `Project::block` (the open definition) takes the place of
+the top level of the program in `root()`; `depth()` counts the open block and folders; `leave_to(0)`
+leaves both; `scope_names()` starts with "Function block <name>". `add_block`, `add_block_pin`,
+`remove_block_pin` (drops the wires at every instance), `add_block_instance` (refused while a
+definition is open: a block holds no blocks), `enter_block`. The canvas menu has "New function block"
+(makes one and opens it) and "Add a function block" (instances). An instance node has an Open button
+for the definition; with a definition open and nothing selected the properties pane shows its name
+and pins. Test: a block used twice (3 + 4 and 10 + 20 doubled give 14 and 60 through the executor).
+Not done: nodes inside folders and blocks in the Timings pane (timings are by top-level node id),
+breakpoints inside them, grouping selected nodes into a folder, sharing blocks between jobs.
 
 ## Studio start-up settings
 
@@ -790,10 +798,9 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
 2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
-3. **Function blocks and data types in the studio.** Folders are done (see Folders in the studio).
-   `visioncore` has function blocks and user data types; the node editor has no block library, no
-   instances of blocks, no "group selected nodes into a folder", no data type editor (#17), no
-   spreadsheet editor (#19).
+3. **Data types and grouping in the studio.** Folders and function blocks are done (see Folders and
+   function blocks in the studio). Left: "group selected nodes into a folder", sharing function
+   blocks between jobs, the data type editor (#17) and the spreadsheet editor (#19).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for

@@ -16,7 +16,11 @@ pub fn show(
     breakpoints: &mut std::collections::BTreeSet<NodeId>,
 ) {
     let Some(id) = selected else {
-        ui.weak("Select a node to see its parameters.");
+        if let Some(block) = project.open_block().filter(|_| project.scope().is_empty()) {
+            show_block_definition(ui, project, block);
+        } else {
+            ui.weak("Select a node to see its parameters.");
+        }
         return;
     };
     let Some(node) = project.graph().nodes.get(&id) else {
@@ -25,6 +29,11 @@ pub fn show(
     };
     if matches!(node.kind, NodeKind::Folder(_)) {
         show_folder(ui, project, id, timings);
+        return;
+    }
+    if let NodeKind::Block(instance) = &node.kind {
+        let block = instance.block;
+        show_block_instance(ui, project, id, block);
         return;
     }
     let Some(descriptor) = project.descriptor_of(node).cloned() else {
@@ -96,6 +105,13 @@ pub fn show(
     writes_section(ui, project, id, &outputs);
 }
 
+/// Whose pins a pin editor changes.
+#[derive(Clone, Copy)]
+enum PinOwner {
+    Folder(NodeId),
+    Block(visioncore::BlockId),
+}
+
 /// The properties of a folder: its name, its pins and where its outputs are written.
 fn show_folder(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::Timings) {
     ui.heading("Folder");
@@ -119,6 +135,68 @@ fn show_folder(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
     else {
         return;
     };
+    pins_section(ui, project, PinOwner::Folder(id), &ports);
+    writes_section(ui, project, id, &ports.outputs);
+}
+
+/// The properties of an instance of a function block: its name and where its outputs are written.
+/// The pins belong to the definition.
+fn show_block_instance(ui: &mut Ui, project: &mut Project, id: NodeId, block: visioncore::BlockId) {
+    let name = project
+        .job
+        .blocks
+        .get(&block)
+        .map_or_else(|| "?".to_owned(), |found| found.name.clone());
+    ui.heading(format!("Function block {name}"));
+    ui.weak("An instance of a function block. Open it to change the definition, which every instance shares.");
+    node_settings(ui, project, id);
+    ui.separator();
+    if let Some(ports) = project
+        .graph()
+        .nodes
+        .get(&id)
+        .and_then(|node| project.ports_of(node))
+    {
+        writes_section(ui, project, id, &ports.outputs);
+    }
+}
+
+/// The properties of the open function block definition: its name and pins.
+fn show_block_definition(ui: &mut Ui, project: &mut Project, block: visioncore::BlockId) {
+    ui.heading("Function block");
+    ui.weak("The definition: every instance shares its nodes and pins.");
+    if let Some(found) = project.job.blocks.get_mut(&block) {
+        let label = ui.label("Function block name").id;
+        ui.add(egui::TextEdit::singleline(&mut found.name).desired_width(f32::INFINITY))
+            .labelled_by(label);
+    }
+    ui.separator();
+    ui.strong("Pins");
+    let Some(body) = project.job.blocks.get(&block).map(|found| &found.body) else {
+        return;
+    };
+    let ports = crate::project::Ports {
+        inputs: body
+            .inputs
+            .iter()
+            .map(|pin| (pin.name.clone(), pin.port_type.clone()))
+            .collect(),
+        outputs: body
+            .outputs
+            .iter()
+            .map(|pin| (pin.name.clone(), pin.port_type.clone()))
+            .collect(),
+    };
+    pins_section(ui, project, PinOwner::Block(block), &ports);
+}
+
+/// The pins of a folder or function block with a button to remove each, and the form that adds one.
+fn pins_section(
+    ui: &mut Ui,
+    project: &mut Project,
+    owner: PinOwner,
+    ports: &crate::project::Ports,
+) {
     let mut remove: Option<(bool, String)> = None;
     egui::Grid::new("folder-pins")
         .num_columns(3)
@@ -142,21 +220,27 @@ fn show_folder(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
         ui.weak("No pins yet.");
     }
     if let Some((input, name)) = remove {
-        let _ = project.remove_pin(id, input, &name);
+        let _ = match owner {
+            PinOwner::Folder(id) => project.remove_pin(id, input, &name),
+            PinOwner::Block(id) => project.remove_block_pin(id, input, &name),
+        };
     }
-    new_pin(ui, project, id);
-    writes_section(ui, project, id, &ports.outputs);
+    new_pin(ui, project, owner);
 }
 
-/// The form that adds a pin to a folder.
-fn new_pin(ui: &mut Ui, project: &mut Project, id: NodeId) {
+/// The form that adds a pin.
+fn new_pin(ui: &mut Ui, project: &mut Project, owner: PinOwner) {
     #[derive(Clone, Default)]
     struct Form {
         name: String,
         input: bool,
         type_index: usize,
     }
-    let key = ui.make_persistent_id(("new-pin", id));
+    let salt = match owner {
+        PinOwner::Folder(id) => format!("folder-{id}"),
+        PinOwner::Block(id) => format!("block-{id}"),
+    };
+    let key = ui.make_persistent_id(("new-pin", &salt));
     let mut form: Form = ui.data_mut(|data| data.get_temp(key)).unwrap_or(Form {
         input: true,
         ..Form::default()
@@ -173,7 +257,7 @@ fn new_pin(ui: &mut Ui, project: &mut Project, id: NodeId) {
         let shown = types
             .get(form.type_index)
             .map_or_else(String::new, ToString::to_string);
-        egui::ComboBox::from_id_salt(("new-pin-type", id))
+        egui::ComboBox::from_id_salt(("new-pin-type", &salt))
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 for (index, port_type) in types.iter().enumerate() {
@@ -186,11 +270,14 @@ fn new_pin(ui: &mut Ui, project: &mut Project, id: NodeId) {
             .add_enabled(!form.name.trim().is_empty(), egui::Button::new("Add pin"))
             .clicked()
             && let Some(port_type) = types.get(form.type_index).cloned()
-            && project
-                .add_pin(id, form.input, &form.name, port_type)
-                .is_ok()
         {
-            form.name.clear();
+            let added = match owner {
+                PinOwner::Folder(id) => project.add_pin(id, form.input, &form.name, port_type),
+                PinOwner::Block(id) => project.add_block_pin(id, form.input, &form.name, port_type),
+            };
+            if added.is_ok() {
+                form.name.clear();
+            }
         }
     });
     ui.data_mut(|data| data.insert_temp(key, form));

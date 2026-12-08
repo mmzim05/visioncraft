@@ -4,8 +4,8 @@
 use eframe::egui::Pos2;
 use tool_api::{Descriptor, IntKind, PortType, Registry};
 use visioncore::{
-    Binding, DataType, FolderNode, Graph, Job, Node, NodeId, NodeKind, Pin, Subgraph, Tag, TagId,
-    ToolNode,
+    Binding, BlockId, BlockNode, DataType, FolderNode, FunctionBlock, Graph, Job, Node, NodeId,
+    NodeKind, Pin, Subgraph, Tag, TagId, ToolNode,
 };
 
 /// Why an editing operation was refused.
@@ -47,7 +47,11 @@ pub struct Project {
     pub job: Job,
     /// Every tool the editor offers.
     pub tools: Registry,
-    /// The folders being edited, outermost first. Empty: the top level of the program.
+    /// The function block whose definition is open, if any. Its graph then takes the place of the
+    /// top level of the program.
+    block: Option<BlockId>,
+    /// The folders being edited, outermost first. Empty: the top level of the program, or of the
+    /// open function block.
     scope: Vec<NodeId>,
     /// Where an edit lands if the open folder is gone, which the scope checks make impossible.
     spare: Graph,
@@ -87,6 +91,111 @@ fn each_node_mut(graph: &mut Graph, change: &mut impl FnMut(&mut Node)) {
     }
 }
 
+type Inputs = std::collections::BTreeMap<String, Binding<tool_api::Value>>;
+
+/// The bindings of a node's inputs, whatever its kind.
+fn node_inputs_mut(node: &mut Node) -> &mut Inputs {
+    match &mut node.kind {
+        NodeKind::Tool(tool) => &mut tool.inputs,
+        NodeKind::Folder(folder) => &mut folder.inputs,
+        NodeKind::Block(block) => &mut block.inputs,
+    }
+}
+
+/// Calls `change` on every node of the program: the top level, the function block definitions
+/// and the folders inside them.
+fn each_node_of_job_mut(job: &mut Job, change: &mut impl FnMut(&mut Node)) {
+    each_node_mut(&mut job.graph, change);
+    for block in job.blocks.values_mut() {
+        each_node_mut(&mut block.body.graph, change);
+    }
+}
+
+/// Adds a pin to a body, refusing an empty name or one already used on that side.
+fn add_pin_to(
+    body: &mut Subgraph,
+    input: bool,
+    name: &str,
+    port_type: PortType,
+) -> Result<(), EditError> {
+    let name = name.trim();
+    let pins = if input {
+        &mut body.inputs
+    } else {
+        &mut body.outputs
+    };
+    if name.is_empty() || pins.iter().any(|pin| pin.name == name) {
+        return Err(EditError::Unknown(format!("a free pin name '{name}'")));
+    }
+    pins.push(Pin {
+        name: name.to_owned(),
+        port_type,
+    });
+    Ok(())
+}
+
+/// Removes a pin from a body, and what inside the body used it.
+fn drop_pin_inside(body: &mut Subgraph, input: bool, name: &str) {
+    if input {
+        body.inputs.retain(|pin| pin.name != name);
+        each_node_mut(&mut body.graph, &mut |node| {
+            node_inputs_mut(node)
+                .retain(|_, binding| !matches!(binding, Binding::Pin(pin) if pin == name));
+        });
+        body.output_bindings
+            .retain(|_, binding| !matches!(binding, Binding::Pin(pin) if pin == name));
+    } else {
+        body.outputs.retain(|pin| pin.name != name);
+        body.output_bindings.remove(name);
+    }
+}
+
+/// Removes the wires that read `output` of the nodes `is_source` picks, in a graph and in the
+/// folders inside it. `outputs` are the output bindings of the body the graph belongs to.
+fn drop_wires_from(
+    graph: &mut Graph,
+    outputs: Option<&mut Inputs>,
+    is_source: &dyn Fn(&Node) -> bool,
+    output: &str,
+) {
+    let sources: std::collections::BTreeSet<NodeId> = graph
+        .nodes
+        .values()
+        .filter(|node| is_source(node))
+        .map(|node| node.id)
+        .collect();
+    let dead = |binding: &Binding<tool_api::Value>| matches!(binding, Binding::Wire { node, output: name } if sources.contains(node) && name == output);
+    for node in graph.nodes.values_mut() {
+        node_inputs_mut(node).retain(|_, binding| !dead(binding));
+    }
+    if let Some(map) = outputs {
+        map.retain(|_, binding| !dead(binding));
+    }
+    for node in graph.nodes.values_mut() {
+        if let NodeKind::Folder(folder) = &mut node.kind {
+            drop_wires_from(
+                &mut folder.body.graph,
+                Some(&mut folder.body.output_bindings),
+                is_source,
+                output,
+            );
+        }
+    }
+}
+
+/// The same everywhere in the program.
+fn drop_wires_from_everywhere(job: &mut Job, is_source: &dyn Fn(&Node) -> bool, output: &str) {
+    drop_wires_from(&mut job.graph, None, is_source, output);
+    for block in job.blocks.values_mut() {
+        drop_wires_from(
+            &mut block.body.graph,
+            Some(&mut block.body.output_bindings),
+            is_source,
+            output,
+        );
+    }
+}
+
 impl Project {
     /// An empty program with every built-in tool available.
     #[must_use]
@@ -97,18 +206,34 @@ impl Project {
         Self {
             job: Job::new("Untitled"),
             tools,
+            block: None,
             scope: Vec::new(),
             spare: Graph::new(),
         }
     }
 
-    /// The folders being edited, outermost first. Empty at the top level. A folder that is no
-    /// longer in the program (after an undo or opening another program) ends the list there.
+    /// The function block being edited, when its definition is open. One that is no longer in the
+    /// program (after an undo or opening another program) counts as closed.
+    #[must_use]
+    pub fn open_block(&self) -> Option<BlockId> {
+        self.block.filter(|id| self.job.blocks.contains_key(id))
+    }
+
+    /// The graph the open folders start from: the open function block's, or the program's.
+    fn root(&self) -> &Graph {
+        match self.open_block().and_then(|id| self.job.blocks.get(&id)) {
+            Some(block) => &block.body.graph,
+            None => &self.job.graph,
+        }
+    }
+
+    /// The folders being edited, outermost first. Empty at the top level (or the top of an open
+    /// function block). A folder that is no longer in the program ends the list there.
     #[must_use]
     pub fn scope(&self) -> &[NodeId] {
         let mut valid = 0;
         for end in 1..=self.scope.len() {
-            if graph_in(&self.job.graph, &self.scope[..end]).is_none() {
+            if graph_in(self.root(), &self.scope[..end]).is_none() {
                 break;
             }
             valid = end;
@@ -116,11 +241,20 @@ impl Project {
         &self.scope[..valid]
     }
 
-    /// The names of the open folders, outermost first.
+    /// How many levels deep the editor is: the open function block and the open folders.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        usize::from(self.open_block().is_some()) + self.scope().len()
+    }
+
+    /// The names of what is open, outermost first: the function block, then the folders.
     #[must_use]
     pub fn scope_names(&self) -> Vec<String> {
-        let mut graph = &self.job.graph;
         let mut names = Vec::new();
+        if let Some(block) = self.open_block().and_then(|id| self.job.blocks.get(&id)) {
+            names.push(format!("Function block {}", block.name));
+        }
+        let mut graph = self.root();
         for id in self.scope() {
             let Some(node) = graph.nodes.get(id) else {
                 break;
@@ -133,32 +267,44 @@ impl Project {
         names
     }
 
-    /// The graph being edited: the top level, or the inside of the open folder.
+    /// The graph being edited: the top level, or the inside of the open function block or folder.
     #[must_use]
     pub fn graph(&self) -> &Graph {
-        graph_in(&self.job.graph, self.scope()).unwrap_or(&self.job.graph)
+        graph_in(self.root(), self.scope()).unwrap_or_else(|| self.root())
     }
 
     /// The graph being edited, to change.
     pub fn graph_mut(&mut self) -> &mut Graph {
         let valid = self.scope().len();
         self.scope.truncate(valid);
+        let open = self.open_block();
+        let root = match open.and_then(|id| self.job.blocks.get_mut(&id)) {
+            Some(block) => &mut block.body.graph,
+            None => &mut self.job.graph,
+        };
         // The scope was just made valid, so the graph is there. Were it not, edits would land in a
         // spare graph and be lost, which is better than a panic.
-        match graph_in_mut(&mut self.job.graph, &self.scope) {
+        match graph_in_mut(root, &self.scope) {
             Some(graph) => graph,
             None => &mut self.spare,
         }
     }
 
-    /// The pins of the open folder, or `None` at the top level.
+    /// The pins of the open folder or function block, or `None` at the top level.
     #[must_use]
     pub fn scope_pins(&self) -> Option<&Subgraph> {
-        let (last, parents) = self.scope().split_last()?;
-        let parent = graph_in(&self.job.graph, parents)?;
-        match &parent.nodes.get(last)?.kind {
-            NodeKind::Folder(folder) => Some(&folder.body),
-            _ => None,
+        match self.scope().split_last() {
+            None => self
+                .open_block()
+                .and_then(|id| self.job.blocks.get(&id))
+                .map(|block| &block.body),
+            Some((last, parents)) => {
+                let parent = graph_in(self.root(), parents)?;
+                match &parent.nodes.get(last)?.kind {
+                    NodeKind::Folder(folder) => Some(&folder.body),
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -182,9 +328,29 @@ impl Project {
         Ok(())
     }
 
-    /// Goes back to the top level, or out of the innermost folders until `depth` are open.
+    /// Opens the definition of a function block, leaving any open folders.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when there is no such function block.
+    pub fn enter_block(&mut self, block: BlockId) -> Result<(), EditError> {
+        if !self.job.blocks.contains_key(&block) {
+            return Err(EditError::Unknown("the function block".to_owned()));
+        }
+        self.block = Some(block);
+        self.scope.clear();
+        Ok(())
+    }
+
+    /// Goes back out until `depth` levels are open: 0 is the top level of the program.
     pub fn leave_to(&mut self, depth: usize) {
-        let valid = self.scope().len().min(depth);
+        if depth == 0 {
+            self.block = None;
+            self.scope.clear();
+            return;
+        }
+        let folders = depth - usize::from(self.open_block().is_some()).min(depth);
+        let valid = self.scope().len().min(folders);
         self.scope.truncate(valid);
     }
 
@@ -234,7 +400,21 @@ impl Project {
                     .map(|pin| (pin.name.clone(), pin.port_type.clone()))
                     .collect(),
             }),
-            NodeKind::Block(_) => None,
+            NodeKind::Block(instance) => {
+                let body = &self.job.blocks.get(&instance.block)?.body;
+                Some(Ports {
+                    inputs: body
+                        .inputs
+                        .iter()
+                        .map(|pin| (pin.name.clone(), pin.port_type.clone()))
+                        .collect(),
+                    outputs: body
+                        .outputs
+                        .iter()
+                        .map(|pin| (pin.name.clone(), pin.port_type.clone()))
+                        .collect(),
+                })
+            }
         }
     }
 
@@ -263,21 +443,7 @@ impl Project {
         name: &str,
         port_type: PortType,
     ) -> Result<(), EditError> {
-        let name = name.trim();
-        let body = self.folder_body_mut(folder)?;
-        let pins = if input {
-            &mut body.inputs
-        } else {
-            &mut body.outputs
-        };
-        if name.is_empty() || pins.iter().any(|pin| pin.name == name) {
-            return Err(EditError::Unknown(format!("a free pin name '{name}'")));
-        }
-        pins.push(Pin {
-            name: name.to_owned(),
-            port_type,
-        });
-        Ok(())
+        add_pin_to(self.folder_body_mut(folder)?, input, name, port_type)
     }
 
     /// Removes a pin of a folder, and every wire that used it, outside and inside.
@@ -286,46 +452,108 @@ impl Project {
     ///
     /// [`EditError::Unknown`] when the node is not a folder here.
     pub fn remove_pin(&mut self, folder: NodeId, input: bool, name: &str) -> Result<(), EditError> {
-        let id = folder;
-        let body = self.folder_body_mut(id)?;
+        drop_pin_inside(self.folder_body_mut(folder)?, input, name);
         if input {
-            body.inputs.retain(|pin| pin.name != name);
-            // Inside, whatever read the pin is left without a source.
-            each_node_mut(&mut body.graph, &mut |node| match &mut node.kind {
-                NodeKind::Tool(tool) => {
-                    tool.inputs
-                        .retain(|_, binding| !matches!(binding, Binding::Pin(pin) if pin == name));
-                }
-                NodeKind::Folder(inner) => {
-                    inner
-                        .inputs
-                        .retain(|_, binding| !matches!(binding, Binding::Pin(pin) if pin == name));
-                }
-                NodeKind::Block(_) => {}
-            });
-            body.output_bindings
-                .retain(|_, binding| !matches!(binding, Binding::Pin(pin) if pin == name));
             // Outside, the wire into that pin.
-            if let NodeKind::Folder(found) = &mut self.node_mut(id)?.kind {
+            if let NodeKind::Folder(found) = &mut self.node_mut(folder)?.kind {
                 found.inputs.remove(name);
             }
         } else {
-            body.outputs.retain(|pin| pin.name != name);
-            body.output_bindings.remove(name);
             // Outside, whatever read that output of the folder.
-            let graph = self.graph_mut();
-            for node in graph.nodes.values_mut() {
-                let drop_wire = |binding: &Binding<tool_api::Value>| matches!(binding, Binding::Wire { node, output } if *node == id && output == name);
-                match &mut node.kind {
-                    NodeKind::Tool(tool) => tool.inputs.retain(|_, binding| !drop_wire(binding)),
-                    NodeKind::Folder(inner) => {
-                        inner.inputs.retain(|_, binding| !drop_wire(binding));
-                    }
-                    NodeKind::Block(_) => {}
-                }
-            }
+            drop_wires_from_everywhere(&mut self.job, &|node| node.id == folder, name);
         }
         Ok(())
+    }
+
+    /// Adds a pin to the definition of a function block, and so to every instance of it.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when there is no such block, or the pin name is empty or used.
+    pub fn add_block_pin(
+        &mut self,
+        block: BlockId,
+        input: bool,
+        name: &str,
+        port_type: PortType,
+    ) -> Result<(), EditError> {
+        let found = self
+            .job
+            .blocks
+            .get_mut(&block)
+            .ok_or_else(|| EditError::Unknown("the function block".to_owned()))?;
+        add_pin_to(&mut found.body, input, name, port_type)
+    }
+
+    /// Removes a pin of a function block, with the wires that used it inside the definition and
+    /// outside, at every instance.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when there is no such block.
+    pub fn remove_block_pin(
+        &mut self,
+        block: BlockId,
+        input: bool,
+        name: &str,
+    ) -> Result<(), EditError> {
+        let found = self
+            .job
+            .blocks
+            .get_mut(&block)
+            .ok_or_else(|| EditError::Unknown("the function block".to_owned()))?;
+        drop_pin_inside(&mut found.body, input, name);
+        let is_instance = |node: &Node| matches!(&node.kind, NodeKind::Block(instance) if instance.block == block);
+        if input {
+            each_node_of_job_mut(&mut self.job, &mut |node| {
+                if is_instance(node) {
+                    node_inputs_mut(node).remove(name);
+                }
+            });
+        } else {
+            drop_wires_from_everywhere(&mut self.job, &is_instance, name);
+        }
+        Ok(())
+    }
+
+    /// Adds an empty function block definition to the program.
+    pub fn add_block(&mut self, name: &str) -> BlockId {
+        let block = FunctionBlock {
+            id: BlockId::new(),
+            name: name.to_owned(),
+            body: Subgraph::default(),
+        };
+        let id = block.id;
+        self.job.blocks.insert(id, block);
+        id
+    }
+
+    /// Adds an instance of a function block to the graph being edited. A function block cannot
+    /// hold instances, so none are added while a definition is open.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when there is no such block, or a definition is open.
+    pub fn add_block_instance(&mut self, block: BlockId) -> Result<NodeId, EditError> {
+        if self.open_block().is_some() {
+            return Err(EditError::Unknown(
+                "a place for it: a function block cannot hold function blocks".to_owned(),
+            ));
+        }
+        let name = self
+            .job
+            .blocks
+            .get(&block)
+            .map(|found| found.name.clone())
+            .ok_or_else(|| EditError::Unknown("the function block".to_owned()))?;
+        let node = Node::new(
+            &name,
+            NodeKind::Block(BlockNode {
+                block,
+                inputs: std::collections::BTreeMap::new(),
+            }),
+        );
+        Ok(self.graph_mut().add(node))
     }
 
     fn node_mut(&mut self, id: NodeId) -> Result<&mut Node, EditError> {
@@ -391,21 +619,26 @@ impl Project {
     }
 
     /// The bindings of a node's inputs: a tool's or a folder's.
-    fn inputs_of_mut(
-        node: &mut Node,
-    ) -> Option<&mut std::collections::BTreeMap<String, Binding<tool_api::Value>>> {
-        match &mut node.kind {
-            NodeKind::Tool(tool) => Some(&mut tool.inputs),
-            NodeKind::Folder(folder) => Some(&mut folder.inputs),
-            NodeKind::Block(block) => Some(&mut block.inputs),
-        }
+    fn inputs_of_mut(node: &mut Node) -> Option<&mut Inputs> {
+        Some(node_inputs_mut(node))
     }
 
-    /// The pins and nodes of the open folder, to change; `None` at the top level.
+    /// The pins and nodes of the open folder or function block, to change; `None` at the top
+    /// level.
     fn scope_body_mut(&mut self) -> Option<&mut Subgraph> {
         let scope = self.scope().to_vec();
+        let open = self.open_block();
+        let root = match open.and_then(|id| self.job.blocks.get_mut(&id)) {
+            Some(block) => {
+                if scope.is_empty() {
+                    return Some(&mut block.body);
+                }
+                &mut block.body.graph
+            }
+            None => &mut self.job.graph,
+        };
         let (last, parents) = scope.split_last()?;
-        let parent = graph_in_mut(&mut self.job.graph, parents)?;
+        let parent = graph_in_mut(root, parents)?;
         match &mut parent.nodes.get_mut(last)?.kind {
             NodeKind::Folder(folder) => Some(&mut folder.body),
             _ => None,
@@ -563,7 +796,7 @@ impl Project {
     /// Removes a tag, and the writes of nodes, in folders too, that pointed to it.
     pub fn remove_tag(&mut self, id: TagId) {
         self.job.tags.tags.remove(&id);
-        each_node_mut(&mut self.job.graph, &mut |node| {
+        each_node_of_job_mut(&mut self.job, &mut |node| {
             node.writes.retain(|_, tag| *tag != id);
         });
     }

@@ -150,6 +150,16 @@ impl GraphEditor {
         self.rebuild(project, &remembered);
     }
 
+    /// Opens the definition of a function block and shows its inside.
+    pub fn enter_block(&mut self, project: &mut Project, block: visioncore::BlockId) {
+        self.leave_view();
+        if project.enter_block(block).is_ok() {
+            self.selected = None;
+        }
+        let remembered = self.remembered.clone();
+        self.rebuild(project, &remembered);
+    }
+
     /// Goes out to the folder at `depth` (0 is the top level).
     pub fn leave_to(&mut self, project: &mut Project, depth: usize) {
         self.leave_view();
@@ -237,9 +247,10 @@ impl GraphEditor {
             self.rebuild(project, &remembered);
         }
         self.show_path(ui, project);
-        let depth = project.scope().len();
+        let depth = project.depth();
         let mut clicked: Option<NodeId> = None;
         let mut open: Option<NodeId> = None;
+        let mut open_block: Option<visioncore::BlockId> = None;
         let mut viewer = Viewer {
             project,
             timings,
@@ -248,11 +259,16 @@ impl GraphEditor {
             message: &mut self.message,
             clicked: &mut clicked,
             open: &mut open,
+            open_block: &mut open_block,
         };
         let widget = || SnarlWidget::new().id_salt(("studio-node-editor", depth));
         widget().show(&mut self.snarl, &mut viewer, ui);
         if let Some(folder) = open {
             self.enter(project, folder);
+            return;
+        }
+        if let Some(block) = open_block {
+            self.enter_block(project, block);
             return;
         }
         // The properties pane follows a click on a node's title, or a selection by rectangle.
@@ -299,7 +315,7 @@ pub fn type_color(port: &PortType) -> Color32 {
 fn pins_signature(project: &Project) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    project.scope().len().hash(&mut hasher);
+    project.depth().hash(&mut hasher);
     for (id, node) in &project.graph().nodes {
         id.hash(&mut hasher);
         if let Some(ports) = project.ports_of(node) {
@@ -348,6 +364,8 @@ struct Viewer<'a> {
     clicked: &'a mut Option<NodeId>,
     /// The folder the user asked to open in this frame.
     open: &'a mut Option<NodeId>,
+    /// The function block definition the user asked to open in this frame.
+    open_block: &'a mut Option<visioncore::BlockId>,
 }
 
 impl Viewer<'_> {
@@ -471,6 +489,20 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         if is_folder && ui.small_button("Open").clicked() {
             *self.open = Some(id);
         }
+        let instance_of = self
+            .project
+            .graph()
+            .nodes
+            .get(&id)
+            .and_then(|node| match &node.kind {
+                NodeKind::Block(instance) => Some(instance.block),
+                _ => None,
+            });
+        if let Some(block) = instance_of
+            && ui.small_button("Open").clicked()
+        {
+            *self.open_block = Some(block);
+        }
         if let Some(timing) = self.timings.of(&id) {
             let ms = timing.duration.as_secs_f64() * 1000.0;
             response.on_hover_text(match &timing.status {
@@ -582,6 +614,34 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             let node = self.project.add_folder("Folder");
             snarl.insert_node(pos, node);
             ui.close();
+        }
+        // A function block holds no function blocks, so inside a definition there is no way to
+        // add an instance.
+        if self.project.open_block().is_none() {
+            if ui.button("New function block").clicked() {
+                let block = self.project.add_block("Function block");
+                *self.open_block = Some(block);
+                ui.close();
+            }
+            let blocks: Vec<_> = self
+                .project
+                .job
+                .blocks
+                .values()
+                .map(|block| (block.id, block.name.clone()))
+                .collect();
+            if !blocks.is_empty() {
+                ui.menu_button("Add a function block", |ui| {
+                    for (id, name) in blocks {
+                        if ui.button(name).clicked() {
+                            if let Ok(node) = self.project.add_block_instance(id) {
+                                snarl.insert_node(pos, node);
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+            }
         }
         ui.separator();
         ui.label("Add a tool");

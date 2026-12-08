@@ -552,3 +552,121 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn a_function_block_is_defined_once_and_used_twice() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let block = project.add_block("Double");
+    project.add_block_pin(block, true, "x", PortType::LReal)?;
+    project.add_block_pin(block, false, "y", PortType::LReal)?;
+    assert!(
+        project
+            .add_block_pin(block, true, "x", PortType::LReal)
+            .is_err()
+    );
+    // The definition: x goes to both inputs of an add, and its result to y.
+    project.enter_block(block)?;
+    assert_eq!(project.open_block(), Some(block));
+    assert_eq!(project.depth(), 1);
+    assert_eq!(project.scope_names(), ["Function block Double"]);
+    assert!(project.scope_pins().is_some());
+    let add = project.add_tool("vision.math")?;
+    project.connect_pin("x", add, "a")?;
+    project.connect_pin("x", add, "b")?;
+    project.connect_output_pin(add, "result", "y")?;
+    assert!(
+        project.add_block_instance(block).is_err(),
+        "a function block holds no function blocks"
+    );
+    // A folder inside the definition is opened and left like at the top level.
+    let folder = project.add_folder("Inner");
+    project.enter(folder)?;
+    assert_eq!(project.depth(), 2);
+    project.leave_to(1);
+    assert_eq!(project.depth(), 1, "back in the definition");
+    project.leave_to(0);
+    assert_eq!(project.open_block(), None);
+
+    // Two instances at the top level, each fed by its own sum.
+    let mut tags = Vec::new();
+    for (a, b) in [(3.0, 4.0), (10.0, 20.0)] {
+        let sum = project.add_tool("vision.math")?;
+        literal(&mut project, sum, "a", a);
+        literal(&mut project, sum, "b", b);
+        let instance = project.add_block_instance(block)?;
+        project.connect(sum, "result", instance, "x")?;
+        let tag = project.add_tag(&format!("Out {a}"), PortType::LReal);
+        project.set_write(instance, "y", Some(tag))?;
+        tags.push((instance, tag));
+    }
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    let mut executor = visioncore::Executor::new(&project.job, &project.tools);
+    let summary = executor.scan(
+        &visioncore::TagSnapshot::new(),
+        visioncore::ScanOptions::default(),
+        &mut |_| {},
+    );
+    assert_eq!(summary.failed_nodes, 0, "{:?}", summary.first_failure);
+    assert_eq!(
+        summary.writes.get(&tags[0].1),
+        Some(&tool_api::Value::LReal(14.0))
+    );
+    assert_eq!(
+        summary.writes.get(&tags[1].1),
+        Some(&tool_api::Value::LReal(60.0))
+    );
+
+    // Taking a pin out of the definition takes the wires out of every instance.
+    project.remove_block_pin(block, true, "x")?;
+    for (instance, _) in &tags {
+        assert_eq!(wire_of(&project, *instance, "x"), None);
+    }
+    project.remove_block_pin(block, false, "y")?;
+    for (instance, tag) in &tags {
+        let node = &project.graph().nodes[instance];
+        let _ = tag;
+        assert!(
+            project
+                .ports_of(node)
+                .is_some_and(|ports| ports.outputs.is_empty())
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_editor_opens_the_definition_of_a_function_block_with_its_pins() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let block = project.add_block("Double");
+    project.add_block_pin(block, true, "x", PortType::LReal)?;
+    project.add_block_pin(block, false, "y", PortType::LReal)?;
+    project.enter_block(block)?;
+    let add = project.add_tool("vision.math")?;
+    project.connect_pin("x", add, "a")?;
+    project.connect_output_pin(add, "result", "y")?;
+    project.leave_to(0);
+    let sum = project.add_tool("vision.math")?;
+    let instance = project.add_block_instance(block)?;
+    project.connect(sum, "result", instance, "x")?;
+
+    let mut editor = GraphEditor::new();
+    editor.rebuild(&project, &std::collections::BTreeMap::new());
+    assert_eq!(editor.wire_count(), 1);
+    editor.enter_block(&mut project, block);
+    assert_eq!(project.open_block(), Some(block));
+    assert_eq!(editor.wire_count(), 2, "x to the add, the add to y");
+    // A pin added to the definition shows at once, and the wires stay.
+    project.add_block_pin(block, true, "z", PortType::LReal)?;
+    editor.rebuild(&project, &std::collections::BTreeMap::new());
+    assert_eq!(editor.wire_count(), 2);
+    editor.leave_to(&mut project, 0);
+    assert_eq!(project.open_block(), None);
+    assert_eq!(editor.wire_count(), 1);
+    Ok(())
+}

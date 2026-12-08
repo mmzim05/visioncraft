@@ -37,7 +37,7 @@ fn every_pane_has_a_tab_or_a_title() {
         "Project",
         "Log",
         "Tags",
-        "The Image pane",
+        "Run the program to see",
         "Select a node",
         "Threshold",
         "Blob",
@@ -60,7 +60,7 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
             .is_some()
     );
     // Click the body of the threshold node, where the snapshot shows it.
-    let title = eframe::egui::pos2(791.0, 324.0);
+    let title = eframe::egui::pos2(791.0, 340.0);
     harness.hover_at(title);
     harness.run();
     harness.drag_at(title);

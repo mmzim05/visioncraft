@@ -92,7 +92,7 @@ fn parse_kernel(text: &str) -> Result<Vec<Vec<f32>>, ToolError> {
         .collect();
     let height = rows.len();
     let width = rows.first().map_or(0, Vec::len);
-    if height == 0 || width == 0 || height % 2 == 0 || width % 2 == 0 {
+    if height == 0 || width == 0 || height.is_multiple_of(2) || width.is_multiple_of(2) {
         return Err(fail("the size must be odd in both directions"));
     }
     if height > 15 || width > 15 || rows.iter().any(|row| row.len() != width) {

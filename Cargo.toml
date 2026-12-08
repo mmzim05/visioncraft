@@ -5,7 +5,7 @@ members = ["crates/*", "tools/*", "drivers/*"]
 [workspace.package]
 version = "0.0.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 license = "AGPL-3.0-only"
 repository = "https://github.com/mmzim05/visioncraft"
 
@@ -19,6 +19,7 @@ uuid = { version = "1", default-features = false, features = ["v4"] }
 visioncore = { path = "crates/visioncore" }
 testkit = { path = "crates/testkit" }
 package = { path = "crates/package" }
+runtime = { path = "crates/runtime" }
 tool-api = { path = "crates/tool-api" }
 vision-gpu = { path = "crates/vision-gpu", default-features = false }
 vision-ops = { path = "crates/vision-ops" }

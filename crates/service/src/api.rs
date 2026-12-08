@@ -1,0 +1,434 @@
+//! The HTTP API.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use package::{Hash, Manifest};
+use runtime::{RuntimeError, ScanReport, State as RunState};
+use serde::{Deserialize, Serialize};
+use tool_api::Value;
+use visioncore::TagId;
+
+use crate::accounts::{AccountError, Permission};
+use crate::{App, Session, hash_token, random_token, session_lifetime};
+
+/// The API as an `axum` router.
+pub fn router(app: Arc<App>) -> Router {
+    Router::new()
+        .route("/api/setup", post(setup))
+        .route("/api/login", post(login))
+        .route("/api/status", get(status))
+        .route("/api/state", post(set_state))
+        .route("/api/scan", post(scan))
+        .route("/api/tags", get(tags))
+        .route("/api/tags/{id}", put(write_tag))
+        .route("/api/deploy/plan", post(plan))
+        .route("/api/objects/{hash}", put(upload))
+        .route("/api/deploy/activate", post(activate))
+        .route("/api/packages", get(packages))
+        .route("/api/packages/{id}/rollback", post(rollback))
+        .route("/api/roles", post(define_role))
+        .route("/api/accounts", post(add_account))
+        .route("/api/tokens", post(make_token))
+        .with_state(app)
+}
+
+/// An error answer: a status and `{"error": "..."}`.
+struct ApiError(StatusCode, String);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(serde_json::json!({ "error": self.1 }))).into_response()
+    }
+}
+
+impl From<AccountError> for ApiError {
+    fn from(error: AccountError) -> Self {
+        let status = match error {
+            AccountError::AlreadySetUp => StatusCode::CONFLICT,
+            AccountError::Unknown(_) => StatusCode::NOT_FOUND,
+            AccountError::Invalid(_) => StatusCode::BAD_REQUEST,
+            AccountError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self(status, error.to_string())
+    }
+}
+
+impl From<RuntimeError> for ApiError {
+    fn from(error: RuntimeError) -> Self {
+        let status = match error {
+            RuntimeError::NoProgram | RuntimeError::Deactivated => StatusCode::CONFLICT,
+            RuntimeError::Program(_) | RuntimeError::Tag(_) | RuntimeError::Kernels(_) => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            RuntimeError::Package(_) => StatusCode::BAD_REQUEST,
+            RuntimeError::Stopped => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        Self(status, error.to_string())
+    }
+}
+
+fn bad(message: impl ToString) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, message.to_string())
+}
+
+type Reply<T> = Result<Json<T>, ApiError>;
+
+/// Checks the bearer token and that its role may do `needed`.
+fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<(), ApiError> {
+    let denied = |status, message: &str| ApiError(status, message.to_owned());
+    let accounts = app
+        .accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if accounts.is_empty() {
+        return Err(denied(
+            StatusCode::UNAUTHORIZED,
+            "no account exists yet: set up the first account",
+        ));
+    }
+    let token = headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "sign in first"))?;
+    let session_role = {
+        let mut sessions = app
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        sessions.retain(|_, session| session.expires > Instant::now());
+        sessions
+            .get(&hash_token(token))
+            .map(|session| session.role.clone())
+    };
+    let role = session_role
+        .or_else(|| accounts.token_role(token))
+        .ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "the token is not valid"))?;
+    if accounts.permissions(&role).contains(&needed) {
+        Ok(())
+    } else {
+        Err(denied(
+            StatusCode::FORBIDDEN,
+            &format!("this role may not do that ({needed:?})"),
+        ))
+    }
+}
+
+/// Runs a call that may wait for the scan thread off the async threads.
+async fn blocking<T, F>(app: &Arc<App>, work: F) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: FnOnce(&App) -> Result<T, ApiError> + Send + 'static,
+{
+    let app = Arc::clone(app);
+    tokio::task::spawn_blocking(move || work(&app))
+        .await
+        .map_err(|error| ApiError(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+#[derive(Deserialize)]
+struct Credentials {
+    name: String,
+    password: String,
+}
+
+async fn setup(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Credentials>,
+) -> Reply<serde_json::Value> {
+    blocking(&app, move |app| {
+        app.accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .create_first(&body.name, &body.password)?;
+        Ok(Json(serde_json::json!({ "created": body.name })))
+    })
+    .await
+}
+
+async fn login(
+    State(app): State<Arc<App>>,
+    Json(body): Json<Credentials>,
+) -> Reply<serde_json::Value> {
+    blocking(&app, move |app| {
+        let role = app
+            .accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .verify(&body.name, &body.password)
+            .ok_or_else(|| {
+                ApiError(
+                    StatusCode::UNAUTHORIZED,
+                    "wrong name or password".to_owned(),
+                )
+            })?;
+        let token = random_token();
+        app.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                hash_token(&token),
+                Session {
+                    role,
+                    expires: Instant::now() + session_lifetime(),
+                },
+            );
+        Ok(Json(serde_json::json!({ "token": token })))
+    })
+    .await
+}
+
+fn state_name(state: RunState) -> &'static str {
+    match state {
+        RunState::Activated => "activated",
+        RunState::Deactivated => "deactivated",
+    }
+}
+
+async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ViewStatus)?;
+    let runtime = &app.runtime;
+    Ok(Json(serde_json::json!({
+        "state": state_name(runtime.state()),
+        "program": runtime.active_program().map(|id| id.to_string()),
+        "gpu": runtime.has_gpu(),
+        "kernels_prepared": runtime.kernels_prepared(),
+        "version": env!("CARGO_PKG_VERSION"),
+    })))
+}
+
+#[derive(Deserialize)]
+struct StateRequest {
+    state: String,
+}
+
+async fn set_state(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<StateRequest>,
+) -> Reply<serde_json::Value> {
+    let (wanted, needed) = match body.state.as_str() {
+        "activated" => (RunState::Activated, Permission::Activate),
+        "deactivated" => (RunState::Deactivated, Permission::Deactivate),
+        other => return Err(bad(format!("'{other}' is not a state"))),
+    };
+    authorize(&app, &headers, needed)?;
+    app.runtime.set_state(wanted);
+    Ok(Json(serde_json::json!({ "state": state_name(wanted) })))
+}
+
+#[derive(Serialize)]
+struct ScanAnswer {
+    number: u64,
+    duration_ms: f64,
+    failed_nodes: usize,
+    first_failure: Option<(String, String)>,
+}
+
+impl From<ScanReport> for ScanAnswer {
+    fn from(report: ScanReport) -> Self {
+        Self {
+            number: report.number,
+            duration_ms: report.duration.as_secs_f64() * 1000.0,
+            failed_nodes: report.failed_nodes,
+            first_failure: report.first_failure,
+        }
+    }
+}
+
+async fn scan(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<ScanAnswer> {
+    authorize(&app, &headers, Permission::ManualTrigger)?;
+    let report = blocking(&app, |app| Ok(app.runtime.scan_now()?)).await?;
+    Ok(Json(report.into()))
+}
+
+async fn tags(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<BTreeMap<String, Value>> {
+    authorize(&app, &headers, Permission::ReadTags)?;
+    Ok(Json(
+        app.runtime
+            .tags()
+            .into_iter()
+            .map(|(id, value)| (id.to_string(), value))
+            .collect(),
+    ))
+}
+
+async fn write_tag(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(value): Json<Value>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::WriteTags)?;
+    let id: TagId = id
+        .parse()
+        .map_err(|_| bad(format!("'{id}' is not a tag id")))?;
+    blocking(&app, move |app| Ok(app.runtime.set_tag(id, value)?)).await?;
+    Ok(Json(serde_json::json!({ "written": id.to_string() })))
+}
+
+/// Which files of a manifest the runtime lacks.
+async fn plan(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(manifest): Json<Manifest>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::Deploy)?;
+    let missing: Vec<String> = app
+        .runtime
+        .store()
+        .missing(&manifest)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    Ok(Json(serde_json::json!({ "missing": missing })))
+}
+
+/// Stores one file, checking it against the hash it is uploaded under.
+async fn upload(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(hash): Path<String>,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    authorize(&app, &headers, Permission::Deploy)?;
+    let hash: Hash = hash.parse().map_err(bad)?;
+    app.runtime.store().put_verified(hash, &body).map_err(bad)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ActivateRequest {
+    manifest: Manifest,
+    /// Needed when the runtime is activated: the extra confirmation of the design.
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn activate(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<ActivateRequest>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::Deploy)?;
+    if app.runtime.state() == RunState::Activated && !body.confirm {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "the runtime is activated: send confirm to deploy anyway".to_owned(),
+        ));
+    }
+    let id = blocking(&app, move |app| {
+        let id = app
+            .runtime
+            .store()
+            .put_manifest(&body.manifest)
+            .map_err(RuntimeError::from)?;
+        app.runtime.activate_package(&id)?;
+        Ok(id)
+    })
+    .await?;
+    Ok(Json(serde_json::json!({ "active": id.to_string() })))
+}
+
+async fn packages(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ViewStatus)?;
+    let store = app.runtime.store();
+    let history: Vec<String> = store
+        .history()
+        .map_err(RuntimeError::from)?
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    Ok(Json(serde_json::json!({
+        "active": store.active().map_err(RuntimeError::from)?.map(|id| id.to_string()),
+        "history": history,
+    })))
+}
+
+async fn rollback(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::Rollback)?;
+    let id: Hash = id.parse().map_err(bad)?;
+    blocking(&app, move |app| {
+        app.runtime
+            .store()
+            .rollback(&id)
+            .map_err(RuntimeError::from)?;
+        app.runtime.activate_package(&id)?;
+        Ok(())
+    })
+    .await?;
+    Ok(Json(serde_json::json!({ "active": id.to_string() })))
+}
+
+#[derive(Deserialize)]
+struct RoleRequest {
+    name: String,
+    permissions: BTreeSet<Permission>,
+}
+
+async fn define_role(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<RoleRequest>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    app.accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .define_role(&body.name, body.permissions)?;
+    Ok(Json(serde_json::json!({ "role": body.name })))
+}
+
+#[derive(Deserialize)]
+struct AccountRequest {
+    name: String,
+    password: String,
+    role: String,
+}
+
+async fn add_account(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<AccountRequest>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    blocking(&app, move |app| {
+        app.accounts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .add_account(&body.name, &body.password, &body.role)?;
+        Ok(Json(serde_json::json!({ "created": body.name })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct TokenRequest {
+    role: String,
+}
+
+async fn make_token(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(body): Json<TokenRequest>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageAccounts)?;
+    let token = app
+        .accounts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .create_token(&body.role)?;
+    Ok(Json(serde_json::json!({ "token": token })))
+}

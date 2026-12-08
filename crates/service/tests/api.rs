@@ -1,0 +1,518 @@
+//! The HTTP API end to end, without a socket: requests go straight to the router.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use devices::CameraConfig;
+use driver_api::DriverRegistry;
+use http_body_util::BodyExt;
+use image::{GrayImage, Luma};
+use package::{Manifest, PackageBuilder};
+use runtime::{GpuChoice, Runtime, RuntimeConfig};
+use serde_json::{Value as Json, json};
+use service::{App, router};
+use tool_api::{IntKind, ParamValue, Params, PortType, Registry, Value};
+use tower::ServiceExt;
+use vision_gpu::{BUNDLE_PATH, KernelBundle};
+use visioncore::{Binding, DataType, Job, Node, NodeKind, Tag, TagId, ToolNode};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+struct Rig {
+    app: Arc<App>,
+    router: Router,
+    folder: PathBuf,
+}
+
+fn rig(name: &str) -> Result<Rig, Box<dyn Error>> {
+    let base = std::env::temp_dir().join(format!("service-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let folder = base.join("pictures");
+    std::fs::create_dir_all(&folder)?;
+    let mut picture = GrayImage::from_pixel(40, 30, Luma([20]));
+    for dy in 0..6 {
+        for dx in 0..6 {
+            picture.put_pixel(5 + dx, 5 + dy, Luma([220]));
+        }
+    }
+    picture.save(folder.join("a.png"))?;
+    let mut drivers = DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    let mut tools = Registry::new();
+    for tool in [
+        tool_acquire::tool(),
+        tool_threshold::tool(),
+        tool_blob::tool(),
+    ] {
+        tools.register(tool)?;
+    }
+    let mut config = RuntimeConfig::new(base.join("data"));
+    config.gpu = GpuChoice::Software;
+    config.cameras = BTreeMap::from([(
+        "cam".to_owned(),
+        CameraConfig {
+            driver: driver_file_camera::ID.to_owned(),
+            version: 1,
+            config: Params::new().with(
+                "path",
+                ParamValue::Text(folder.to_string_lossy().into_owned()),
+            ),
+        },
+    )]);
+    let runtime = Runtime::open(config, tools, &drivers)?;
+    let app = App::new(runtime, &base.join("data"))?;
+    Ok(Rig {
+        router: router(Arc::clone(&app)),
+        app,
+        folder: base,
+    })
+}
+
+/// Sends a request and returns the status and the JSON body.
+async fn call(
+    rig: &Rig,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Json>,
+) -> Result<(StatusCode, Json), Box<dyn Error>> {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    let body = match body {
+        Some(json) => {
+            request = request.header("content-type", "application/json");
+            Body::from(serde_json::to_vec(&json)?)
+        }
+        None => Body::empty(),
+    };
+    let response = rig.router.clone().oneshot(request.body(body)?).await?;
+    let status = response.status();
+    let bytes = response.into_body().collect().await?.to_bytes();
+    let json = if bytes.is_empty() {
+        Json::Null
+    } else {
+        serde_json::from_slice(&bytes)?
+    };
+    Ok((status, json))
+}
+
+async fn upload(
+    rig: &Rig,
+    token: &str,
+    hash: &str,
+    bytes: Vec<u8>,
+) -> Result<StatusCode, Box<dyn Error>> {
+    let request = Request::builder()
+        .method("PUT")
+        .uri(format!("/api/objects/{hash}"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(bytes))?;
+    Ok(rig.router.clone().oneshot(request).await?.status())
+}
+
+fn program() -> (Job, TagId) {
+    let mut job = Job::new("count squares");
+    let tag = Tag {
+        id: TagId::new(),
+        name: "Squares".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::Integer(IntKind::DInt)),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let tag_id = tag.id;
+    job.tags.tags.insert(tag.id, tag);
+    let node = |name: &str,
+                tool: &str,
+                inputs: Vec<(&str, Binding<Value>)>,
+                params: Vec<(&str, ParamValue)>| {
+        let mut found = ToolNode {
+            tool: tool.to_owned(),
+            version: 1,
+            ..ToolNode::default()
+        };
+        for (port, binding) in inputs {
+            found.inputs.insert(port.to_owned(), binding);
+        }
+        for (param, value) in params {
+            found
+                .params
+                .insert(param.to_owned(), Binding::Literal(value));
+        }
+        Node::new(name, NodeKind::Tool(found))
+    };
+    let grab = node(
+        "grab",
+        tool_acquire::ID,
+        vec![],
+        vec![("device", ParamValue::Text("cam".to_owned()))],
+    );
+    let wire = |from: &Node| Binding::Wire {
+        node: from.id,
+        output: "image".to_owned(),
+    };
+    let binarize = node(
+        "binarize",
+        tool_threshold::ID,
+        vec![("image", wire(&grab))],
+        vec![],
+    );
+    let mut count = node(
+        "count",
+        tool_blob::ID,
+        vec![("image", wire(&binarize))],
+        vec![],
+    );
+    count.writes.insert("count".to_owned(), tag_id);
+    for node in [grab, binarize, count] {
+        job.graph.add(node);
+    }
+    (job, tag_id)
+}
+
+/// A manifest and the files it names, by hash.
+type Built = (Manifest, BTreeMap<package::Hash, Vec<u8>>);
+
+fn package(job: &Job) -> Result<Built, Box<dyn Error>> {
+    let mut builder = PackageBuilder::new();
+    builder.add_job(job)?;
+    builder.add_file(BUNDLE_PATH, KernelBundle::compile()?.to_bytes()?)?;
+    Ok(builder.build())
+}
+
+#[tokio::test]
+async fn everything_is_denied_until_the_first_account_and_roles_decide_what_each_may_do()
+-> TestResult {
+    let rig = rig("accounts")?;
+    let (status, _) = call(&rig, "GET", "/api/status", None, None).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    assert_eq!(
+        call(&rig, "POST", "/api/setup", None, Some(first.clone()))
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&rig, "POST", "/api/setup", None, Some(first)).await?.0,
+        StatusCode::CONFLICT
+    );
+    // A short password is refused when making accounts.
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "wrong password" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "nobody", "password": "wrong password" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    // A role with no permissions at all can do nothing; the user ticks what each role may do.
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "operator", "permissions": ["view_status", "manual_trigger"] })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/accounts",
+        Some(&admin),
+        Some(json!({ "name": "olga", "password": "short", "role": "operator" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/accounts",
+        Some(&admin),
+        Some(json!({ "name": "olga", "password": "long enough password", "role": "operator" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "olga", "password": "long enough password" })),
+    )
+    .await?;
+    let operator = login["token"].as_str().ok_or("token")?.to_owned();
+    assert_eq!(
+        call(&rig, "GET", "/api/status", Some(&operator), None)
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&rig, "GET", "/api/tags", Some(&operator), None)
+            .await?
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/state",
+            Some(&operator),
+            Some(json!({ "state": "activated" }))
+        )
+        .await?
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/roles",
+            Some(&operator),
+            Some(json!({ "name": "x", "permissions": [] }))
+        )
+        .await?
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&rig, "GET", "/api/status", Some("not a token"), None)
+            .await?
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    // The administrator role cannot be redefined.
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/roles",
+            Some(&admin),
+            Some(json!({ "name": "administrator", "permissions": [] }))
+        )
+        .await?
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    // An access token for a tool gets a role like any account.
+    let (status, made) = call(
+        &rig,
+        "POST",
+        "/api/tokens",
+        Some(&admin),
+        Some(json!({ "role": "operator" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let token = made["token"].as_str().ok_or("token")?;
+    assert_eq!(
+        call(&rig, "GET", "/api/status", Some(token), None).await?.0,
+        StatusCode::OK
+    );
+    // Accounts survive a restart: the file is read again, and the token only as a hash.
+    let reopened = service::Accounts::open(&rig.folder.join("data").join("accounts.json"))?;
+    assert!(!reopened.is_empty());
+    assert_eq!(reopened.token_role(token).as_deref(), Some("operator"));
+    assert!(
+        !std::fs::read_to_string(rig.folder.join("data").join("accounts.json"))?.contains(token)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn deploy_uploads_only_what_is_missing_then_runs_and_rolls_back() -> TestResult {
+    let rig = rig("deploy")?;
+    call(
+        &rig,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    let (job, tag) = program();
+    let (manifest, objects) = package(&job)?;
+    let manifest_json = serde_json::to_value(&manifest)?;
+    // The runtime names every file it lacks.
+    let (status, plan) = call(
+        &rig,
+        "POST",
+        "/api/deploy/plan",
+        Some(&admin),
+        Some(manifest_json.clone()),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        plan["missing"].as_array().ok_or("missing")?.len(),
+        objects.len()
+    );
+    // A file under the wrong hash is refused.
+    let (some_hash, _) = objects.iter().next().ok_or("objects")?;
+    assert_eq!(
+        upload(
+            &rig,
+            &admin,
+            &some_hash.to_string(),
+            b"not that file".to_vec()
+        )
+        .await?,
+        StatusCode::BAD_REQUEST
+    );
+    for (hash, bytes) in &objects {
+        assert_eq!(
+            upload(&rig, &admin, &hash.to_string(), bytes.clone()).await?,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let (_, plan) = call(
+        &rig,
+        "POST",
+        "/api/deploy/plan",
+        Some(&admin),
+        Some(manifest_json.clone()),
+    )
+    .await?;
+    assert!(plan["missing"].as_array().ok_or("missing")?.is_empty());
+    let (status, answer) = call(
+        &rig,
+        "POST",
+        "/api/deploy/activate",
+        Some(&admin),
+        Some(json!({ "manifest": manifest_json })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, state) = call(&rig, "GET", "/api/status", Some(&admin), None).await?;
+    assert_eq!(state["program"], answer["active"]);
+    assert_eq!(state["kernels_prepared"], json!(true));
+    assert_eq!(state["state"], json!("deactivated"));
+    // A manual scan runs the program and writes the tag.
+    let (status, scanned) = call(&rig, "POST", "/api/scan", Some(&admin), None).await?;
+    assert_eq!(status, StatusCode::OK, "{scanned}");
+    assert_eq!(scanned["failed_nodes"], json!(0));
+    let (_, tags) = call(&rig, "GET", "/api/tags", Some(&admin), None).await?;
+    assert_eq!(
+        tags[tag.to_string()],
+        serde_json::to_value(Value::integer(IntKind::DInt, 1)?)?
+    );
+    // Writing a tag checks its type.
+    let uri = format!("/api/tags/{tag}");
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        &uri,
+        Some(&admin),
+        Some(serde_json::to_value(Value::Bool(true))?),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = call(
+        &rig,
+        "PUT",
+        &uri,
+        Some(&admin),
+        Some(serde_json::to_value(Value::integer(IntKind::DInt, 9)?)?),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    // Deploying to an activated runtime needs the extra confirmation.
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/state",
+            Some(&admin),
+            Some(json!({ "state": "activated" }))
+        )
+        .await?
+        .0,
+        StatusCode::OK
+    );
+    let (other_job, _) = program();
+    let (other, other_objects) = package(&other_job)?;
+    for (hash, bytes) in &other_objects {
+        upload(&rig, &admin, &hash.to_string(), bytes.clone()).await?;
+    }
+    let body = json!({ "manifest": serde_json::to_value(&other)? });
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/deploy/activate",
+            Some(&admin),
+            Some(body)
+        )
+        .await?
+        .0,
+        StatusCode::CONFLICT
+    );
+    let body = json!({ "manifest": serde_json::to_value(&other)?, "confirm": true });
+    let (status, second) = call(
+        &rig,
+        "POST",
+        "/api/deploy/activate",
+        Some(&admin),
+        Some(body),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_ne!(second["active"], answer["active"]);
+    // Roll back to the first package, by hand.
+    let first = answer["active"].as_str().ok_or("active")?;
+    let (status, _) = call(
+        &rig,
+        "POST",
+        &format!("/api/packages/{first}/rollback"),
+        Some(&admin),
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let (_, listing) = call(&rig, "GET", "/api/packages", Some(&admin), None).await?;
+    assert_eq!(listing["active"], answer["active"]);
+    assert_eq!(listing["history"].as_array().ok_or("history")?.len(), 2);
+    drop(rig.app);
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

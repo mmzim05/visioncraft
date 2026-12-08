@@ -407,6 +407,26 @@ switching by the `ProgramRequest` tag, triggers other than manual and continuous
 tag edges, timers), retentive values on disk, events and previews, crash reports, health, time
 studies, the update endpoint, a binary.
 
+### Service (#12, started)
+
+`crates/service` (library, `axum` 0.8 router, no socket and no HTTPS yet): `App::new(runtime,
+data_dir)`, `router(app)`. Accounts (`accounts.rs`): Argon2id password hashes, user-defined roles
+(a name and a set of `Permission`s, no defaults), the built-in `administrator` role for the first
+account (`POST /api/setup`, only while there are no accounts; until then every call is 401),
+login sessions (12 h, in memory), access tokens for tools (persisted as SHA-256 only). Calls:
+`/api/login`, `status`, `state`, `scan`, `tags` (GET, PUT `{id}`), `deploy/plan` (names the missing
+files), `PUT objects/{hash}` (verified), `deploy/activate` (needs `confirm` when activated),
+`packages`, `packages/{id}/rollback`, `roles`, `accounts`, `tokens`. Each call checks the
+permission of the caller's role. Tests send requests straight to the router.
+Not done: HTTPS (see the open question below), the self-signed certificate and its fingerprint,
+the WebSocket, the operator page, the image endpoint, per-tag write permissions, the pre-deploy
+review checks, a lost-password reset, login rate limiting, a binary.
+**Open question about HTTPS:** DESIGN.md says `rustls` means no C compiler. That is wrong for
+the usual crypto backends: `ring` and `aws-lc-rs` both compile C or assembly in their build.
+A pure-Rust backend (`rustls-rustcrypto`) exists but is young. The maintainer already accepts
+a build-time C compiler for Monty. Decide with the maintainer before adding TLS.
+The workspace `rust-version` is now 1.87 (a security fix in `ctutils` needs it).
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

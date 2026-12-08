@@ -291,6 +291,15 @@ Lavapipe (`vulkan-swrast`) is installed here, so GPU kernels can be tested witho
 The user's real-image rule: tests should use real images (CC0 or public domain only, never
 non-commercial datasets). Nothing is fetched yet.
 
+- Pose search (`vision-ops/src/pose.rs`): both pattern matches share one coarse-to-fine
+  search over position, angle and scale. A matcher implements `PoseScorer` (pyramid sizes,
+  `scan` of every pose at every top-level cell, `score` of a batch of requests, thresholds);
+  `pose::search` does the rest in batches, so a GPU scorer scores a whole batch in one
+  dispatch. The CPU scorers (`Correlator` in `correlate.rs`, `Shaper` in `shape.rs`) use
+  `rayon`. Measured (release, 24 threads, 1280 x 960 noisy image, 40 x 50 part): correlation
+  +-180 deg 47 ms, with scale 0.8 to 1.2 191 ms; edge-based +-180 deg 255 ms, with scale 1.95 s.
+  These are the numbers the GPU versions must beat.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

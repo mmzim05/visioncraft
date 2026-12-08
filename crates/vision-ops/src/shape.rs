@@ -11,8 +11,13 @@
 //! best candidates are tracked down to full size, and the last step reaches sub-pixel
 //! position. Angles are in degrees, positive clockwise on screen, like `Rect`.
 
+use std::collections::HashMap;
+
 use image::GrayImage;
+use rayon::prelude::*;
 use tool_api::ToolError;
+
+use crate::pose::{PoseScorer, PoseSearch, Request, search as search_poses};
 
 /// The most model points kept. More points score slower without finding the part better.
 const MAX_POINTS: usize = 400;
@@ -20,8 +25,6 @@ const MAX_POINTS: usize = 400;
 const MIN_POINTS: usize = 8;
 /// The most pyramid levels, full size included.
 const MAX_LEVELS: usize = 4;
-/// Candidates kept after the coarse search, per wanted match.
-const CANDIDATES_PER_MATCH: usize = 8;
 
 /// How the direction of an image edge must relate to the template's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,40 +198,127 @@ fn halved(gray: &GrayImage) -> GrayImage {
     })
 }
 
-/// The values from `low` to `high` in steps of at most `step`, both ends included. A span of
-/// a full turn or more leaves out the last value, which equals the first.
-pub(crate) fn steps(low: f64, high: f64, step: f64, full_turn: bool) -> Vec<f64> {
-    let span = high - low;
-    if span < 1e-9 {
-        return vec![low];
-    }
-    let mut count = (span / step).ceil() as usize;
-    if full_turn && span >= std::f64::consts::TAU - 1e-9 {
-        count = count.saturating_sub(1).max(1);
-        let step = span / (count + 1) as f64;
-        return (0..=count).map(|index| low + index as f64 * step).collect();
-    }
-    (0..=count)
-        .map(|index| (low + index as f64 * span / count as f64).min(high))
-        .collect()
-}
-
 /// One level of the pyramid.
 struct Level {
     field: Field,
     model: Vec<ModelPoint>,
-    /// Pose steps that move the farthest model point by about one pixel.
-    angle_step: f64,
-    scale_step: f64,
 }
 
-#[derive(Clone, Copy)]
-struct Candidate {
-    x: i32,
-    y: i32,
-    angle: f64,
-    scale: f64,
-    score: f32,
+/// The shape matcher as the pose search sees it, on the CPU.
+struct Shaper {
+    levels: Vec<Level>,
+    sense: Sense,
+    radius: f64,
+}
+
+impl Shaper {
+    fn new(
+        image: &GrayImage,
+        template: &GrayImage,
+        search: &ShapeSearch,
+    ) -> Result<Self, ToolError> {
+        let levels = build_levels(image, template, search)?;
+        let radius = levels[0]
+            .model
+            .iter()
+            .map(|point| f64::from(point.x.hypot(point.y)))
+            .fold(1.0, f64::max);
+        Ok(Self {
+            levels,
+            sense: search.sense,
+            radius,
+        })
+    }
+}
+
+impl PoseScorer for Shaper {
+    fn top_level(&self) -> usize {
+        self.levels.len() - 1
+    }
+
+    fn radius(&self) -> f64 {
+        self.radius
+    }
+
+    fn image_size(&self, level: usize) -> (usize, usize) {
+        (
+            self.levels[level].field.width,
+            self.levels[level].field.height,
+        )
+    }
+
+    fn extent(&self, _: f64, _: f64, _: usize) -> (usize, usize) {
+        (0, 0)
+    }
+
+    fn scan(&self, level: usize, poses: &[(f64, f64)], threshold: f32) -> Vec<(f32, u32)> {
+        let level = &self.levels[level];
+        let width = level.field.width;
+        let need = threshold * level.model.len() as f32;
+        let placed: Vec<Vec<Placed>> = poses
+            .par_iter()
+            .map(|&(angle, scale)| place(&level.model, angle, scale))
+            .collect();
+        let mut best = vec![(-1.0_f32, 0_u32); width * level.field.height];
+        best.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
+            for (x, slot) in row.iter_mut().enumerate() {
+                for (index, pose) in placed.iter().enumerate() {
+                    let value = score(&level.field, pose, (x as i32, y as i32), self.sense, need);
+                    if value > slot.0 {
+                        *slot = (value, index as u32);
+                    }
+                }
+            }
+        });
+        best
+    }
+
+    fn score(&self, level: usize, requests: &[Request]) -> Vec<f64> {
+        let level = &self.levels[level];
+        // One placed model per distinct pose, however many positions ask for it.
+        let mut group_of: HashMap<(u64, u64), usize> = HashMap::new();
+        let mut distinct: Vec<(f64, f64)> = Vec::new();
+        let groups: Vec<usize> = requests
+            .iter()
+            .map(|request| {
+                *group_of
+                    .entry((request.angle.to_bits(), request.scale.to_bits()))
+                    .or_insert_with(|| {
+                        distinct.push((request.angle, request.scale));
+                        distinct.len() - 1
+                    })
+            })
+            .collect();
+        let placed: Vec<Vec<Placed>> = distinct
+            .par_iter()
+            .map(|&(angle, scale)| place(&level.model, angle, scale))
+            .collect();
+        let (width, height) = (level.field.width as i64, level.field.height as i64);
+        requests
+            .par_iter()
+            .zip(&groups)
+            .map(|(request, &group)| {
+                if !(0..width).contains(&request.left) || !(0..height).contains(&request.top) {
+                    return f64::NEG_INFINITY;
+                }
+                f64::from(score(
+                    &level.field,
+                    &placed[group],
+                    (request.left as i32, request.top as i32),
+                    self.sense,
+                    f32::NEG_INFINITY,
+                ))
+            })
+            .collect()
+    }
+
+    fn coarse_threshold(&self, min_score: f64, _: usize) -> f64 {
+        (min_score * 0.6).max(0.05)
+    }
+
+    fn refine_floor(&self, _: f64, _: usize) -> f64 {
+        -1.0
+    }
 }
 
 /// Finds `template` in `image`, best first.
@@ -247,73 +337,27 @@ pub fn match_shape(
             "the template is larger than the search area".to_owned(),
         ));
     }
-    let levels = build_levels(image, template, search)?;
-    let top = levels.len() - 1;
-    let (angle_low, angle_high) = (
-        search.angle_range.0.to_radians(),
-        search.angle_range.1.to_radians(),
+    let shaper = Shaper::new(image, template, search)?;
+    let found = search_poses(
+        &shaper,
+        &PoseSearch {
+            min_score: search.min_score,
+            max_matches: search.max_matches.max(1),
+            gap: search.gap,
+            angle_range: search.angle_range,
+            scale_range: search.scale_range,
+        },
     );
-    let (scale_low, scale_high) = search.scale_range;
-    let scale_search = scale_high - scale_low > 1e-9;
-
-    let wanted = search.max_matches.max(1);
-    let mut candidates = coarse_search(
-        &levels[top],
-        search,
-        (angle_low, angle_high),
-        (scale_low, scale_high),
-        (search.min_score * 0.6).max(0.05) as f32,
-        wanted * CANDIDATES_PER_MATCH,
-        search.gap / f64::from(1_u32 << top),
-    );
-    for level_index in (0..top).rev() {
-        let level = &levels[level_index];
-        for candidate in &mut candidates {
-            *candidate = refine(
-                level,
-                Candidate {
-                    x: candidate.x * 2,
-                    y: candidate.y * 2,
-                    ..*candidate
-                },
-                2,
-                (level.angle_step, level.scale_step),
-                scale_search.then_some((scale_low, scale_high)),
-                search.sense,
-            );
-        }
-    }
-    // Polish at full size with half steps, then read the position to a fraction of a pixel.
-    let full = &levels[0];
-    let mut found: Vec<ShapeMatch> = candidates
-        .iter()
-        .map(|candidate| {
-            let polished = refine(
-                full,
-                *candidate,
-                1,
-                (full.angle_step / 2.0, full.scale_step / 2.0),
-                scale_search.then_some((scale_low, scale_high)),
-                search.sense,
-            );
-            subpixel(full, polished, search.sense)
+    Ok(found
+        .into_iter()
+        .map(|hit| ShapeMatch {
+            x: hit.x,
+            y: hit.y,
+            angle_deg: hit.angle_deg,
+            scale: hit.scale,
+            score: hit.score,
         })
-        .filter(|found| found.score >= search.min_score)
-        .collect();
-    found.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let mut kept: Vec<ShapeMatch> = Vec::new();
-    for hit in found {
-        if kept.len() >= wanted {
-            break;
-        }
-        if kept
-            .iter()
-            .all(|other| (other.x - hit.x).hypot(other.y - hit.y) >= search.gap)
-        {
-            kept.push(hit);
-        }
-    }
-    Ok(kept)
+        .collect())
 }
 
 fn build_levels(
@@ -322,7 +366,6 @@ fn build_levels(
     search: &ShapeSearch,
 ) -> Result<Vec<Level>, ToolError> {
     let contrast = search.contrast as f32;
-    let max_scale = search.scale_range.0.max(search.scale_range.1);
     let mut levels: Vec<Level> = Vec::new();
     let (mut image, mut template) = (image.clone(), template.clone());
     for index in 0..MAX_LEVELS {
@@ -335,16 +378,9 @@ fn build_levels(
             }
             break;
         }
-        let radius = model
-            .iter()
-            .map(|point| f64::from(point.x.hypot(point.y)))
-            .fold(1.0, f64::max);
         levels.push(Level {
             field: Field::new(&image, contrast),
             model,
-            angle_step: (1.0 / (radius * max_scale))
-                .clamp(0.2_f64.to_radians(), 8.0_f64.to_radians()),
-            scale_step: (1.0 / radius).clamp(0.005, 0.05),
         });
         if template.width() < 24 || template.height() < 24 {
             break;
@@ -353,156 +389,6 @@ fn build_levels(
         template = halved(&template);
     }
     Ok(levels)
-}
-
-/// Tries every pose at every position of the top level and keeps the best distinct places.
-fn coarse_search(
-    level: &Level,
-    search: &ShapeSearch,
-    angles: (f64, f64),
-    scales: (f64, f64),
-    threshold: f32,
-    keep: usize,
-    gap: f64,
-) -> Vec<Candidate> {
-    let (width, height) = (level.field.width, level.field.height);
-    let angle_list = steps(angles.0, angles.1, level.angle_step, true);
-    let scale_list = steps(scales.0, scales.1, level.scale_step, false);
-    let need = threshold * level.model.len() as f32;
-    let mut best = vec![(-1.0_f32, 0.0_f64, 0.0_f64); width * height];
-    for &angle in &angle_list {
-        for &scale in &scale_list {
-            let placed = place(&level.model, angle, scale);
-            for y in 0..height {
-                for x in 0..width {
-                    let value = score(
-                        &level.field,
-                        &placed,
-                        (x as i32, y as i32),
-                        search.sense,
-                        need,
-                    );
-                    let slot = &mut best[y * width + x];
-                    if value > slot.0 {
-                        *slot = (value, angle, scale);
-                    }
-                }
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for y in 0..height {
-        for x in 0..width {
-            let (value, angle, scale) = best[y * width + x];
-            if value < threshold {
-                continue;
-            }
-            let beaten = (y.saturating_sub(1)..=(y + 1).min(height - 1)).any(|ny| {
-                (x.saturating_sub(1)..=(x + 1).min(width - 1))
-                    .any(|nx| best[ny * width + nx].0 > value)
-            });
-            if !beaten {
-                found.push(Candidate {
-                    x: x as i32,
-                    y: y as i32,
-                    angle,
-                    scale,
-                    score: value,
-                });
-            }
-        }
-    }
-    found.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let mut kept: Vec<Candidate> = Vec::new();
-    for candidate in found {
-        if kept.len() >= keep {
-            break;
-        }
-        let near = kept.iter().any(|other| {
-            f64::from(other.x - candidate.x).hypot(f64::from(other.y - candidate.y)) < gap
-        });
-        if !near {
-            kept.push(candidate);
-        }
-    }
-    kept
-}
-
-/// Looks around a candidate: `radius` pixels either way, one step of angle and of scale
-/// either way, and returns the best pose found (the candidate itself at worst).
-fn refine(
-    level: &Level,
-    from: Candidate,
-    radius: i32,
-    (angle_step, scale_step): (f64, f64),
-    scales: Option<(f64, f64)>,
-    sense: Sense,
-) -> Candidate {
-    let mut best = Candidate {
-        score: f32::NEG_INFINITY,
-        ..from
-    };
-    let scale_offsets: &[f64] = if scales.is_some() {
-        &[-1.0, 0.0, 1.0]
-    } else {
-        &[0.0]
-    };
-    for angle_offset in [-1.0, 0.0, 1.0] {
-        for &scale_offset in scale_offsets {
-            let angle = from.angle + angle_offset * angle_step;
-            let mut scale = from.scale + scale_offset * scale_step;
-            if let Some((low, high)) = scales {
-                scale = scale.clamp(low, high);
-            }
-            let placed = place(&level.model, angle, scale);
-            for dy in -radius..=radius {
-                for dx in -radius..=radius {
-                    let at = (from.x + dx, from.y + dy);
-                    let value = score(&level.field, &placed, at, sense, f32::NEG_INFINITY);
-                    if value > best.score {
-                        best = Candidate {
-                            x: at.0,
-                            y: at.1,
-                            angle,
-                            scale,
-                            score: value,
-                        };
-                    }
-                }
-            }
-        }
-    }
-    best
-}
-
-/// Turns a whole-pixel pose into a match with the position refined by a parabola through
-/// the scores at its four neighbors.
-fn subpixel(level: &Level, pose: Candidate, sense: Sense) -> ShapeMatch {
-    let placed = place(&level.model, pose.angle, pose.scale);
-    let at = |dx: i32, dy: i32| {
-        score(
-            &level.field,
-            &placed,
-            (pose.x + dx, pose.y + dy),
-            sense,
-            f32::NEG_INFINITY,
-        )
-    };
-    let peak = |before: f32, after: f32| {
-        let curve = before - 2.0 * pose.score + after;
-        if curve < -1e-6 {
-            f64::from((0.5 * (before - after) / curve).clamp(-0.5, 0.5))
-        } else {
-            0.0
-        }
-    };
-    ShapeMatch {
-        x: f64::from(pose.x) + peak(at(-1, 0), at(1, 0)),
-        y: f64::from(pose.y) + peak(at(0, -1), at(0, 1)),
-        angle_deg: pose.angle.to_degrees(),
-        scale: pose.scale,
-        score: f64::from(pose.score),
-    }
 }
 
 #[cfg(test)]
@@ -670,16 +556,5 @@ mod tests {
         let big = GrayImage::from_pixel(300, 300, image::Luma([90]));
         assert!(match_shape(&scene(&[], 100)?, &big, &search()).is_err());
         Ok(())
-    }
-
-    #[test]
-    fn steps_cover_the_range() {
-        assert_eq!(steps(1.0, 1.0, 0.1, false), vec![1.0]);
-        let list = steps(0.0, 1.0, 0.3, false);
-        assert_eq!(list.first(), Some(&0.0));
-        assert_eq!(list.last(), Some(&1.0));
-        assert!(list.windows(2).all(|pair| pair[1] - pair[0] <= 0.3 + 1e-9));
-        let turn = steps(0.0, std::f64::consts::TAU, 0.5, true);
-        assert!(*turn.last().unwrap_or(&0.0) < std::f64::consts::TAU - 0.1);
     }
 }

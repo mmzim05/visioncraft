@@ -4,9 +4,12 @@
 //! brightness or contrast does not matter. [`match_zncc`] finds a shifted copy;
 //! [`match_zncc_pose`] also tries turned and resized copies.
 
-use image::GrayImage;
+use std::collections::HashMap;
 
-use crate::shape::steps;
+use image::GrayImage;
+use rayon::prelude::*;
+
+use crate::pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
 
 /// A place where a template matches: the top-left corner of the template in the image, and
 /// the zero-mean normalized cross-correlation there (1.0 is a perfect match).
@@ -406,36 +409,6 @@ fn search(
     kept
 }
 
-/// What to search for with [`match_zncc_pose`].
-#[derive(Clone, Debug, PartialEq)]
-pub struct PoseSearch {
-    /// The smallest score to report.
-    pub min_score: f64,
-    /// The most matches to report.
-    pub max_matches: usize,
-    /// Matches whose centers are closer than this many pixels count as one.
-    pub gap: f64,
-    /// Angles to try, in degrees, from the first to the second.
-    pub angle_range: (f64, f64),
-    /// Scales to try, from the first to the second.
-    pub scale_range: (f64, f64),
-}
-
-/// A place where a turned and resized template matches.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PoseMatch {
-    /// Column of the template's center in the image (pixel edges are whole numbers).
-    pub x: f64,
-    /// Row of the template's center.
-    pub y: f64,
-    /// Angle of the part relative to the template, in degrees, positive clockwise on screen.
-    pub angle_deg: f64,
-    /// Size of the part relative to the template.
-    pub scale: f64,
-    /// Correlation, from -1.0 to 1.0.
-    pub score: f64,
-}
-
 /// The template as it looks when the part is turned by `angle` (radians, clockwise on screen)
 /// and resized by `scale`, on the smallest box that holds it. Pixels of the box that lie
 /// outside the template do not count.
@@ -481,61 +454,146 @@ fn posed(template: &GrayImage, angle: f64, scale: f64) -> Raw {
     }
 }
 
-/// A candidate pose: where the template's center is (in full-size pixels) and how it is
-/// turned and sized.
-#[derive(Clone, Copy)]
-struct Pose {
-    x: f64,
-    y: f64,
-    angle: f64,
-    scale: f64,
-    score: f64,
+/// The correlation matcher as the pose search sees it, on the CPU.
+struct Correlator {
+    images: Vec<Plane>,
+    template: GrayImage,
+    top: usize,
+    radius: f64,
 }
 
-/// The template at `pose`, shrunken `level` times, ready to score.
-fn level_template(template: &GrayImage, angle: f64, scale: f64, level: usize) -> Template {
-    let mut raw = posed(template, angle, scale);
-    for _ in 0..level {
-        raw = raw.halved();
+impl Correlator {
+    fn new(image: &GrayImage, template: &GrayImage) -> Self {
+        let images = pyramid(image);
+        let (tw, th) = (template.width() as usize, template.height() as usize);
+        let mut top = 0;
+        while top + 1 < images.len() && (tw.min(th) >> (top + 1)) >= 8 {
+            top += 1;
+        }
+        Self {
+            images,
+            template: template.clone(),
+            top,
+            radius: (tw as f64).hypot(th as f64) / 2.0,
+        }
     }
-    Template::new(&raw)
-}
 
-/// Scores `pose` on pyramid `level` with its template moved `shift` whole pixels (of that
-/// level) from the nearest placement. `None` when the template's box leaves the image.
-fn place_at(
-    images: &[Plane],
-    level: usize,
-    tpl: &Template,
-    pose: Pose,
-    shift: (i32, i32),
-) -> Option<Pose> {
-    let plane = &images[level];
-    let factor = f64::from(1_u32 << level);
-    let left = (pose.x / factor - tpl.width as f64 / 2.0).round() as i64 + i64::from(shift.0);
-    let top = (pose.y / factor - tpl.height as f64 / 2.0).round() as i64 + i64::from(shift.1);
-    if left < 0
-        || top < 0
-        || left as usize + tpl.width > plane.width
-        || top as usize + tpl.height > plane.height
-    {
-        return None;
+    /// The template at a pose, shrunken `level` times, ready to score.
+    fn at(&self, angle: f64, scale: f64, level: usize) -> Template {
+        let mut raw = posed(&self.template, angle, scale);
+        for _ in 0..level {
+            raw = raw.halved();
+        }
+        Template::new(&raw)
     }
-    Some(Pose {
-        x: (left as f64 + tpl.width as f64 / 2.0) * factor,
-        y: (top as f64 + tpl.height as f64 / 2.0) * factor,
-        score: zncc(plane, tpl, left as usize, top as usize),
-        ..pose
-    })
 }
 
-/// Angle and scale steps that move the farthest template pixel by about one pixel of `level`.
-fn pose_steps(radius: f64, level: usize) -> (f64, f64) {
-    let factor = f64::from(1_u32 << level);
-    (
-        (factor / radius).clamp(0.25_f64.to_radians(), 10.0_f64.to_radians()),
-        (factor / radius).clamp(0.005, 0.1),
-    )
+impl PoseScorer for Correlator {
+    fn top_level(&self) -> usize {
+        self.top
+    }
+
+    fn radius(&self) -> f64 {
+        self.radius
+    }
+
+    fn image_size(&self, level: usize) -> (usize, usize) {
+        (self.images[level].width, self.images[level].height)
+    }
+
+    fn extent(&self, angle: f64, scale: f64, level: usize) -> (usize, usize) {
+        let (w, h) = (
+            f64::from(self.template.width()),
+            f64::from(self.template.height()),
+        );
+        let (width, height) = if angle == 0.0 && (scale - 1.0).abs() < 1e-12 {
+            (w as usize, h as usize)
+        } else {
+            let (sin, cos) = angle.sin_cos();
+            (
+                (scale * (w * cos.abs() + h * sin.abs())).ceil().max(1.0) as usize,
+                (scale * (w * sin.abs() + h * cos.abs())).ceil().max(1.0) as usize,
+            )
+        };
+        (width >> level, height >> level)
+    }
+
+    fn scan(&self, level: usize, poses: &[(f64, f64)], _threshold: f32) -> Vec<(f32, u32)> {
+        let plane = &self.images[level];
+        let templates: Vec<Template> = poses
+            .par_iter()
+            .map(|&(angle, scale)| self.at(angle, scale, level))
+            .collect();
+        let mut best = vec![(-1.0_f32, 0_u32); plane.width * plane.height];
+        best.par_chunks_mut(plane.width)
+            .enumerate()
+            .for_each(|(cy, row)| {
+                for (cx, slot) in row.iter_mut().enumerate() {
+                    for (index, tpl) in templates.iter().enumerate() {
+                        // Place the template so its center falls in this cell.
+                        let (Some(x), Some(y)) = (
+                            cx.checked_sub(tpl.width / 2),
+                            cy.checked_sub(tpl.height / 2),
+                        ) else {
+                            continue;
+                        };
+                        if x + tpl.width > plane.width || y + tpl.height > plane.height {
+                            continue;
+                        }
+                        let value = zncc(plane, tpl, x, y) as f32;
+                        if value > slot.0 {
+                            *slot = (value, index as u32);
+                        }
+                    }
+                }
+            });
+        best
+    }
+
+    fn score(&self, level: usize, requests: &[Request]) -> Vec<f64> {
+        // One template per distinct pose, however many positions ask for it.
+        let mut group_of: HashMap<(u64, u64), usize> = HashMap::new();
+        let mut distinct: Vec<(f64, f64)> = Vec::new();
+        let groups: Vec<usize> = requests
+            .iter()
+            .map(|request| {
+                *group_of
+                    .entry((request.angle.to_bits(), request.scale.to_bits()))
+                    .or_insert_with(|| {
+                        distinct.push((request.angle, request.scale));
+                        distinct.len() - 1
+                    })
+            })
+            .collect();
+        let templates: Vec<Template> = distinct
+            .par_iter()
+            .map(|&(angle, scale)| self.at(angle, scale, level))
+            .collect();
+        let plane = &self.images[level];
+        requests
+            .par_iter()
+            .zip(&groups)
+            .map(|(request, &group)| {
+                let tpl = &templates[group];
+                let (Ok(x), Ok(y)) = (usize::try_from(request.left), usize::try_from(request.top))
+                else {
+                    return f64::NEG_INFINITY;
+                };
+                if x + tpl.width > plane.width || y + tpl.height > plane.height {
+                    return f64::NEG_INFINITY;
+                }
+                zncc(plane, tpl, x, y)
+            })
+            .collect()
+    }
+
+    fn coarse_threshold(&self, min_score: f64, top: usize) -> f64 {
+        min_score - if top == 0 { 0.1 } else { 0.3 }
+    }
+
+    fn refine_floor(&self, min_score: f64, level: usize) -> f64 {
+        min_score - if level == 0 { 0.1 } else { 0.25 }
+    }
 }
 
 /// Finds `template` in `image` turned and resized, best first.
@@ -549,287 +607,14 @@ pub fn match_zncc_pose(
     template: &GrayImage,
     search_for: &PoseSearch,
 ) -> Vec<PoseMatch> {
-    let (tw, th) = (template.width() as usize, template.height() as usize);
-    if tw == 0 || th == 0 || search_for.max_matches == 0 {
+    if template.width() == 0
+        || template.height() == 0
+        || template.width() > image.width()
+        || template.height() > image.height()
+    {
         return Vec::new();
     }
-    let images = pyramid(image);
-    let radius = (tw as f64).hypot(th as f64) / 2.0;
-    let mut top = 0;
-    while top + 1 < images.len() && (tw.min(th) >> (top + 1)) >= 8 {
-        top += 1;
-    }
-    let (angle_top, scale_top) = pose_steps(radius, top);
-    let angles = steps(
-        search_for.angle_range.0.to_radians(),
-        search_for.angle_range.1.to_radians(),
-        angle_top,
-        true,
-    );
-    let scales = steps(
-        search_for.scale_range.0,
-        search_for.scale_range.1,
-        scale_top,
-        false,
-    );
-    let (vary_angle, vary_scale) = (angles.len() > 1, scales.len() > 1);
-    let slack = if top == 0 { 0.1 } else { 0.3 };
-    let mut candidates = coarse_poses(
-        &images,
-        template,
-        top,
-        (&angles, &scales),
-        search_for,
-        search_for.min_score - slack,
-    );
-    for level in (0..top).rev() {
-        let (angle_step, scale_step) = pose_steps(radius, level);
-        let floor = search_for.min_score - if level == 0 { 0.1 } else { 0.25 };
-        candidates = candidates
-            .into_iter()
-            .map(|candidate| {
-                refine(
-                    &images,
-                    template,
-                    level,
-                    candidate,
-                    2,
-                    (
-                        vary_angle.then_some(angle_step),
-                        vary_scale.then_some(scale_step),
-                    ),
-                    search_for.scale_range,
-                )
-            })
-            .filter(|candidate| candidate.score >= floor)
-            .collect();
-    }
-    let (angle_full, scale_full) = pose_steps(radius, 0);
-    let mut tuned: Vec<PoseMatch> = candidates
-        .into_iter()
-        .map(|candidate| {
-            tune(
-                &images,
-                template,
-                candidate,
-                (
-                    vary_angle.then_some(angle_full / 2.0),
-                    vary_scale.then_some(scale_full / 2.0),
-                ),
-                search_for.scale_range,
-            )
-        })
-        .filter(|found| found.score >= search_for.min_score)
-        .collect();
-    tuned.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let mut kept: Vec<PoseMatch> = Vec::new();
-    for found in tuned {
-        if kept.len() >= search_for.max_matches {
-            break;
-        }
-        if kept
-            .iter()
-            .all(|other| (other.x - found.x).hypot(other.y - found.y) >= search_for.gap)
-        {
-            kept.push(found);
-        }
-    }
-    kept
-}
-
-/// Tries every pose at every position of pyramid level `top` and keeps the best distinct
-/// places, as poses in full-size pixels.
-fn coarse_poses(
-    images: &[Plane],
-    template: &GrayImage,
-    top: usize,
-    (angles, scales): (&[f64], &[f64]),
-    search_for: &PoseSearch,
-    threshold: f64,
-) -> Vec<Pose> {
-    let plane = &images[top];
-    let factor = f64::from(1_u32 << top);
-    let mut best: Vec<Option<(f64, f64, f64)>> = vec![None; plane.width * plane.height];
-    let mut sizes: Vec<(usize, usize)> = vec![(0, 0); plane.width * plane.height];
-    for &angle in angles {
-        for &scale in scales {
-            let tpl = level_template(template, angle, scale, top);
-            if tpl.width > plane.width || tpl.height > plane.height {
-                continue;
-            }
-            for y in 0..=plane.height - tpl.height {
-                for x in 0..=plane.width - tpl.width {
-                    let value = zncc(plane, &tpl, x, y);
-                    // Index by the template's center so poses of different sizes compete.
-                    let cx = (x + tpl.width / 2).min(plane.width - 1);
-                    let cy = (y + tpl.height / 2).min(plane.height - 1);
-                    let slot = cy * plane.width + cx;
-                    if best[slot].is_none_or(|(score, _, _)| value > score) {
-                        best[slot] = Some((value, angle, scale));
-                        sizes[slot] = (tpl.width, tpl.height);
-                    }
-                }
-            }
-        }
-    }
-    let mut found: Vec<Pose> = Vec::new();
-    for cy in 0..plane.height {
-        for cx in 0..plane.width {
-            let Some((value, angle, scale)) = best[cy * plane.width + cx] else {
-                continue;
-            };
-            if value < threshold {
-                continue;
-            }
-            let beaten = (cy.saturating_sub(1)..=(cy + 1).min(plane.height - 1)).any(|ny| {
-                (cx.saturating_sub(1)..=(cx + 1).min(plane.width - 1)).any(|nx| {
-                    best[ny * plane.width + nx].is_some_and(|(other, _, _)| other > value)
-                })
-            });
-            if beaten {
-                continue;
-            }
-            let (width, height) = sizes[cy * plane.width + cx];
-            let left = cx - width / 2;
-            let top_row = cy - height / 2;
-            found.push(Pose {
-                x: (left as f64 + width as f64 / 2.0) * factor,
-                y: (top_row as f64 + height as f64 / 2.0) * factor,
-                angle,
-                scale,
-                score: value,
-            });
-        }
-    }
-    found.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let keep = search_for.max_matches * 8;
-    let mut kept: Vec<Pose> = Vec::new();
-    for pose in found {
-        if kept.len() >= keep {
-            break;
-        }
-        if kept
-            .iter()
-            .all(|other| (other.x - pose.x).hypot(other.y - pose.y) >= search_for.gap)
-        {
-            kept.push(pose);
-        }
-    }
-    kept
-}
-
-/// Looks around a pose on pyramid `level`: `radius` pixels of that level either way, and one
-/// step of angle and of scale either way where a step is given. Repeats from the best pose
-/// found until nothing better is near (at most four times) and returns it.
-fn refine(
-    images: &[Plane],
-    template: &GrayImage,
-    level: usize,
-    from: Pose,
-    radius: i32,
-    (angle_step, scale_step): (Option<f64>, Option<f64>),
-    (scale_low, scale_high): (f64, f64),
-) -> Pose {
-    let angle_offsets: &[f64] = if angle_step.is_some() {
-        &[-1.0, 0.0, 1.0]
-    } else {
-        &[0.0]
-    };
-    let scale_offsets: &[f64] = if scale_step.is_some() {
-        &[-1.0, 0.0, 1.0]
-    } else {
-        &[0.0]
-    };
-    let mut center = from;
-    for _ in 0..4 {
-        let mut best = Pose {
-            score: f64::NEG_INFINITY,
-            ..center
-        };
-        for &angle_offset in angle_offsets {
-            for &scale_offset in scale_offsets {
-                let angle = center.angle + angle_offset * angle_step.unwrap_or(0.0);
-                let scale = (center.scale + scale_offset * scale_step.unwrap_or(0.0))
-                    .clamp(scale_low, scale_high);
-                let tpl = level_template(template, angle, scale, level);
-                let trial = Pose {
-                    angle,
-                    scale,
-                    ..center
-                };
-                for dy in -radius..=radius {
-                    for dx in -radius..=radius {
-                        if let Some(moved) = place_at(images, level, &tpl, trial, (dx, dy)) {
-                            if moved.score > best.score {
-                                best = moved;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if best.score == f64::NEG_INFINITY {
-            break;
-        }
-        let unchanged = best.angle == center.angle
-            && best.scale == center.scale
-            && (best.x - center.x).abs() < 1e-9
-            && (best.y - center.y).abs() < 1e-9;
-        center = best;
-        if unchanged {
-            break;
-        }
-    }
-    center
-}
-
-/// Tunes a pose at full size: two rounds with the angle and scale steps halved each time, and
-/// one pixel either way. Then reads the position to a fraction of a pixel.
-fn tune(
-    images: &[Plane],
-    template: &GrayImage,
-    start: Pose,
-    (angle_step, scale_step): (Option<f64>, Option<f64>),
-    scale_range: (f64, f64),
-) -> PoseMatch {
-    let mut best = refine(
-        images,
-        template,
-        0,
-        start,
-        1,
-        (angle_step, scale_step),
-        scale_range,
-    );
-    let (angle_step, scale_step) = (angle_step.map(|s| s / 2.0), scale_step.map(|s| s / 2.0));
-    best = refine(
-        images,
-        template,
-        0,
-        best,
-        1,
-        (angle_step, scale_step),
-        scale_range,
-    );
-    let tpl = level_template(template, best.angle, best.scale, 0);
-    let around = |dx: i32, dy: i32| {
-        place_at(images, 0, &tpl, best, (dx, dy)).map_or(best.score, |pose| pose.score)
-    };
-    let peak = |before: f64, after: f64| {
-        let curve = before - 2.0 * best.score + after;
-        if curve < -1e-9 {
-            (0.5 * (before - after) / curve).clamp(-0.5, 0.5)
-        } else {
-            0.0
-        }
-    };
-    PoseMatch {
-        x: best.x + peak(around(-1, 0), around(1, 0)),
-        y: best.y + peak(around(0, -1), around(0, 1)),
-        angle_deg: best.angle.to_degrees(),
-        scale: best.scale,
-        score: best.score,
-    }
+    search_poses(&Correlator::new(image, template), search_for)
 }
 
 #[cfg(test)]

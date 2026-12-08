@@ -2,6 +2,7 @@ use tool_api::{PixelFormat, SampleType};
 
 use crate::{Gpu, GpuError, GpuImage};
 
+#[cfg(feature = "compile")]
 const TO_MONO: &str = r"
 @group(0) @binding(0) var<storage, read> samples: array<f32>;
 @group(0) @binding(1) var<storage, read_write> data: array<f32>;
@@ -23,6 +24,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const HALVE: &str = r"
 @group(0) @binding(0) var<storage, read_write> data: array<f32>;
 struct Params { src_offset: u32, src_width: u32, dst_offset: u32, dst_width: u32, dst_height: u32 }
@@ -89,7 +91,6 @@ impl Pyramid {
         let pixels = image.width() * image.height();
         gpu.run(
             "to_mono",
-            TO_MONO,
             &[&image.buffer, &buffer],
             bytemuck::cast_slice(&[pixels, channels as u32, scale.to_bits(), 0]),
             u64::from(pixels),
@@ -98,7 +99,6 @@ impl Pyramid {
             let (src, dst) = (pair[0], pair[1]);
             gpu.run(
                 "halve",
-                HALVE,
                 &[&buffer],
                 bytemuck::cast_slice(&[src.offset, src.width, dst.offset, dst.width, dst.height]),
                 u64::from(dst.width) * u64::from(dst.height),
@@ -115,4 +115,10 @@ fn gray_scale(format: PixelFormat) -> f32 {
         SampleType::U16 => 255.0 / (((1_u32 << format.bit_depth()) - 1) as f32),
         SampleType::F32 => 255.0,
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![("to_mono", TO_MONO.to_owned()), ("halve", HALVE.to_owned())]
 }

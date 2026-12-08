@@ -1,12 +1,11 @@
 //! Resizing on the GPU, with the same filters and weights as the CPU resize tool (the `image`
 //! crate): the weights are worked out on the CPU, the weighted sums on the GPU.
 
-use tool_api::{Layout, SampleType};
-
 use crate::{Gpu, GpuError, GpuImage};
 
 /// One axis of the resampling: for every output pixel, the first input pixel it reads, how many
 /// it reads, and where its weights start.
+#[cfg(feature = "compile")]
 const RESAMPLE: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> spans: array<u32>;
@@ -138,11 +137,12 @@ fn axis_weights(filter: ResizeFilter, from: u32, to: u32) -> (Vec<u32>, Vec<f32>
 }
 
 impl Gpu {
-    /// Resizes an 8-bit mono or RGB image to `width` by `height` pixels.
+    /// Resizes an image to `width` by `height` pixels. Like the CPU tool, the result is 8-bit RGB
+    /// for color images and 8-bit mono for the rest.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Invalid`] for another pixel format or a size of zero.
+    /// [`GpuError::Invalid`] for a size of zero.
     pub fn resize(
         &self,
         image: &GpuImage,
@@ -150,14 +150,8 @@ impl Gpu {
         height: u32,
         filter: ResizeFilter,
     ) -> Result<GpuImage, GpuError> {
+        let image = &self.to_8bit(image)?;
         let format = image.format();
-        if format.sample() != SampleType::U8
-            || !matches!(format.layout(), Layout::Mono | Layout::Rgb)
-        {
-            return Err(GpuError::Invalid(format!(
-                "no GPU path for {format} images"
-            )));
-        }
         if width == 0 || height == 0 || image.width() == 0 || image.height() == 0 {
             return Err(GpuError::Invalid(
                 "an image cannot have a side of zero".to_owned(),
@@ -180,7 +174,6 @@ impl Gpu {
             let weights = self.storage_from(bytemuck::cast_slice(&weights));
             self.run(
                 "resample",
-                RESAMPLE,
                 &[&source.buffer, &spans, &weights, &target.buffer],
                 bytemuck::cast_slice(&[
                     source.width(),
@@ -196,4 +189,10 @@ impl Gpu {
         }
         Ok(out)
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![("resample", RESAMPLE.to_owned())]
 }

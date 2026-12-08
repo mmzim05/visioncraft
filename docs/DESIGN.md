@@ -249,6 +249,21 @@ first, and it must be very fast.
   and measures only a little of it stays on the CPU. Measure before deciding: threshold on a
   host image was slower on the GPU in one test (0.8 ms against 0.6 ms) because of the copy in
   and out, and is kept there because in a chain the copies disappear.
+- **The studio compiles the kernels, the runtime only loads them** (decided by the user,
+  2026-12-07). When the studio deploys a job it parses and validates every kernel
+  (`KernelBundle::compile`) and puts the bundle in the package at `kernels/gpu.bundle`. A
+  runtime built without the `compile` feature of `vision-gpu` has no WGSL text and no WGSL
+  parser: it loads the bundle (`Gpu::load_kernels`) and makes every pipeline when the package is
+  activated (`Gpu::prepare`), before the first scan. A kernel missing from the bundle is an error,
+  never a silent fallback to WGSL. Two steps cannot move to the studio, because the safe wgpu
+  API does not allow it and our code forbids `unsafe`: wgpu checks and converts the module again
+  when it creates it, and the graphics driver turns it into code for the actual GPU. Both
+  happen once per kernel in `prepare`, at activation, and the driver step needs the runtime's
+  GPU. A runtime and a studio must have the same `naga` version (the bundle says which made it).
+- **The CPU is a fallback of last resort.** No new tool gets a CPU implementation. A tool runs on
+  the GPU for every pixel format (8-bit, 16-bit and float; mono, RGB, RGBA and Bayer) and falls
+  back to its CPU code only when the GPU cannot do it at all (no adapter, an image too big for a
+  GPU buffer). The CPU code that exists stays as that fallback and as the test reference.
 - **The GPU path is never silent.** A tool falls back to the CPU when its GPU path fails. That
   must not hide a broken kernel, so the GPU keeps a log of every error it reported
   (`Gpu::error_log`) and every test that compares a tool's GPU result with its CPU result checks

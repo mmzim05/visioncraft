@@ -5,7 +5,7 @@ use tool_api::{Environment, Value, Values};
 
 use wgpu::util::DeviceExt;
 
-use crate::GpuError;
+use crate::{GpuError, KernelBundle};
 
 /// Which adapter to ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +22,8 @@ pub struct Gpu {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     info: Arc<wgpu::AdapterInfo>,
-    pipelines: Arc<Mutex<HashMap<&'static str, wgpu::ComputePipeline>>>,
+    pipelines: Arc<Mutex<HashMap<String, wgpu::ComputePipeline>>>,
+    bundle: Arc<Mutex<Option<Arc<KernelBundle>>>>,
     errors: Arc<Mutex<Vec<String>>>,
     log: Arc<Mutex<Vec<String>>>,
 }
@@ -82,6 +83,7 @@ impl Gpu {
             queue,
             info: Arc::new(info),
             pipelines: Arc::new(Mutex::new(HashMap::new())),
+            bundle: Arc::new(Mutex::new(None)),
             errors,
             log,
         })
@@ -121,11 +123,13 @@ impl Gpu {
         Ok(self.upload(inputs.image(name)?)?)
     }
 
-    /// Runs a kernel on the buffers of images, for a test of error handling.
+    /// Runs WGSL text as a kernel on the buffers of images, for a test of error handling.
+    #[cfg(feature = "compile")]
     #[doc(hidden)]
-    pub fn run_for_test(&self, name: &'static str, source: &str, images: &[&crate::GpuImage]) {
+    pub fn run_for_test(&self, name: &str, source: &str, images: &[&crate::GpuImage]) {
         let buffers: Vec<&wgpu::Buffer> = images.iter().map(|image| &*image.buffer).collect();
-        self.run(name, source, &buffers, &[], 1);
+        let pipeline = self.make_pipeline(name, wgpu::ShaderSource::Wgsl(source.to_owned().into()));
+        self.dispatch(name, &pipeline, &buffers, &[], 1);
     }
 
     /// Every error the GPU has reported since it was opened, kept even after it was returned
@@ -181,24 +185,86 @@ impl Gpu {
         self.device.limits().max_storage_buffer_binding_size
     }
 
-    /// Runs `source` (WGSL with entry point `main`) once per workgroup of a grid.
+    /// Loads the kernels the studio compiled for a job. From now on every kernel comes from the
+    /// bundle, never from WGSL text, and a kernel the bundle lacks is an error.
+    pub fn load_kernels(&self, bundle: KernelBundle) {
+        *self
+            .bundle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(bundle));
+        self.pipelines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    /// Makes every kernel ready: creates all the pipelines now, so that no scan has to. A runtime
+    /// calls this when it activates a package, with the package's kernels loaded.
     ///
-    /// `name` identifies the kernel in the cache: the same name must always come with the
-    /// same source. `buffers` bind at `@group(0) @binding(0..)` in order, then `params` (if
-    /// not empty) as a uniform at the next binding. `invocations` is how many threads the
-    /// kernel needs: it is rounded up to whole workgroups, and the grid is two-dimensional
-    /// when one dimension would be too long, so the kernel must use
-    /// `gid.y * (num_workgroups.x * 64u) + gid.x` as its index and check it against its
-    /// own bound.
+    /// # Errors
+    ///
+    /// [`GpuError::Device`] with what the graphics driver reported, or [`GpuError::Invalid`] when
+    /// there are no kernels to prepare.
+    pub fn prepare(&self) -> Result<(), GpuError> {
+        let names: Vec<String> = match &*self
+            .bundle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            Some(bundle) => bundle.names().map(str::to_owned).collect(),
+            #[cfg(feature = "compile")]
+            None => crate::kernels::sources()
+                .into_iter()
+                .map(|(name, _)| name.to_owned())
+                .collect(),
+            #[cfg(not(feature = "compile"))]
+            None => Vec::new(),
+        };
+        if names.is_empty() {
+            return Err(GpuError::Invalid("no kernels are loaded".to_owned()));
+        }
+        for name in &names {
+            self.pipeline(name);
+        }
+        self.take_errors()
+    }
+
+    /// Records an error as if the GPU had reported it.
+    fn report(&self, message: String) {
+        for list in [&self.errors, &self.log] {
+            list.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(message.clone());
+        }
+    }
+
+    /// Runs the kernel `name` (entry point `main`) once per workgroup of a grid.
+    ///
+    /// `buffers` bind at `@group(0) @binding(0..)` in order, then `params` (if not empty) as a
+    /// uniform at the next binding. `invocations` is how many threads the kernel needs: it is
+    /// rounded up to whole workgroups, and the grid is two-dimensional when one dimension would
+    /// be too long, so the kernel must use `gid.y * (num_workgroups.x * 64u) + gid.x` as its
+    /// index and check it against its own bound.
     pub(crate) fn run(
         &self,
-        name: &'static str,
-        source: &str,
+        name: &str,
         buffers: &[&wgpu::Buffer],
         params: &[u8],
         invocations: u64,
     ) {
-        let pipeline = self.pipeline(name, source);
+        if let Some(pipeline) = self.pipeline(name) {
+            self.dispatch(name, &pipeline, buffers, params, invocations);
+        }
+    }
+
+    fn dispatch(
+        &self,
+        name: &str,
+        pipeline: &wgpu::ComputePipeline,
+        buffers: &[&wgpu::Buffer],
+        params: &[u8],
+        invocations: u64,
+    ) {
         let layout = pipeline.get_bind_group_layout(0);
         let uniform = (!params.is_empty()).then(|| {
             self.device
@@ -238,37 +304,82 @@ impl Gpu {
                 label: Some(name),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups(across, down, 1);
         }
         self.queue.submit([encoder.finish()]);
     }
 
-    fn pipeline(&self, name: &'static str, source: &str) -> wgpu::ComputePipeline {
+    /// The compiled pipeline of a kernel, made on first use: from the loaded bundle if there is
+    /// one, else from the WGSL text (only when built with the `compile` feature).
+    fn pipeline(&self, name: &str) -> Option<wgpu::ComputePipeline> {
         let mut cache = self
             .pipelines
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache
-            .entry(name)
-            .or_insert_with(|| {
-                let module = self
-                    .device
-                    .create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some(name),
-                        source: wgpu::ShaderSource::Wgsl(source.into()),
-                    });
-                self.device
-                    .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                        label: Some(name),
-                        layout: None,
-                        module: &module,
-                        entry_point: Some("main"),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        cache: None,
-                    })
+        if let Some(found) = cache.get(name) {
+            return Some(found.clone());
+        }
+        let source = match self.shader_source(name) {
+            Ok(source) => source,
+            Err(error) => {
+                self.report(error.to_string());
+                return None;
+            }
+        };
+        let pipeline = self.make_pipeline(name, source);
+        cache.insert(name.to_owned(), pipeline.clone());
+        Some(pipeline)
+    }
+
+    fn make_pipeline(
+        &self,
+        name: &str,
+        source: wgpu::ShaderSource<'static>,
+    ) -> wgpu::ComputePipeline {
+        let module = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(name),
+                source,
+            });
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(name),
+                layout: None,
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
             })
-            .clone()
+    }
+
+    fn shader_source(&self, name: &str) -> Result<wgpu::ShaderSource<'static>, GpuError> {
+        let loaded = self
+            .bundle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(bundle) = loaded {
+            return bundle
+                .module(name)
+                .map(|module| wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module.clone())))
+                .ok_or_else(|| {
+                    GpuError::Invalid(format!("the kernel '{name}' is not in the kernel bundle"))
+                });
+        }
+        #[cfg(feature = "compile")]
+        {
+            crate::kernels::wgsl(name)
+                .map(|source| wgpu::ShaderSource::Wgsl(source.into()))
+                .ok_or_else(|| GpuError::Invalid(format!("there is no kernel '{name}'")))
+        }
+        #[cfg(not(feature = "compile"))]
+        {
+            Err(GpuError::Invalid(format!(
+                "the kernel '{name}' cannot be built: no kernel bundle is loaded"
+            )))
+        }
     }
 }

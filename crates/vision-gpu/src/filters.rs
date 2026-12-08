@@ -10,26 +10,61 @@ use tool_api::{Layout, PixelFormat, SampleType};
 
 use crate::{Gpu, GpuError, GpuImage};
 
+/// Samples as the 8-bit values the CPU tools see: 8-bit as they are, 16-bit scaled by their bit
+/// depth with rounding, floats taken as 0 to 1.
+#[cfg(feature = "compile")]
+const TO8: &str = r"
+fn to8(v: f32) -> u32 {
+    if (p.mode == 0u) { return u32(v); }
+    if (p.mode == 1u) {
+        let top = p.max;
+        return (min(u32(v), top) * 255u + top / 2u) / top;
+    }
+    return u32(floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5));
+}
+";
+
+/// 8-bit gray: luma with the usual weights for color, rounded to a whole number.
+#[cfg(feature = "compile")]
 const TO_GRAY: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
-struct Params { pixels: u32, channels: u32 }
+struct Params { pixels: u32, channels: u32, mode: u32, max: u32 }
 @group(0) @binding(2) var<uniform> p: Params;
-
+%TO8%
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = gid.y * (groups.x * 64u) + gid.x;
     if (i >= p.pixels) { return; }
     if (p.channels == 1u) {
-        dst[i] = src[i];
+        dst[i] = f32(to8(src[i]));
         return;
     }
     let b = i * p.channels;
-    let weighted = 299u * u32(src[b]) + 587u * u32(src[b + 1u]) + 114u * u32(src[b + 2u]);
+    let weighted = 299u * to8(src[b]) + 587u * to8(src[b + 1u]) + 114u * to8(src[b + 2u]);
     dst[i] = f32((weighted + 500u) / 1000u);
 }
 ";
 
+/// 8-bit RGB from RGB or RGBA of any sample type.
+#[cfg(feature = "compile")]
+const TO_RGB: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { pixels: u32, channels: u32, mode: u32, max: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+%TO8%
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.pixels) { return; }
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        dst[i * 3u + c] = f32(to8(src[i * p.channels + c]));
+    }
+}
+";
+
+#[cfg(feature = "compile")]
 const THRESHOLD: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -45,6 +80,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const HISTOGRAM: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> mask: array<u32>;
@@ -64,6 +100,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 /// One pass of a separable filter along a row (`vertical` = 0) or a column (`vertical` = 1),
 /// with the border pixels repeated. `cut` = 1 truncates the result to a whole gray level, like
 /// an 8-bit image; 0 keeps the float.
+#[cfg(feature = "compile")]
 const SEPARABLE: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> taps: array<f32>;
@@ -94,6 +131,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// Unsharp masking: `(1 + amount) * original - amount * blurred`, cut to a gray level.
+#[cfg(feature = "compile")]
 const UNSHARP: &str = r"
 @group(0) @binding(0) var<storage, read> original: array<f32>;
 @group(0) @binding(1) var<storage, read> blurred: array<f32>;
@@ -111,6 +149,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// The length of the Sobel gradient, cut to a whole number: `sqrt(h^2 + v^2)`.
+#[cfg(feature = "compile")]
 const SOBEL: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -137,6 +176,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const LUT: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> table: array<f32>;
@@ -152,6 +192,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const ARITHMETIC: &str = r"
 @group(0) @binding(0) var<storage, read> a: array<f32>;
 @group(0) @binding(1) var<storage, read> b: array<f32>;
@@ -179,6 +220,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 
 /// Turns by a multiple of 90 degrees clockwise (`rotate` 0 to 3), then mirrors (`flip` 1 is
 /// left to right, 2 is top to bottom). Moves whole pixels of any number of channels.
+#[cfg(feature = "compile")]
 const ORIENT: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -213,6 +255,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// A weighted sum of the neighborhood, with the border pixels repeated: the CPU convolve tool.
+#[cfg(feature = "compile")]
 const CONVOLVE: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> weights: array<f32>;
@@ -241,6 +284,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// Anything that is not zero becomes 255.
+#[cfg(feature = "compile")]
 const BINARIZE: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -258,6 +302,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 /// The largest (`take_min` = 0) or smallest (1) value of a row, a column (`shape` 0, 1) or the
 /// cross of a pixel and its four neighbours (2), over `radius` pixels either way. Pixels outside
 /// the image are left out, so an object at the border is not eroded by the border.
+#[cfg(feature = "compile")]
 const MORPH: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -300,6 +345,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 
 /// Changes the layout, the sample type and the bit depth, like the CPU convert tool. Values are
 /// taken as 0 to 1 (8-bit divided by 255, 16-bit by its bit depth's maximum, float as it is).
+#[cfg(feature = "compile")]
 const CONVERT: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -346,6 +392,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 
 /// Golden-image comparison: how far a pixel is outside the golden image's lowest and highest
 /// value nearby, as a difference image and a black and white defect image.
+#[cfg(feature = "compile")]
 const GAP: &str = r"
 @group(0) @binding(0) var<storage, read> image: array<f32>;
 @group(0) @binding(1) var<storage, read> low: array<f32>;
@@ -389,32 +436,60 @@ fn mono8() -> PixelFormat {
 }
 
 impl Gpu {
-    /// An 8-bit mono image of the 8-bit gray values of `image`: luma with the usual weights
-    /// for color, rounded to a whole number like the CPU tools.
+    /// The `(mode, max)` words the 8-bit conversion kernels take for a pixel format.
+    fn sample_words(format: PixelFormat) -> (u32, u32) {
+        match format.sample() {
+            SampleType::U8 => (0, 255),
+            SampleType::U16 => (1, (1_u32 << format.bit_depth()) - 1),
+            SampleType::F32 => (2, 255),
+        }
+    }
+
+    /// An 8-bit mono image of the gray values of `image`, whatever its layout and sample type:
+    /// luma with the usual weights for color, 16-bit scaled by its bit depth, floats taken as 0
+    /// to 1, all rounded to whole numbers like the CPU tools.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Invalid`] for an image that is not 8-bit mono, RGB or RGBA: the CPU path
-    /// handles those.
+    /// [`GpuError::TooLarge`] when the result does not fit in a GPU buffer.
     pub fn to_gray(&self, image: &GpuImage) -> Result<GpuImage, GpuError> {
         let format = image.format();
-        let usable = format.sample() == SampleType::U8
-            && matches!(format.layout(), Layout::Mono | Layout::Rgb | Layout::Rgba);
-        if !usable {
-            return Err(GpuError::Invalid(format!(
-                "no GPU path for {format} images"
-            )));
-        }
         if format == mono8() {
             return Ok(image.clone());
         }
+        let (mode, max) = Self::sample_words(format);
         let out = self.create_image(image.width(), image.height(), mono8())?;
         let pixels = image.width() * image.height();
         self.run(
             "to_gray",
-            TO_GRAY,
             &[&image.buffer, &out.buffer],
-            bytemuck::cast_slice(&[pixels, format.channels() as u32]),
+            bytemuck::cast_slice(&[pixels, format.channels() as u32, mode, max]),
+            u64::from(pixels),
+        );
+        Ok(out)
+    }
+
+    /// An 8-bit image the way the CPU tools that keep color see it: RGB for RGB and RGBA
+    /// (the alpha channel is dropped), mono for everything else.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::TooLarge`] when the result does not fit in a GPU buffer.
+    pub fn to_8bit(&self, image: &GpuImage) -> Result<GpuImage, GpuError> {
+        let format = image.format();
+        if !matches!(format.layout(), Layout::Rgb | Layout::Rgba) {
+            return self.to_gray(image);
+        }
+        if format == PixelFormat::RGB8 {
+            return Ok(image.clone());
+        }
+        let (mode, max) = Self::sample_words(format);
+        let out = self.create_image(image.width(), image.height(), PixelFormat::RGB8)?;
+        let pixels = image.width() * image.height();
+        self.run(
+            "to_rgb",
+            &[&image.buffer, &out.buffer],
+            bytemuck::cast_slice(&[pixels, format.channels() as u32, mode, max]),
             u64::from(pixels),
         );
         Ok(out)
@@ -448,7 +523,6 @@ impl Gpu {
         let count = gray.width() * gray.height();
         self.run(
             "threshold",
-            THRESHOLD,
             &[&gray.buffer, &out.buffer],
             bytemuck::cast_slice(&[count, f32::from(level).to_bits(), u32::from(invert)]),
             u64::from(count),
@@ -487,7 +561,6 @@ impl Gpu {
         let bins = self.storage(256 * 4);
         self.run(
             "histogram",
-            HISTOGRAM,
             &[&gray.buffer, &mask_buffer, &bins],
             bytemuck::cast_slice(&[count, u32::from(mask.is_some())]),
             u64::from(count),
@@ -512,7 +585,6 @@ impl Gpu {
         for (source, target, vertical) in [(gray, &middle, 0_u32), (&middle, &out, 1_u32)] {
             self.run(
                 "separable",
-                SEPARABLE,
                 &[&source.buffer, &taps, &target.buffer],
                 bytemuck::cast_slice(&[width, height, radius, vertical, u32::from(cut)]),
                 u64::from(width) * u64::from(height),
@@ -543,7 +615,6 @@ impl Gpu {
         let count = gray.width() * gray.height();
         self.run(
             "unsharp",
-            UNSHARP,
             &[&gray.buffer, &blurred.buffer, &out.buffer],
             bytemuck::cast_slice(&[count, amount.to_bits()]),
             u64::from(count),
@@ -563,7 +634,6 @@ impl Gpu {
         let out = self.create_image(gray.width(), gray.height(), format)?;
         self.run(
             "sobel",
-            SOBEL,
             &[&gray.buffer, &out.buffer],
             bytemuck::cast_slice(&[gray.width(), gray.height()]),
             u64::from(gray.width()) * u64::from(gray.height()),
@@ -584,7 +654,6 @@ impl Gpu {
         let count = gray.width() * gray.height();
         self.run(
             "lut",
-            LUT,
             &[&gray.buffer, &table, &out.buffer],
             bytemuck::cast_slice(&[count]),
             u64::from(count),
@@ -628,7 +697,6 @@ impl Gpu {
         let count = a.width() * a.height();
         self.run(
             "arithmetic",
-            ARITHMETIC,
             &[&a.buffer, &b.buffer, &out.buffer],
             bytemuck::cast_slice(&[count, op]),
             u64::from(count),
@@ -636,21 +704,16 @@ impl Gpu {
         Ok(out)
     }
 
-    /// Turns an 8-bit mono or RGB image clockwise by `degrees` (0, 90, 180 or 270), then mirrors
-    /// it: `flip` 1 left to right, 2 top to bottom, 0 not at all.
+    /// Turns an image clockwise by `degrees` (0, 90, 180 or 270), then mirrors it: `flip` 1 left to
+    /// right, 2 top to bottom, 0 not at all. Like the CPU tool, the result is 8-bit RGB for
+    /// color images and 8-bit mono for the rest.
     ///
     /// # Errors
     ///
-    /// [`GpuError::Invalid`] for another pixel format or angle.
+    /// [`GpuError::Invalid`] for an angle that is not a multiple of 90.
     pub fn orient(&self, image: &GpuImage, degrees: u32, flip: u32) -> Result<GpuImage, GpuError> {
+        let image = &self.to_8bit(image)?;
         let format = image.format();
-        if format.sample() != SampleType::U8
-            || !matches!(format.layout(), Layout::Mono | Layout::Rgb)
-        {
-            return Err(GpuError::Invalid(format!(
-                "no GPU path for {format} images"
-            )));
-        }
         let rotate = match degrees {
             0 => 0_u32,
             90 => 1,
@@ -666,7 +729,6 @@ impl Gpu {
         let out = self.create_image(width, height, format)?;
         self.run(
             "orient",
-            ORIENT,
             &[&image.buffer, &out.buffer],
             bytemuck::cast_slice(&[
                 image.width(),
@@ -707,7 +769,6 @@ impl Gpu {
         let out = self.create_image(gray.width(), gray.height(), mono8())?;
         self.run(
             "convolve",
-            CONVOLVE,
             &[&gray.buffer, &weights, &out.buffer],
             bytemuck::cast_slice(&[
                 gray.width(),
@@ -749,7 +810,6 @@ impl Gpu {
         let mut current = self.create_image(gray.width(), gray.height(), mono8())?;
         self.run(
             "binarize",
-            BINARIZE,
             &[&gray.buffer, &current.buffer],
             bytemuck::cast_slice(&[count]),
             u64::from(count),
@@ -765,7 +825,6 @@ impl Gpu {
                 let next = self.create_image(gray.width(), gray.height(), mono8())?;
                 self.run(
                     "morphology",
-                    MORPH,
                     &[&current.buffer, &next.buffer],
                     bytemuck::cast_slice(&[
                         gray.width(),
@@ -823,7 +882,6 @@ impl Gpu {
         let pixels = image.width() * image.height();
         self.run(
             "convert",
-            CONVERT,
             &[&image.buffer, &out.buffer],
             bytemuck::cast_slice(&[
                 pixels,
@@ -858,7 +916,6 @@ impl Gpu {
             let next = self.create_image(gray.width(), gray.height(), mono8())?;
             self.run(
                 "morphology",
-                MORPH,
                 &[&current.buffer, &next.buffer],
                 bytemuck::cast_slice(&[
                     gray.width(),
@@ -907,7 +964,6 @@ impl Gpu {
         let count = image.width() * image.height();
         self.run(
             "golden_gap",
-            GAP,
             &[
                 &image.buffer,
                 &low.buffer,
@@ -920,4 +976,26 @@ impl Gpu {
         );
         Ok((difference, defects))
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("to_gray", TO_GRAY.replace("%TO8%", TO8)),
+        ("to_rgb", TO_RGB.replace("%TO8%", TO8)),
+        ("threshold", THRESHOLD.to_owned()),
+        ("histogram", HISTOGRAM.to_owned()),
+        ("separable", SEPARABLE.to_owned()),
+        ("unsharp", UNSHARP.to_owned()),
+        ("sobel", SOBEL.to_owned()),
+        ("lut", LUT.to_owned()),
+        ("arithmetic", ARITHMETIC.to_owned()),
+        ("orient", ORIENT.to_owned()),
+        ("convolve", CONVOLVE.to_owned()),
+        ("binarize", BINARIZE.to_owned()),
+        ("morphology", MORPH.to_owned()),
+        ("golden_gap", GAP.to_owned()),
+        ("convert", CONVERT.to_owned()),
+    ]
 }

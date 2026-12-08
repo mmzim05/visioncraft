@@ -16,6 +16,7 @@ use crate::{Gpu, GpuError, GpuImage};
 
 /// Unit gradient directions of every pyramid level, or zero where the edge is weaker than the
 /// contrast. Sobel divided by 8, like the CPU path.
+#[cfg(feature = "compile")]
 const GRADIENT: &str = r"
 @group(0) @binding(0) var<storage, read> gray: array<f32>;
 @group(0) @binding(1) var<storage, read_write> units: array<f32>;
@@ -53,6 +54,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// Every pose at every cell of a level: the best score per cell. One thread per cell.
+#[cfg(feature = "compile")]
 const SCAN: &str = r"
 @group(0) @binding(0) var<storage, read> units: array<f32>;
 @group(0) @binding(1) var<storage, read> points: array<vec4<f32>>;
@@ -99,6 +101,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// A batch of placements: the score of one pose at one place. One thread per request.
+#[cfg(feature = "compile")]
 const SCORE: &str = r"
 @group(0) @binding(0) var<storage, read> units: array<f32>;
 @group(0) @binding(1) var<storage, read> points: array<vec4<f32>>;
@@ -222,7 +225,6 @@ impl GpuShaper<'_> {
             let out = self.gpu.storage(cells as u64 * 8);
             self.gpu.run(
                 "shape_scan",
-                SCAN,
                 &[&self.units, &packed.points, &packed.table, &out],
                 bytemuck::cast_slice(&[
                     info.offset,
@@ -282,7 +284,6 @@ impl GpuShaper<'_> {
             let out = self.gpu.storage(owners.len() as u64 * 4);
             self.gpu.run(
                 "shape_score",
-                SCORE,
                 &[&self.units, &packed.points, &packed.table, &wanted, &out],
                 bytemuck::cast_slice(&[
                     info.offset,
@@ -382,7 +383,6 @@ pub fn match_shape(
     for level in &pyramid.levels {
         gpu.run(
             "gradient",
-            GRADIENT,
             &[&pyramid.buffer, &units],
             bytemuck::cast_slice(&[
                 level.offset,
@@ -431,4 +431,14 @@ pub fn match_shape(
             score: hit.score,
         })
         .collect())
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("gradient", GRADIENT.to_owned()),
+        ("shape_scan", SCAN.to_owned()),
+        ("shape_score", SCORE.to_owned()),
+    ]
 }

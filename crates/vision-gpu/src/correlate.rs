@@ -15,6 +15,7 @@ use crate::pyramid::{Level, Pyramid};
 use crate::{Gpu, GpuError, GpuImage};
 
 /// Every pose at every cell: the best score per cell. One thread per cell.
+#[cfg(feature = "compile")]
 const SCAN: &str = r"
 @group(0) @binding(0) var<storage, read> image: array<f32>;
 @group(0) @binding(1) var<storage, read> tpl: array<f32>;
@@ -73,6 +74,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// A batch of placements: the score of one pose at one place. One thread per request.
+#[cfg(feature = "compile")]
 const SCORE: &str = r"
 @group(0) @binding(0) var<storage, read> image: array<f32>;
 @group(0) @binding(1) var<storage, read> tpl: array<f32>;
@@ -220,7 +222,6 @@ impl GpuCorrelator<'_> {
             let out = self.gpu.storage(cells as u64 * 8);
             self.gpu.run(
                 "zncc_scan",
-                SCAN,
                 &[&self.pyramid.buffer, &packed.data, &packed.meta, &out],
                 &self.params(info, packed.count),
                 cells as u64,
@@ -276,7 +277,6 @@ impl GpuCorrelator<'_> {
             let out = self.gpu.storage(owners.len() as u64 * 4);
             self.gpu.run(
                 "zncc_score",
-                SCORE,
                 &[
                     &self.pyramid.buffer,
                     &packed.data,
@@ -382,4 +382,13 @@ pub fn match_zncc_pose(
         Some(error) => Err(error),
         None => Ok(found),
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("zncc_scan", SCAN.to_owned()),
+        ("zncc_score", SCORE.to_owned()),
+    ]
 }

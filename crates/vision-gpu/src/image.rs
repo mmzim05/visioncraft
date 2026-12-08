@@ -5,6 +5,7 @@ use wgpu::util::DeviceExt;
 
 use crate::{Gpu, GpuError};
 
+#[cfg(feature = "compile")]
 const UNPACK_U8: &str = r"
 @group(0) @binding(0) var<storage, read> packed: array<u32>;
 @group(0) @binding(1) var<storage, read_write> samples: array<f32>;
@@ -19,6 +20,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const CROP: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
@@ -36,6 +38,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const PACK_U8: &str = r"
 @group(0) @binding(0) var<storage, read> samples: array<f32>;
 @group(0) @binding(1) var<storage, read_write> packed: array<u32>;
@@ -192,7 +195,6 @@ impl Gpu {
             .map_err(|_| GpuError::TooLarge("the image has too many samples".to_owned()))?;
         self.run(
             "crop",
-            CROP,
             &[&image.buffer, &target.buffer],
             bytemuck::cast_slice(&[
                 image.width,
@@ -229,7 +231,6 @@ impl Gpu {
                     });
                 self.run(
                     "unpack_u8",
-                    UNPACK_U8,
                     &[&packed, &target.buffer],
                     bytemuck::bytes_of(&count),
                     u64::from(count),
@@ -264,7 +265,6 @@ impl Gpu {
                 let packed = self.storage(words * 4);
                 self.run(
                     "pack_u8",
-                    PACK_U8,
                     &[&image.buffer, &packed],
                     bytemuck::bytes_of(&count),
                     words,
@@ -366,4 +366,14 @@ impl DeviceImage for GpuImage {
     fn read_back(&self) -> Result<Image, ToolError> {
         Ok(self.gpu.download(self)?)
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("unpack_u8", UNPACK_U8.to_owned()),
+        ("pack_u8", PACK_U8.to_owned()),
+        ("crop", CROP.to_owned()),
+    ]
 }

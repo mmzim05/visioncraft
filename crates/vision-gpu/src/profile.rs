@@ -10,6 +10,7 @@ use crate::{Gpu, GpuError, GpuImage};
 
 /// The two sampling kernels share this: bilinear brightness at an image coordinate, with the
 /// border pixels repeated, exactly like `vision_ops::sample`.
+#[cfg(feature = "compile")]
 const SAMPLE: &str = r"
 fn sample(x: f32, y: f32) -> f32 {
     let fx = clamp(x - 0.5, 0.0, f32(p.width) - 1.0);
@@ -38,6 +39,7 @@ fn owner(i: u32) -> u32 {
 }
 ";
 
+#[cfg(feature = "compile")]
 const LINES: &str = r"
 @group(0) @binding(0) var<storage, read> gray: array<f32>;
 @group(0) @binding(1) var<storage, read> table: array<u32>;
@@ -62,6 +64,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const RECTS: &str = r"
 @group(0) @binding(0) var<storage, read> gray: array<f32>;
 @group(0) @binding(1) var<storage, read> table: array<u32>;
@@ -126,7 +129,6 @@ impl GpuProfiler {
     fn run(
         &self,
         name: &'static str,
-        kernel: &str,
         table: &[u32],
         coords: &[f32],
         total: usize,
@@ -135,10 +137,8 @@ impl GpuProfiler {
         let table = self.gpu.storage_from(bytemuck::cast_slice(table));
         let coords = self.gpu.storage_from(bytemuck::cast_slice(coords));
         let out = self.gpu.storage(total as u64 * 4);
-        let source = kernel.replace("%SAMPLE%", SAMPLE);
         self.gpu.run(
             name,
-            &source,
             &[&self.gray.buffer, &table, &coords, &out],
             bytemuck::cast_slice(&[self.gray.width(), self.gray.height(), scans, total as u32]),
             total as u64,
@@ -182,7 +182,7 @@ impl Profiler for GpuProfiler {
             .iter()
             .flat_map(|(start, end)| [start.x as f32, start.y as f32, end.x as f32, end.y as f32])
             .collect();
-        let samples = self.run("profile_lines", LINES, &table, &coords, first as usize)?;
+        let samples = self.run("profile_lines", &table, &coords, first as usize)?;
         Ok(split(&samples, &counts))
     }
 
@@ -214,11 +214,20 @@ impl Profiler for GpuProfiler {
                 (rect.width / *count as f64) as f32,
             ]);
         }
-        let samples = self.run("profile_rects", RECTS, &table, &coords, first as usize)?;
+        let samples = self.run("profile_rects", &table, &coords, first as usize)?;
         Ok(split(&samples, &counts)
             .into_iter()
             .zip(rects.iter().zip(&counts))
             .map(|(profile, (rect, count))| (profile, rect.width / *count as f64))
             .collect())
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("profile_lines", LINES.replace("%SAMPLE%", SAMPLE)),
+        ("profile_rects", RECTS.replace("%SAMPLE%", SAMPLE)),
+    ]
 }

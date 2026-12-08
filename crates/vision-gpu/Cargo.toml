@@ -8,18 +8,28 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# Parse and compile the kernels from their WGSL text. The studio and the tests have it; a
+# runtime built without it only loads the kernel bundle the studio made.
+default = []
+compile = ["naga/wgsl-in", "wgpu/wgsl"]
+
 [dependencies]
 bytemuck = "1"
 image = { version = "0.25", default-features = false }
 pollster = "0.4"
 rayon = "1"
+naga = { version = "30", default-features = false, features = ["serialize", "deserialize"] }
+serde.workspace = true
+postcard = { version = "1", default-features = false, features = ["use-std"] }
 thiserror.workspace = true
 tool-api.workspace = true
 vision-ops.workspace = true
-wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl", "std"] }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "naga-ir", "std"] }
 
 [dev-dependencies]
 testkit.workspace = true
+vision-gpu = { path = ".", features = ["compile"] }
 
 [lints]
 workspace = true

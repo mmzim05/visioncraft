@@ -10,6 +10,7 @@ use crate::{Gpu, GpuError, GpuImage};
 /// Background marker in the parent array.
 const NONE: u32 = u32::MAX;
 
+#[cfg(feature = "compile")]
 const MARK: &str = r"
 @group(0) @binding(0) var<storage, read> gray: array<f32>;
 @group(0) @binding(1) var<storage, read_write> parent: array<u32>;
@@ -27,6 +28,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// The `find` shared by the union-find kernels: follow parents to the root.
+#[cfg(feature = "compile")]
 const FIND: &str = r"
 fn find(start: u32) -> u32 {
     var x = start;
@@ -39,6 +41,7 @@ fn find(start: u32) -> u32 {
 }
 ";
 
+#[cfg(feature = "compile")]
 const LINK: &str = r"
 @group(0) @binding(0) var<storage, read_write> parent: array<atomic<u32>>;
 @group(0) @binding(1) var<storage, read_write> changed: array<atomic<u32>>;
@@ -81,6 +84,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+#[cfg(feature = "compile")]
 const FLATTEN: &str = r"
 @group(0) @binding(0) var<storage, read_write> parent: array<atomic<u32>>;
 struct Params { count: u32 }
@@ -96,6 +100,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 ";
 
 /// Gives every set a slot number: the root pixels, in no particular order.
+#[cfg(feature = "compile")]
 const SLOTS: &str = r"
 @group(0) @binding(0) var<storage, read> parent: array<u32>;
 @group(0) @binding(1) var<storage, read_write> slots: array<u32>;
@@ -113,6 +118,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 
 /// Per set, 11 words: area, the sums of x and y split into a low byte part and the rest (so no
 /// sum can overflow), the bounding box, the border length and the root pixel.
+#[cfg(feature = "compile")]
 const FEATURES: &str = r"
 @group(0) @binding(0) var<storage, read> parent: array<u32>;
 @group(0) @binding(1) var<storage, read> slots: array<u32>;
@@ -215,26 +221,21 @@ impl Gpu {
         let parent = self.storage(u64::from(count) * 4);
         self.run(
             "blob_mark",
-            MARK,
             &[&gray.buffer, &parent],
             bytemuck::cast_slice(&[count, f32::from(level).to_bits(), u32::from(dark)]),
             u64::from(count),
         );
         let changed = self.storage(4);
-        let link = LINK.replace("%FIND%", FIND);
-        let flatten = FLATTEN.replace("%FIND%", FIND);
         for _ in 0..MAX_PASSES {
             self.queue.write_buffer(&changed, 0, &[0, 0, 0, 0]);
             self.run(
                 "blob_link",
-                &link,
                 &[&parent, &changed],
                 bytemuck::cast_slice(&[width, height, u32::from(eight)]),
                 u64::from(count),
             );
             self.run(
                 "blob_flatten",
-                &flatten,
                 &[&parent],
                 bytemuck::cast_slice(&[count]),
                 u64::from(count),
@@ -249,7 +250,6 @@ impl Gpu {
         self.queue.write_buffer(&counter, 0, &[0, 0, 0, 0]);
         self.run(
             "blob_slots",
-            SLOTS,
             &[&parent, &slots, &counter],
             bytemuck::cast_slice(&[count]),
             u64::from(count),
@@ -267,7 +267,6 @@ impl Gpu {
         let features = self.storage_from(bytemuck::cast_slice(&initial));
         self.run(
             "blob_features",
-            FEATURES,
             &[&parent, &slots, &features],
             bytemuck::cast_slice(&[width, height]),
             u64::from(count),
@@ -300,4 +299,16 @@ impl Gpu {
         found.sort_by_key(|(root, _)| *root);
         Ok(found.into_iter().map(|(_, stats)| stats).collect())
     }
+}
+
+#[cfg(feature = "compile")]
+/// Every kernel of this file: its name and its WGSL text.
+pub(crate) fn kernels() -> Vec<(&'static str, String)> {
+    vec![
+        ("blob_mark", MARK.to_owned()),
+        ("blob_link", LINK.replace("%FIND%", FIND)),
+        ("blob_flatten", FLATTEN.replace("%FIND%", FIND)),
+        ("blob_slots", SLOTS.to_owned()),
+        ("blob_features", FEATURES.to_owned()),
+    ]
 }

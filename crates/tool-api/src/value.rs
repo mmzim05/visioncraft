@@ -644,6 +644,19 @@ pub enum Value {
 }
 
 impl Value {
+    /// Adds the accelerator images inside this value to `found`, as (id, bytes) pairs. Looks
+    /// inside lists and records.
+    pub fn device_images(&self, found: &mut Vec<(usize, u64)>) {
+        match self {
+            Self::Device(device) => found.push((device.id(), device.handle().device_bytes())),
+            Self::List { items, .. } => items.iter().for_each(|item| item.device_images(found)),
+            Self::Record(members) => members
+                .values()
+                .for_each(|member| member.device_images(found)),
+            _ => {}
+        }
+    }
+
     /// The type of this value.
     pub fn port_type(&self) -> PortType {
         match self {

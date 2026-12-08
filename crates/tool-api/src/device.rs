@@ -43,6 +43,12 @@ impl DeviceValue {
         }
     }
 
+    /// A number that identifies the accelerator image: the same for clones, different for
+    /// another image. For counting each image once.
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.handle).cast::<()>() as usize
+    }
+
     /// The accelerator image.
     pub fn handle(&self) -> &dyn DeviceImage {
         self.handle.as_ref()

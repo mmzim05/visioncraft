@@ -335,6 +335,12 @@ non-commercial datasets). Nothing is fetched yet.
   the CPU exactly like the `image` crate, sums on the GPU), convert (any layout, sample type and
   bit depth). Not yet: golden compare, blob, region statistics, edge points, caliper, find line and circle, fit, ID.
 
+- GPU memory budget: `Executor::with_device_budget(bytes)` (default 512 MiB,
+  `DEFAULT_DEVICE_BUDGET`). After each scan, if the GPU images held by the node caches (counted once
+  each, by `DeviceValue::id`) exceed it, the nodes that ran longest ago lose their cached results
+  first and run again when next needed. `Executor::device_bytes()` reports the held bytes. A host
+  that keeps scan results (events, viewers) keeps those images alive too: they are not counted.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

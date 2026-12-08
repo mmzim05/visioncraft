@@ -49,6 +49,15 @@ impl Values {
         }
     }
 
+    /// The accelerator images among the values, as (id, bytes) pairs.
+    pub fn device_images(&self) -> Vec<(usize, u64)> {
+        let mut found = Vec::new();
+        for (_, value) in self.iter() {
+            value.device_images(&mut found);
+        }
+        found
+    }
+
     /// The image stored under `name`.
     pub fn image(&self, name: &str) -> Result<&Image, ToolError> {
         match self.required(name)? {

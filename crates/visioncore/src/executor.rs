@@ -88,7 +88,27 @@ struct NodeState {
     last: Option<Values>,
     /// The inputs, parameters and result of the last run.
     cache: Option<(Values, Params, tool_api::ToolOutput)>,
+    /// The scan in which the node last ran or was found unchanged.
+    used: u64,
 }
+
+impl NodeState {
+    /// The accelerator images this node holds on to, as (id, bytes) pairs.
+    fn device_images(&self) -> Vec<(usize, u64)> {
+        let mut found = self
+            .last
+            .as_ref()
+            .map_or_else(Vec::new, Values::device_images);
+        if let Some((inputs, _, output)) = &self.cache {
+            found.extend(inputs.device_images());
+            found.extend(output.values.device_images());
+        }
+        found
+    }
+}
+
+/// How many bytes of accelerator memory the result caches may hold unless told otherwise.
+pub const DEFAULT_DEVICE_BUDGET: u64 = 512 * 1024 * 1024;
 
 /// What a node produced in this scan, for the nodes that read from it.
 struct Outcome {
@@ -104,6 +124,8 @@ pub struct Executor<'a> {
     registry: &'a Registry,
     environment: &'a dyn Environment,
     state: BTreeMap<NodePath, NodeState>,
+    scans: u64,
+    device_budget: u64,
 }
 
 /// What every node of a scan needs to read.
@@ -125,6 +147,8 @@ impl<'a> Executor<'a> {
             registry,
             environment: &NoEnvironment,
             state: BTreeMap::new(),
+            scans: 0,
+            device_budget: DEFAULT_DEVICE_BUDGET,
         }
     }
 
@@ -136,6 +160,43 @@ impl<'a> Executor<'a> {
         self
     }
 
+    /// Sets how many bytes of accelerator memory (GPU images) the result caches may hold. When a
+    /// scan leaves them over the budget, the nodes that ran longest ago lose their cached
+    /// results first, and run again when next needed.
+    #[must_use]
+    pub fn with_device_budget(mut self, bytes: u64) -> Self {
+        self.device_budget = bytes;
+        self
+    }
+
+    /// Bytes of accelerator memory the result caches hold now. An image that several nodes hold
+    /// counts once.
+    pub fn device_bytes(&self) -> u64 {
+        let mut seen: BTreeMap<usize, u64> = BTreeMap::new();
+        for state in self.state.values() {
+            seen.extend(state.device_images());
+        }
+        seen.values().sum()
+    }
+
+    /// Drops the cached results of the least recently used nodes until the accelerator images
+    /// they hold fit the budget.
+    fn enforce_device_budget(&mut self) {
+        while self.device_bytes() > self.device_budget {
+            let oldest = self
+                .state
+                .iter()
+                .filter(|(_, state)| !state.device_images().is_empty())
+                .min_by_key(|(_, state)| state.used)
+                .map(|(path, _)| path.clone());
+            let Some(path) = oldest else { break };
+            if let Some(state) = self.state.get_mut(&path) {
+                state.cache = None;
+                state.last = None;
+            }
+        }
+    }
+
     /// Runs one scan and reports through `sink`.
     pub fn scan(
         &mut self,
@@ -144,6 +205,7 @@ impl<'a> Executor<'a> {
         sink: &mut dyn FnMut(&Event),
     ) -> ScanSummary {
         let started = Instant::now();
+        self.scans += 1;
         sink(&Event::ScanStarted);
         let mut scan = Scan {
             tags,
@@ -162,6 +224,7 @@ impl<'a> Executor<'a> {
             writes: std::mem::take(&mut scan.writes),
         };
         (scan.sink)(&Event::ScanEnded(summary.clone()));
+        self.enforce_device_budget();
         summary
     }
 
@@ -321,7 +384,9 @@ impl<'a> Executor<'a> {
             }
         }
         let cacheable = found.cacheable();
+        let now = self.scans;
         let state = self.state.entry(path.clone()).or_default();
+        state.used = now;
         if cacheable
             && let Some((old_inputs, old_params, output)) = &state.cache
             && *old_inputs == inputs
@@ -1064,6 +1129,103 @@ mod tests {
         assert_eq!(sum(&first["source"]), Some(1.0));
         assert_eq!(sum(&second["source"]), Some(2.0));
         assert!(!second["source"].cached);
+        Ok(())
+    }
+
+    /// A stand-in for an image on a GPU: it only has a size.
+    struct Stand(u64);
+
+    impl tool_api::DeviceImage for Stand {
+        fn width(&self) -> u32 {
+            1
+        }
+
+        fn height(&self) -> u32 {
+            1
+        }
+
+        fn format(&self) -> tool_api::PixelFormat {
+            tool_api::PixelFormat::MONO8
+        }
+
+        fn device_bytes(&self) -> u64 {
+            self.0
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn read_back(&self) -> Result<tool_api::Image, ToolError> {
+            tool_api::Image::from_u8(1, 1, tool_api::Layout::Mono, vec![0])
+        }
+    }
+
+    /// A tool that makes a new 100-byte image on the "GPU" every time it runs.
+    struct Producer(Descriptor, Arc<AtomicUsize>);
+
+    impl Tool for Producer {
+        fn descriptor(&self) -> &Descriptor {
+            &self.0
+        }
+
+        fn run(
+            &self,
+            _: &Values,
+            _: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            Ok(ToolOutput {
+                values: Values::new().with(
+                    "image",
+                    Value::Device(tool_api::DeviceValue::new(Arc::new(Stand(100)))),
+                ),
+                overlay: Vec::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn gpu_images_in_the_cache_stay_within_the_budget() -> Result<(), ToolError> {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let mut descriptor = fixture()?
+            .registry
+            .descriptors()
+            .next()
+            .cloned()
+            .ok_or(ToolError::UnknownTool("add".to_owned()))?;
+        descriptor.id = "test.producer".to_owned();
+        descriptor.inputs.clear();
+        descriptor.outputs = vec![tool_api::PortSpec::required(
+            "image",
+            tool_api::PortType::Image,
+        )];
+        descriptor.sheet.clear();
+        let mut registry = Registry::new();
+        registry.register(Arc::new(Producer(descriptor, runs.clone())))?;
+        let mut job = Job::new("images");
+        for name in ["a", "b", "c"] {
+            let tool = ToolNode {
+                tool: "test.producer".to_owned(),
+                version: 1,
+                ..ToolNode::default()
+            };
+            job.graph.add(Node::new(name, NodeKind::Tool(tool)));
+        }
+        let mut executor = Executor::new(&job, &registry).with_device_budget(250);
+        scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(runs.load(Ordering::SeqCst), 3);
+        // Three images of 100 bytes do not fit in 250: the oldest result is dropped.
+        assert_eq!(executor.device_bytes(), 200);
+        // The nodes that kept their results do not run again; the dropped one does.
+        scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(runs.load(Ordering::SeqCst), 4);
+        assert!(executor.device_bytes() <= 250);
+        // With room for all of them nothing is dropped.
+        let mut roomy = Executor::new(&job, &registry).with_device_budget(1000);
+        scan(&mut roomy, &TagSnapshot::new());
+        assert_eq!(roomy.device_bytes(), 300);
         Ok(())
     }
 }

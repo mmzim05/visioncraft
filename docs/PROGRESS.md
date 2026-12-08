@@ -551,6 +551,14 @@ Not done: creating a polygon, adding and deleting polygon corners, snapping, edi
 node's region is wired from another node, undo.
 **Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
 to the program, drawn right of the others and selected, so its parameters show at once.
+**Undo and redo** (`history.rs`): each edit to the program is a step (a copy of the job, 200 kept);
+a change is noticed by comparing the job with the last one seen once a frame, and a change made while
+the pointer is down waits for the release, so one slider or handle drag is one step. Edit menu (Undo,
+Redo), Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (not while a text field has the keyboard), Ctrl+S saves. The
+window title shows `*` before the program name while there is something unsaved (never saved, or
+different from what is on disk). Undo redraws the node editor and keeps the node positions. Not done:
+undoing node moves, undo of tag edits typed in a field as one step per word, a warning when closing
+with unsaved changes.
 **Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic
 JSON) and `job.layout.json` (node positions, apart from the program); writes go to a temporary file
 that then replaces the old one. File menu: New project, Open project..., Save, Save as... The open and

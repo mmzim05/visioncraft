@@ -8,6 +8,7 @@ mod deploy;
 mod files;
 mod geometry;
 mod graph_editor;
+mod history;
 mod local_run;
 mod panes;
 mod project;
@@ -40,6 +41,9 @@ pub struct Studio {
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
     dialog: Option<Dialog>,
+    history: history::History,
+    /// The window title last sent.
+    title: String,
     continuous: bool,
     last_run: Option<std::time::Instant>,
     status: String,
@@ -61,15 +65,19 @@ impl Studio {
     /// A studio with the default workspace and theme.
     #[must_use]
     pub fn new() -> Self {
+        let behavior = panes::Behavior::new();
+        let history = history::History::new(&behavior.project.job);
         Self {
             tree: default_workspace(),
             palette: Palette::visioncraft(Mode::Dark),
-            behavior: panes::Behavior::new(),
+            behavior,
             local: None,
             started_with: None,
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
             dialog: None,
+            history,
+            title: String::new(),
             continuous: false,
             last_run: None,
             status: String::new(),
@@ -121,6 +129,7 @@ impl Studio {
         self.behavior
             .graph
             .rebuild(&project, &placed.into_iter().collect());
+        self.history.reset(&project.job, false);
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.folder = None;
@@ -152,6 +161,7 @@ impl Studio {
             .project
             .save(folder, &self.behavior.graph.positions())?;
         self.behavior.folder = Some(folder.to_owned());
+        self.history.mark_saved(&self.behavior.project.job);
         self.behavior
             .log
             .push(format!("Saved the project to {}.", folder.display()));
@@ -167,6 +177,7 @@ impl Studio {
         let (project, positions) = Project::open(folder)?;
         self.behavior.graph.rebuild(&project, &positions);
         self.behavior.graph.selected = None;
+        self.history.reset(&project.job, true);
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.folder = Some(folder.to_owned());
@@ -174,6 +185,43 @@ impl Studio {
             .log
             .push(format!("Opened the project in {}.", folder.display()));
         Ok(())
+    }
+
+    /// Takes back the last edit.
+    pub fn undo(&mut self) {
+        if let Some(job) = self.history.undo(&self.behavior.project.job) {
+            self.show_job(job);
+        }
+    }
+
+    /// Does the last undone edit again.
+    pub fn redo(&mut self) {
+        if let Some(job) = self.history.redo(&self.behavior.project.job) {
+            self.show_job(job);
+        }
+    }
+
+    /// Whether the program differs from what was last saved.
+    #[must_use]
+    pub fn unsaved(&self) -> bool {
+        self.history.unsaved(&self.behavior.project.job)
+    }
+
+    /// Puts a job from the history in place and redraws the node editor, keeping the positions.
+    fn show_job(&mut self, job: visioncore::Job) {
+        let positions = self.behavior.graph.positions();
+        self.behavior.project.job = job;
+        self.behavior
+            .graph
+            .rebuild(&self.behavior.project, &positions);
+        if self
+            .behavior
+            .graph
+            .selected
+            .is_some_and(|id| !self.behavior.project.job.graph.nodes.contains_key(&id))
+        {
+            self.behavior.graph.selected = None;
+        }
     }
 
     /// The program being edited.
@@ -367,6 +415,37 @@ impl Studio {
         }
     }
 
+    /// Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, Ctrl+S. Not while a text field has the keyboard, where
+    /// Ctrl+Z belongs to the field.
+    fn shortcuts(&mut self, ui: &egui::Ui) {
+        if ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (undo, redo, save) = ui.input_mut(|input| {
+            let ctrl = egui::Modifiers::COMMAND;
+            let shifted = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+            // The shifted combination is taken first so it is not read as a plain Ctrl+Z.
+            let redo =
+                input.consume_key(shifted, egui::Key::Z) | input.consume_key(ctrl, egui::Key::Y);
+            let undo = input.consume_key(ctrl, egui::Key::Z);
+            (undo, redo, input.consume_key(ctrl, egui::Key::S))
+        });
+        if undo {
+            self.undo();
+        }
+        if redo {
+            self.redo();
+        }
+        if save {
+            if self.behavior.folder.is_some() {
+                let saved = self.save_project();
+                self.report(saved);
+            } else {
+                self.dialog = Some(self.dialog_for(DialogKind::SaveAs));
+            }
+        }
+    }
+
     /// The colors in use.
     #[must_use]
     pub const fn palette(&self) -> &Palette {
@@ -409,6 +488,22 @@ impl Studio {
                     }
                     ui.separator();
                     let _ = ui.button("Quit");
+                });
+                ui.menu_button("Edit", |ui| {
+                    if ui
+                        .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
+                        .clicked()
+                    {
+                        self.undo();
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
+                        .clicked()
+                    {
+                        self.redo();
+                        ui.close();
+                    }
                 });
                 ui.menu_button("View", |ui| {
                     if ui.button("Dark theme").clicked() {
@@ -455,6 +550,21 @@ impl Studio {
                 self.tree.ui(&mut self.behavior, ui);
             });
         self.show_dialog(ui);
+        self.shortcuts(ui);
+        let pointer_down = ui.input(|input| input.pointer.any_down());
+        self.history
+            .observe(&self.behavior.project.job, pointer_down);
+        let title = format!(
+            "{}{} - VisionCraft studio",
+            if self.unsaved() { "* " } else { "" },
+            self.behavior.project.job.name
+        );
+        // Only when it changes: a viewport command makes the window repaint.
+        if title != self.title {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
         let lines = self.behavior.runtimes.take_messages();
         self.behavior.log.extend(lines);
     }

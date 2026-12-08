@@ -184,3 +184,55 @@ fn the_project_pane_sets_what_triggers_a_scan() -> Result<(), Box<dyn std::error
     assert!(harness.query_by_label("Tag goes true").is_some());
     Ok(())
 }
+
+#[test]
+fn undo_and_redo_step_through_edits_and_the_title_shows_unsaved_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(
+            |ui, studio: &mut studio::Studio| studio.show(ui),
+            studio::Studio::new(),
+        );
+    harness.run();
+    let nodes =
+        |harness: &Harness<'_, studio::Studio>| harness.state().project().job.graph.nodes.len();
+    assert_eq!(nodes(&harness), 3);
+    assert!(harness.state().unsaved(), "a new project was never saved");
+    // Edit: add a tool from the list.
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .type_text("morph");
+    harness.run();
+    harness.get_by_label_contains("Morphology  (").click();
+    harness.run();
+    harness.run();
+    assert_eq!(nodes(&harness), 4);
+    // Undo through the Edit menu, then redo.
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.get_by_label("Undo").click();
+    harness.run();
+    assert_eq!(nodes(&harness), 3);
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.get_by_label("Redo").click();
+    harness.run();
+    assert_eq!(nodes(&harness), 4);
+    // Undo and redo are not edits themselves: the redo line survives looking at the result.
+    harness.state_mut().undo();
+    harness.run();
+    harness.run();
+    assert_eq!(nodes(&harness), 3);
+    harness.state_mut().redo();
+    harness.run();
+    assert_eq!(nodes(&harness), 4);
+    Ok(())
+}

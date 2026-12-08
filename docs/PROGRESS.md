@@ -341,6 +341,15 @@ non-commercial datasets). Nothing is fetched yet.
   first and run again when next needed. `Executor::device_bytes()` reports the held bytes. A host
   that keeps scan results (events, viewers) keeps those images alive too: they are not counted.
 
+- Real images: `testdata/` holds three CC0 photographs from Wikimedia Commons (washers, coins, a
+  circuit board; sources and licences in `testdata/README.md`, read from the Commons metadata).
+  `testkit::real_gray(name, width)` loads one. `vision-gpu/tests/real_images.rs` cuts a template out
+  of each photograph, turns and resizes the whole photograph by a known angle and scale, and checks
+  that both pattern matches, on the CPU and the GPU, find the template at the exact place, angle
+  and scale. They do. Add photos of real parts when the maintainer has some. The root `Cargo.toml`
+  builds `vision-ops`, `vision-gpu` and the dependencies optimised in debug builds, because these
+  tests were 63 s without it and are 10 s with it.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

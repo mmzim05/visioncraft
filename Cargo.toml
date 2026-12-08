@@ -29,3 +29,14 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 expect_used = "warn"
+
+# The image search and the GPU code are slow without optimisation, and the tests run them on
+# real photographs: build them (and the libraries they use) optimised even in debug builds.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.vision-ops]
+opt-level = 3
+
+[profile.dev.package.vision-gpu]
+opt-level = 3

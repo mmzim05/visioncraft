@@ -48,7 +48,7 @@ so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools
 | #6 | `tool-api` | Done. Follow-ups in #31. |
 | #7 | `visioncore` | Done, see below. |
 | #8 | Executor | Done, see below. |
-| #9 | Tags | Done, see below. One decision needs the user (see below). |
+| #9 | Tags | Done, see below. |
 | #10 | `vision-ops` and Tier 1 tools | In progress, see below. |
 | #11 | Package store | Started: content-addressed store, manifests, delta, activation, history, log, bundles. See below. |
 | #13 | Drivers | Started: contract, device holder, file and folder camera, acquire tool. See below. |
@@ -136,9 +136,8 @@ In `crates/visioncore/src/tags.rs` and `types.rs`.
 - `carry_over`: retentive values kept across a deploy, by id and then by path and type.
 - Validation now checks tag bindings, tag writes, the tag table and user types.
 
-**Needs the user:** DESIGN.md said writes are published at the end of a scan but not how a
-node writes a tag. I added a `writes` map on the node (output name to tag) and recorded it
-in DESIGN.md as "to be confirmed". Reversible: it is one field on `Node`.
+**Decided by the user (2026-12-07):** a node writes tags through its own `writes` map
+(output name to tag). There is no separate Write Tag node. Recorded in DESIGN.md.
 
 Not done: statics, temps and constants of function blocks (the tag-like sections of a
 block interface), tag permissions and address mappings (runtime, #12 and #13).

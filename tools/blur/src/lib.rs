@@ -223,6 +223,7 @@ mod tests {
                 assert!(worst <= 1, "{params:?}: {worst}");
             }
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

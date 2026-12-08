@@ -241,6 +241,7 @@ mod tests {
                 assert_eq!(cpu.values.point("offset")?, gpu.values.point("offset")?);
             }
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

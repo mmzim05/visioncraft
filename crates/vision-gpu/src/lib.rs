@@ -9,6 +9,7 @@
 //! Raspberry Pi: f32 only, storage buffers, workgroups of at most 256 invocations, no
 //! subgroup operations. See DESIGN.md, GPU-first execution.
 
+mod blobs;
 mod context;
 mod correlate;
 mod environment;
@@ -22,6 +23,7 @@ mod shape;
 #[doc(hidden)]
 pub mod testing;
 
+pub use blobs::BlobStats;
 pub use context::{Gpu, Preference};
 pub use correlate::match_zncc_pose;
 pub use environment::GpuOnly;

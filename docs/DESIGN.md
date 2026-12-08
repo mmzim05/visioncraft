@@ -240,6 +240,20 @@ first, and it must be very fast.
 - **Determinism.** GPU floating-point results can differ slightly between adapters and from
   the CPU. Tests compare with a tolerance. The kernels are tested on lavapipe in CI, so no
   hardware is needed there.
+- **When the GPU is used.** A tool uses the GPU whenever that is faster, and the CPU when that
+  is. Pixel-sized work always runs on the GPU. Work on a few numbers (math, compare, logic,
+  transform, fixture, calibrate, fit, region) stays on the CPU: a GPU launch costs more than
+  the work. A tool that samples a few thousand points (the edge tools, region statistics) uses
+  the GPU when its image is already there, because reading the picture back would cost more
+  than the CPU spends measuring it. A tool that gets an image from the host (a camera, a file)
+  and measures only a little of it stays on the CPU. Measure before deciding: threshold on a
+  host image was slower on the GPU in one test (0.8 ms against 0.6 ms) because of the copy in
+  and out, and is kept there because in a chain the copies disappear.
+- **The GPU path is never silent.** A tool falls back to the CPU when its GPU path fails. That
+  must not hide a broken kernel, so the GPU keeps a log of every error it reported
+  (`Gpu::error_log`) and every test that compares a tool's GPU result with its CPU result checks
+  that the log is empty. (Before this check, the blob tool's kernel was invalid and its test
+  passed on the fallback.)
 - **Order of work.** Foundation first (`vision-gpu`, device images, budget), then pattern
   match (edge-based and correlation), then the filters, morphology, Sobel, resize, rotate and
   the rest. Training and AI nodes use Burn, which has its own wgpu device: sharing buffers

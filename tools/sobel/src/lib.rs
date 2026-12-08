@@ -155,6 +155,7 @@ mod tests {
             let worst = largest_difference(cpu.values.image("image")?, gpu.values.image("image")?)?;
             assert!(worst <= 1, "{worst}");
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

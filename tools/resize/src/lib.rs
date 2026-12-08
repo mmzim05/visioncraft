@@ -187,6 +187,7 @@ mod tests {
                 }
             }
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

@@ -224,6 +224,7 @@ mod tests {
         {
             assert!(x.distance_to(y) < 0.05, "{x:?} {y:?}");
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

@@ -263,6 +263,7 @@ mod tests {
             a.a.distance_to(b.a) < 0.3 && a.b.distance_to(b.b) < 0.3,
             "{a:?} {b:?}"
         );
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

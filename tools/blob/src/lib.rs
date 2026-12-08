@@ -5,10 +5,11 @@ use std::sync::Arc;
 use image::Luma;
 use imageproc::region_labelling::{Connectivity, connected_components};
 use tool_api::{
-    Blob, Descriptor, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
-    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Blob, Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape,
+    ParamKind, ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::to_gray8;
 
 /// The tool id.
@@ -86,7 +87,9 @@ struct Accumulator {
     border: u64,
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+/// The measurements of every connected set of foreground pixels, in the order of their first
+/// pixel, found on the CPU.
+fn sets_on_cpu(inputs: &Values, params: &Params) -> Result<Vec<Accumulator>, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let level = u8::try_from(params.integer("threshold")?)
         .map_err(|_| ToolError::Failed("threshold out of range".to_owned()))?;
@@ -136,9 +139,48 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
             entry.border += 1;
         }
     }
+    Ok(found.into_values().collect())
+}
+
+/// The same measurements, found on the GPU.
+fn sets_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<Vec<Accumulator>, ToolError> {
+    let level = u8::try_from(params.integer("threshold")?)
+        .map_err(|_| ToolError::Failed("threshold out of range".to_owned()))?;
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let found = gpu.blobs(
+        &gray,
+        level,
+        params.text("polarity")? == "dark",
+        params.text("connectivity")? != "4",
+    )?;
+    Ok(found
+        .into_iter()
+        .map(|blob| Accumulator {
+            area: blob.area,
+            sum_x: blob.sum_x,
+            sum_y: blob.sum_y,
+            min_x: blob.min_x,
+            min_y: blob.min_y,
+            max_x: blob.max_x,
+            max_y: blob.max_y,
+            border: blob.border,
+        })
+        .collect())
+}
+
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    let found = match Gpu::from_environment(environment) {
+        Some(gpu) => sets_on_gpu(gpu, inputs, params).or_else(|_| sets_on_cpu(inputs, params))?,
+        None => sets_on_cpu(inputs, params)?,
+    };
     let min_area = u64::try_from(params.integer("min_area")?).unwrap_or(1);
     let mut blobs: Vec<Blob> = found
-        .values()
+        .iter()
         .filter(|blob| blob.area >= min_area)
         .map(|blob| {
             let (w, h) = (
@@ -180,7 +222,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -254,6 +296,45 @@ mod tests {
                 .integer("count")?,
             2
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        // The synthetic scene and a real photograph, at several thresholds.
+        let (width, height, pixels) = testkit::real_gray("coins.jpg", 640);
+        let photo = Image::from_u8(width, height, Layout::Mono, pixels)?;
+        let pictures = [testkit::scene(), testkit::binary_scene(), photo];
+        for picture in &pictures {
+            for (polarity, connectivity, threshold, min_area) in [
+                ("bright", "8", 128, 1),
+                ("dark", "8", 100, 5),
+                ("bright", "4", 90, 1),
+                ("dark", "4", 140, 20),
+            ] {
+                let params = Params::new()
+                    .with("polarity", ParamValue::Choice(polarity.to_owned()))
+                    .with("connectivity", ParamValue::Choice(connectivity.to_owned()))
+                    .with("threshold", ParamValue::Integer(threshold))
+                    .with("min_area", ParamValue::Integer(min_area));
+                for inputs in vision_gpu::testing::pictures(env.gpu(), "image", picture)? {
+                    let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                    let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                    assert_eq!(
+                        cpu.values.integer("count")?,
+                        gpu.values.integer("count")?,
+                        "{polarity} {connectivity} {threshold}"
+                    );
+                    assert_eq!(
+                        cpu.values.get("blobs"),
+                        gpu.values.get("blobs"),
+                        "{polarity} {connectivity} {threshold}"
+                    );
+                }
+            }
+        }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

@@ -293,6 +293,7 @@ mod tests {
             assert!(x.position.distance_to(y.position) < 0.05, "{x:?} {y:?}");
             assert_eq!(x.rising, y.rising);
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

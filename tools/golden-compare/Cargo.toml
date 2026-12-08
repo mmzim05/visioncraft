@@ -11,7 +11,11 @@ publish = false
 [dependencies]
 image = { version = "0.25", default-features = false }
 tool-api.workspace = true
+vision-gpu.workspace = true
 vision-ops.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
 
 [lints]
 workspace = true

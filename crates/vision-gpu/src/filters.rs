@@ -47,14 +47,16 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 
 const HISTOGRAM: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
-@group(0) @binding(1) var<storage, read_write> bins: array<atomic<u32>>;
-struct Params { count: u32 }
-@group(0) @binding(2) var<uniform> p: Params;
+@group(0) @binding(1) var<storage, read> mask: array<u32>;
+@group(0) @binding(2) var<storage, read_write> bins: array<atomic<u32>>;
+struct Params { count: u32, masked: u32 }
+@group(0) @binding(3) var<uniform> p: Params;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = gid.y * (groups.x * 64u) + gid.x;
     if (i >= p.count) { return; }
+    if (p.masked == 1u && ((mask[i / 4u] >> ((i % 4u) * 8u)) & 1u) == 0u) { return; }
     atomicAdd(&bins[u32(src[i])], 1u);
 }
 ";
@@ -342,6 +344,28 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+/// Golden-image comparison: how far a pixel is outside the golden image's lowest and highest
+/// value nearby, as a difference image and a black and white defect image.
+const GAP: &str = r"
+@group(0) @binding(0) var<storage, read> image: array<f32>;
+@group(0) @binding(1) var<storage, read> low: array<f32>;
+@group(0) @binding(2) var<storage, read> high: array<f32>;
+@group(0) @binding(3) var<storage, read_write> difference: array<f32>;
+@group(0) @binding(4) var<storage, read_write> defects: array<f32>;
+struct Params { count: u32, threshold: f32 }
+@group(0) @binding(5) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.count) { return; }
+    var gap = max(low[i] - image[i], 0.0);
+    if (image[i] > high[i]) { gap = image[i] - high[i]; }
+    difference[i] = gap;
+    defects[i] = select(0.0, 255.0, gap > p.threshold);
+}
+";
+
 /// The taps of a Gaussian of standard deviation `sigma`, as `imageproc` builds them: a radius
 /// of twice the sigma rounded up, normalised to a sum of one.
 fn gaussian_taps(sigma: f32) -> Vec<f32> {
@@ -438,14 +462,34 @@ impl Gpu {
     ///
     /// [`GpuError::Invalid`] when `gray` is not 8-bit mono.
     pub fn histogram(&self, gray: &GpuImage) -> Result<[u32; 256], GpuError> {
+        self.histogram_of(gray, None)
+    }
+
+    /// How many of the pixels where `mask` is true have each gray value. `mask` has one entry
+    /// per pixel, row by row.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `gray` is not 8-bit mono or the mask has the wrong size.
+    pub fn histogram_of(
+        &self,
+        gray: &GpuImage,
+        mask: Option<&[bool]>,
+    ) -> Result<[u32; 256], GpuError> {
         Self::require_mono8(gray)?;
-        let bins = self.storage(256 * 4);
         let count = gray.width() * gray.height();
+        if mask.is_some_and(|mask| mask.len() != count as usize) {
+            return Err(GpuError::Invalid("the mask has the wrong size".to_owned()));
+        }
+        let bytes: Vec<u8> =
+            mask.map_or_else(Vec::new, |mask| mask.iter().map(|m| u8::from(*m)).collect());
+        let mask_buffer = self.storage_from(&bytes);
+        let bins = self.storage(256 * 4);
         self.run(
             "histogram",
             HISTOGRAM,
-            &[&gray.buffer, &bins],
-            bytemuck::cast_slice(&[count]),
+            &[&gray.buffer, &mask_buffer, &bins],
+            bytemuck::cast_slice(&[count, u32::from(mask.is_some())]),
             u64::from(count),
         );
         let bytes = self.read(&bins, 256 * 4)?;
@@ -793,5 +837,87 @@ impl Gpu {
             u64::from(pixels),
         );
         Ok(out)
+    }
+
+    /// The lowest (`take_min`) or highest gray value within `radius` pixels of every pixel, in
+    /// a square window cut off at the image border.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `gray` is not 8-bit mono.
+    pub fn window_extremum(
+        &self,
+        gray: &GpuImage,
+        radius: u32,
+        take_min: bool,
+    ) -> Result<GpuImage, GpuError> {
+        Self::require_mono8(gray)?;
+        let count = u64::from(gray.width()) * u64::from(gray.height());
+        let mut current = gray.clone();
+        for shape in [0_u32, 1] {
+            let next = self.create_image(gray.width(), gray.height(), mono8())?;
+            self.run(
+                "morphology",
+                MORPH,
+                &[&current.buffer, &next.buffer],
+                bytemuck::cast_slice(&[
+                    gray.width(),
+                    gray.height(),
+                    radius,
+                    shape,
+                    u32::from(take_min),
+                ]),
+                count,
+            );
+            current = next;
+        }
+        Ok(current)
+    }
+
+    /// Compares an image with a golden image of the same size. A pixel's difference is how far
+    /// it is above the highest or below the lowest golden value within `tolerance` pixels; it is
+    /// a defect when that is more than `threshold`. Returns the difference image and the defect
+    /// image (255 where there is a defect).
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when an image is not 8-bit mono or the sizes differ.
+    pub fn compare_golden(
+        &self,
+        image: &GpuImage,
+        golden: &GpuImage,
+        tolerance: u32,
+        threshold: u8,
+    ) -> Result<(GpuImage, GpuImage), GpuError> {
+        Self::require_mono8(image)?;
+        Self::require_mono8(golden)?;
+        if (image.width(), image.height()) != (golden.width(), golden.height()) {
+            return Err(GpuError::Invalid(format!(
+                "the images differ in size: {}x{} and {}x{}",
+                image.width(),
+                image.height(),
+                golden.width(),
+                golden.height()
+            )));
+        }
+        let low = self.window_extremum(golden, tolerance, true)?;
+        let high = self.window_extremum(golden, tolerance, false)?;
+        let difference = self.create_image(image.width(), image.height(), mono8())?;
+        let defects = self.create_image(image.width(), image.height(), mono8())?;
+        let count = image.width() * image.height();
+        self.run(
+            "golden_gap",
+            GAP,
+            &[
+                &image.buffer,
+                &low.buffer,
+                &high.buffer,
+                &difference.buffer,
+                &defects.buffer,
+            ],
+            bytemuck::cast_slice(&[count, f32::from(threshold).to_bits()]),
+            u64::from(count),
+        );
+        Ok((difference, defects))
     }
 }

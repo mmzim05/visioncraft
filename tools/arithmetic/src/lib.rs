@@ -200,6 +200,7 @@ mod tests {
                 assert_eq!(worst, 0, "{operation}");
             }
         }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

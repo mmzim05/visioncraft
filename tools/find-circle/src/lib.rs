@@ -290,6 +290,7 @@ mod tests {
             a.center.distance_to(b.center) < 0.3 && (a.radius - b.radius).abs() < 0.3,
             "{a:?} {b:?}"
         );
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

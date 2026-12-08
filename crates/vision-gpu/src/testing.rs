@@ -61,3 +61,19 @@ pub fn pictures(gpu: &Gpu, name: &str, mono: &Image) -> Result<Vec<Values>, Tool
         Values::new().with(name, Gpu::value(gpu.upload(mono)?)),
     ])
 }
+
+/// Fails when the GPU has reported an error since it was opened. The tools fall back to the
+/// CPU when the GPU path fails, so a test that compares a tool's GPU result with its CPU result
+/// calls this to know the result really came from the GPU.
+///
+/// # Errors
+///
+/// The messages of the errors the GPU reported.
+pub fn assert_gpu_was_clean(gpu: &Gpu) -> Result<(), String> {
+    let log = gpu.error_log();
+    if log.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the GPU reported errors: {}", log.join("; ")))
+    }
+}

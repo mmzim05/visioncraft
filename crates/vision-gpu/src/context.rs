@@ -24,6 +24,7 @@ pub struct Gpu {
     info: Arc<wgpu::AdapterInfo>,
     pipelines: Arc<Mutex<HashMap<&'static str, wgpu::ComputePipeline>>>,
     errors: Arc<Mutex<Vec<String>>>,
+    log: Arc<Mutex<Vec<String>>>,
 }
 
 /// Invocations per workgroup in every one-dimensional kernel.
@@ -63,11 +64,18 @@ impl Gpu {
         // wgpu would panic on a validation error. Keep it instead, and report it as an error
         // the next time the result is read back.
         let errors = Arc::new(Mutex::new(Vec::new()));
-        let sink = Arc::clone(&errors);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (sink, record) = (Arc::clone(&errors), Arc::clone(&log));
         device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-            sink.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(error.to_string());
+            let message = match &error {
+                wgpu::Error::Validation { description, .. } => description.clone(),
+                other => other.to_string(),
+            };
+            for list in [&sink, &record] {
+                list.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(message.clone());
+            }
         }));
         Ok(Self {
             device,
@@ -75,6 +83,7 @@ impl Gpu {
             info: Arc::new(info),
             pipelines: Arc::new(Mutex::new(HashMap::new())),
             errors,
+            log,
         })
     }
 
@@ -117,6 +126,17 @@ impl Gpu {
     pub fn run_for_test(&self, name: &'static str, source: &str, images: &[&crate::GpuImage]) {
         let buffers: Vec<&wgpu::Buffer> = images.iter().map(|image| &*image.buffer).collect();
         self.run(name, source, &buffers, &[], 1);
+    }
+
+    /// Every error the GPU has reported since it was opened, kept even after it was returned
+    /// to a caller. A tool that falls back to the CPU after a GPU error hides it; a test reads
+    /// this to see that the GPU path really ran.
+    #[must_use]
+    pub fn error_log(&self) -> Vec<String> {
+        self.log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Takes the errors the GPU reported since the last check.

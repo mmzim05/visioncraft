@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
+    PortType, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -96,7 +97,57 @@ fn envelope(data: &[u8], width: usize, height: usize, radius: usize) -> (Vec<u8>
     (low, high)
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let image = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let golden = gpu.to_gray(&gpu.input(inputs, "golden")?)?;
+    let radius = u32::try_from(params.integer("tolerance")?).unwrap_or(0);
+    let threshold = u8::try_from(params.integer("threshold")?).unwrap_or(u8::MAX);
+    let (difference, defects) = gpu.compare_golden(&image, &golden, radius, threshold)?;
+    // The counts come from the histogram of the difference: a thousand bytes cross, not pictures.
+    let histogram = gpu.histogram(&difference)?;
+    let count: u64 = histogram
+        .iter()
+        .enumerate()
+        .filter(|(level, _)| *level > usize::from(threshold))
+        .map(|(_, pixels)| u64::from(*pixels))
+        .sum();
+    let maximum = histogram
+        .iter()
+        .rposition(|pixels| *pixels > 0)
+        .unwrap_or(0);
+    let pixels = f64::from(image.width()) * f64::from(image.height());
+    Ok(ToolOutput {
+        values: Values::new()
+            .with("difference", Gpu::value(difference))
+            .with("defects", Gpu::value(defects))
+            .with(
+                "defect_pixels",
+                Value::integer(IntKind::ULInt, i128::from(count))?,
+            )
+            .with(
+                "defect_percent",
+                Value::LReal(count as f64 * 100.0 / pixels),
+            )
+            .with("max_difference", Value::LReal(maximum as f64)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let image = to_gray8(inputs.image("image")?)?;
     let golden = to_gray8(inputs.image("golden")?)?;
     if image.dimensions() != golden.dimensions() {
@@ -147,7 +198,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -226,6 +277,65 @@ mod tests {
     fn different_sizes_fail() -> Result<(), ToolError> {
         let small = Image::from_u8(5, 4, Layout::Mono, vec![0; 20])?;
         assert!(compare(small, Params::new()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result_on_a_real_photo() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let (width, height, golden) = testkit::real_gray("pcb.jpg", 640);
+        // The same photograph shifted by one pixel, with a bright patch and a dark patch added.
+        let mut sample = golden.clone();
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let from = (x + 1).min(width as usize - 1);
+                sample[y * width as usize + x] = golden[y * width as usize + from];
+            }
+        }
+        for y in 100..140 {
+            for x in 200..260 {
+                sample[y * width as usize + x] = 250;
+            }
+        }
+        for y in 300..320 {
+            for x in 400..430 {
+                sample[y * width as usize + x] = 3;
+            }
+        }
+        let golden = Image::from_u8(width, height, Layout::Mono, golden)?;
+        let sample = Image::from_u8(width, height, Layout::Mono, sample)?;
+        for (tolerance, threshold) in [(0, 10), (1, 20), (3, 40)] {
+            let params = Params::new()
+                .with("tolerance", ParamValue::Integer(tolerance))
+                .with("threshold", ParamValue::Integer(threshold));
+            for (image, golden) in [
+                (Value::Image(sample.clone()), Value::Image(golden.clone())),
+                (
+                    vision_gpu::Gpu::value(env.gpu().upload(&sample)?),
+                    vision_gpu::Gpu::value(env.gpu().upload(&golden)?),
+                ),
+            ] {
+                let inputs = Values::new().with("image", image).with("golden", golden);
+                let cpu = execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                assert!(cpu.values.integer("defect_pixels")? > 0);
+                for name in ["defect_pixels", "defect_percent", "max_difference"] {
+                    assert_eq!(
+                        cpu.values.get(name),
+                        gpu.values.get(name),
+                        "{name} at {tolerance}"
+                    );
+                }
+                for name in ["difference", "defects"] {
+                    assert_eq!(
+                        cpu.values.image(name)?,
+                        gpu.values.image(name)?,
+                        "{name} at {tolerance}"
+                    );
+                }
+            }
+        }
+        vision_gpu::testing::assert_gpu_was_clean(env.gpu())?;
         Ok(())
     }
 }

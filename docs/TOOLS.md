@@ -6,8 +6,14 @@ same commit that changes a tool's status. The tiers are defined in
 [PLAN.md](PLAN.md) and need extensive testing before they count as done.
 
 Since 2026-12-07 every pixel tool is GPU first with a CPU fallback (DESIGN.md, GPU-first
-execution). The tools below are the CPU implementations, which stay as the fallback and
-the reference. A tool counts as Done only with both.
+execution). The CPU implementations stay as the fallback and the reference. A tool counts as
+Done only with both.
+
+On the GPU (with a test that compares it with the CPU): pattern match (both), threshold, blur
+and sharpen, Sobel, convolve, morphology, rotate and flip, equalize, pixel map, arithmetic, crop,
+resize, convert, blob, golden compare, and, when their image is already on the GPU, region
+statistics, caliper, edge points, find line and find circle. CPU by design (a few numbers, or a
+CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, ID, acquire.
 
 ## Statuses
 

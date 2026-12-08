@@ -361,6 +361,20 @@ non-commercial datasets). Nothing is fetched yet.
   GPU go to the GPU; a few numbers (math, compare, logic, transform, fixture, calibrate, fit, region)
   stay on the CPU because a GPU launch costs more than the work.
 
+- Blob and golden compare on the GPU; region statistics from a masked GPU histogram. Blob uses a
+  parallel union-find (compare-and-swap) and then adds each set up with atomics (sums split into a
+  low byte part and the rest so none overflow; up to 16 million pixels). Measured, 1280 x 960
+  real photo, 756 blobs, end to end including the copy to the GPU: CPU 37.6 ms, GPU 6.4 ms.
+  End-to-end times of other tools, same image, result read back, CPU against GPU with a host
+  input: blur 14.0 / 0.80 ms, convolve 33.5 / 0.55, morphology 2.5 / 0.62, resize 10.3 / 0.55,
+  Sobel 18.9 / 2.7, threshold 0.59 / 0.81 (the copy costs more than the work; kept on the GPU for
+  chains). Kernel-launch timings alone are misleading: the work is asynchronous, so a benchmark
+  must read the result back.
+- Found while doing this: an invalid kernel made a tool fall back to the CPU and its test still
+  passed. `Gpu::error_log` and `vision_gpu::testing::assert_gpu_was_clean` close that hole; use
+  them in every new GPU test. Real GPU drivers and lavapipe both validate with naga, so a kernel
+  that compiles on one compiles on the other.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

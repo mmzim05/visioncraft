@@ -391,19 +391,6 @@ mod tests {
         Ok(())
     }
 
-    /// An environment that offers the software GPU to the tool.
-    struct OnGpu(Gpu);
-
-    impl Environment for OnGpu {
-        fn grab(&self, device: &str, _: &Params) -> Result<Image, ToolError> {
-            Err(ToolError::Failed(format!("no device '{device}'")))
-        }
-
-        fn accelerator(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
-            Some(&self.0)
-        }
-    }
-
     #[test]
     fn the_gpu_and_the_cpu_find_the_same_part() -> Result<(), Box<dyn std::error::Error>> {
         let image = scene(&[((90.0, 60.0), 20.0, 1.2)])?;
@@ -412,13 +399,13 @@ mod tests {
             .with("angle_max", ParamValue::Number(30.0))
             .with("scale_min", ParamValue::Number(0.9))
             .with("scale_max", ParamValue::Number(1.4));
-        let gpu = OnGpu(Gpu::new(vision_gpu::Preference::Software)?);
+        let gpu = vision_gpu::GpuOnly::software()?;
         let on_cpu = Values::new()
             .with("image", Value::Image(image.clone()))
             .with("template", Value::Image(template()?));
         // The same image, already on the GPU as the output of another tool.
         let on_gpu = Values::new()
-            .with("image", Gpu::value(gpu.0.upload(&image)?))
+            .with("image", Gpu::value(gpu.gpu().upload(&image)?))
             .with("template", Value::Image(template()?));
         let cpu = tool_api::execute(tool().as_ref(), &on_cpu, &ranges)?;
         let first = tool_api::execute_in(tool().as_ref(), &on_cpu, &ranges, &gpu)?;
@@ -440,6 +427,7 @@ mod tests {
                 .distance_to(Point::new(90.0, 60.0))
                 < 2.0
         );
+        vision_gpu::testing::assert_gpu_was_clean(gpu.gpu())?;
         Ok(())
     }
 }

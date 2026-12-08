@@ -539,3 +539,70 @@ fn a_plc_over_modbus_starts_a_scan_with_a_coil_and_reads_the_result() -> TestRes
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn devices_set_at_run_time_replace_the_old_ones_and_are_kept_across_a_restart() -> TestResult {
+    use devices::DevicesConfig;
+    let folder = recording("devices")?;
+    let data_dir =
+        std::env::temp_dir().join(format!("runtime-data-devices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let mut drivers = DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    let camera = |path: &Path| CameraConfig {
+        driver: driver_file_camera::ID.to_owned(),
+        version: 1,
+        config: Params::new().with(
+            "path",
+            ParamValue::Text(path.to_string_lossy().into_owned()),
+        ),
+    };
+    let mut config = RuntimeConfig::new(data_dir.clone());
+    config.gpu = GpuChoice::Software;
+    // The runtime starts with no camera: the grab fails.
+    let runtime = Runtime::open(config.clone(), tools()?, &drivers)?;
+    let (job, tag) = program();
+    deploy(&runtime, &job, true)?;
+    let report = runtime.scan_now()?;
+    assert_eq!(report.failed_nodes, 1, "no camera named cam");
+    assert!(runtime.camera_status().is_empty());
+
+    // Set the devices while a program runs: the camera and a Modbus link on a free port.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let wanted = DevicesConfig {
+        cameras: BTreeMap::from([("cam".to_owned(), camera(&folder))]),
+        protocols: vec![ProtocolConfig {
+            driver: driver_modbus_tcp::ID.to_owned(),
+            version: 1,
+            config: Params::new().with("listen", ParamValue::Text(format!("127.0.0.1:{port}"))),
+            mappings: vec![],
+        }],
+    };
+    runtime.set_devices(wanted.clone())?;
+    assert_eq!(runtime.devices_config(), wanted);
+    assert_eq!(
+        runtime.camera_status().get("cam"),
+        Some(&driver_api::DeviceStatus::Connected)
+    );
+    let (links, _) = runtime.links();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].1, driver_api::DeviceStatus::Connected);
+    // The same program now has its camera, and its tag keeps its place across the change.
+    let report = runtime.scan_now()?;
+    assert_eq!(report.failed_nodes, 0, "{:?}", report.first_failure);
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
+    drop(runtime);
+
+    // After a restart the saved devices win over the start-up configuration (which had none).
+    let runtime = Runtime::open(config, tools()?, &drivers)?;
+    assert_eq!(runtime.devices_config(), wanted);
+    assert_eq!(
+        runtime.camera_status().get("cam"),
+        Some(&driver_api::DeviceStatus::Connected)
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

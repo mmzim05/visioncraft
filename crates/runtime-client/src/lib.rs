@@ -229,6 +229,29 @@ pub struct Packages {
     pub history: Vec<String>,
 }
 
+/// Whether a device is usable.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DeviceState {
+    /// Whether the device works.
+    pub connected: bool,
+    /// Why not, when it does not.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// What `GET /api/devices` says.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct DevicesAnswer {
+    /// What the runtime is configured with.
+    pub config: devices::DevicesConfig,
+    /// How each camera is doing, by name.
+    pub camera_status: BTreeMap<String, DeviceState>,
+    /// How each protocol link is doing, in configuration order.
+    pub link_status: Vec<DeviceState>,
+    /// What is wrong with the tag mappings of the running program.
+    pub link_problems: Vec<String>,
+}
+
 /// A connection to one runtime.
 pub struct Client {
     http: Http,
@@ -393,6 +416,44 @@ impl Client {
     /// The call fails.
     pub fn packages(&self) -> Result<Packages, ClientError> {
         self.json(self.request(reqwest::Method::GET, "/api/packages").send()?)
+    }
+
+    /// The devices the runtime is configured with and how each one is doing.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage devices, or the call fails.
+    pub fn devices(&self) -> Result<DevicesAnswer, ClientError> {
+        self.json(self.request(reqwest::Method::GET, "/api/devices").send()?)
+    }
+
+    /// Replaces the devices. The runtime saves them and runs its program again with them.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage devices, or the call fails.
+    pub fn set_devices(&self, wanted: &devices::DevicesConfig) -> Result<(), ClientError> {
+        Self::check(
+            self.request(reqwest::Method::PUT, "/api/devices")
+                .json(wanted)
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// The installed drivers with the schemas of their settings.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage devices, or the call fails.
+    pub fn drivers(&self) -> Result<Vec<driver_api::DriverDescriptor>, ClientError> {
+        #[derive(Deserialize)]
+        struct Drivers {
+            drivers: Vec<driver_api::DriverDescriptor>,
+        }
+        let answer: Drivers =
+            self.json(self.request(reqwest::Method::GET, "/api/drivers").send()?)?;
+        Ok(answer.drivers)
     }
 
     /// Deploys a package: asks which files the runtime lacks, uploads only those, then

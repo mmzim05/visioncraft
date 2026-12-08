@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+devices.workspace = true
+driver-api.workspace = true
 package.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -18,7 +20,9 @@ sha2 = "0.11"
 thiserror.workspace = true
 
 [dev-dependencies]
-driver-api.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+driver-file-camera = { path = "../../drivers/file-camera" }
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 runtime.workspace = true
 service = { path = "../service" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

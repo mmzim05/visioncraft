@@ -21,11 +21,10 @@ fn start(name: &str) -> Result<Server, Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&base);
     let mut config = RuntimeConfig::new(base.join("data"));
     config.gpu = GpuChoice::Off;
-    let runtime = Runtime::open(
-        config,
-        tool_api::Registry::new(),
-        &driver_api::DriverRegistry::new(),
-    )?;
+    let mut drivers = driver_api::DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    let runtime = Runtime::open(config, tool_api::Registry::new(), &drivers)?;
     let app = App::new(runtime, &base.join("data"))?;
     let identity = TlsIdentity::load_or_create(&base.join("tls"), &["localhost".to_owned()])?;
     let fingerprint = identity.fingerprint().to_owned();
@@ -91,6 +90,52 @@ fn a_studio_pins_the_fingerprint_signs_in_and_deploys_a_program() -> Result<(), 
         Err(ClientError::Runtime { status: 409, .. })
     ));
     assert_eq!(client.deploy(&manifest, &objects, true)?, active);
+    // Devices: the installed drivers describe their forms, and the configuration set here is saved
+    // on the runtime and reported back with each device's state.
+    let drivers = client.drivers()?;
+    assert!(
+        drivers
+            .iter()
+            .any(|driver| driver.id == driver_file_camera::ID)
+    );
+    let modbus = drivers
+        .iter()
+        .find(|driver| driver.id == driver_modbus_tcp::ID)
+        .ok_or("the Modbus driver is installed")?;
+    assert_eq!(modbus.addresses.len(), 2, "area and address");
+    assert!(client.devices()?.config.cameras.is_empty());
+    let pictures = std::env::temp_dir().join(format!("client-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&pictures)?;
+    let wanted = devices::DevicesConfig {
+        cameras: std::collections::BTreeMap::from([(
+            "cam".to_owned(),
+            devices::CameraConfig {
+                driver: driver_file_camera::ID.to_owned(),
+                version: 1,
+                config: tool_api::Params::new().with(
+                    "path",
+                    tool_api::ParamValue::Text(pictures.to_string_lossy().into_owned()),
+                ),
+            },
+        )]),
+        protocols: Vec::new(),
+    };
+    client.set_devices(&wanted)?;
+    let answer = client.devices()?;
+    assert_eq!(answer.config, wanted);
+    // An empty folder is a camera that cannot be opened, and the reason says so.
+    assert!(!answer.camera_status["cam"].connected);
+    assert!(
+        answer.camera_status["cam"]
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("no images")),
+        "{answer:?}"
+    );
+    image::GrayImage::new(4, 4).save(pictures.join("a.png"))?;
+    client.set_devices(&wanted)?;
+    assert!(client.devices()?.camera_status["cam"].connected);
+    let _ = std::fs::remove_dir_all(&pictures);
     // Guessing from one address is slowed down whatever names it tries: after six wrong
     // passwords even the right one waits.
     let mut guesser = Client::connect(&server.address, &server.fingerprint)?;

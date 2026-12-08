@@ -44,11 +44,13 @@ pub enum Permission {
     ManageAccounts,
     /// Upgrade the runtime program.
     UpdateRuntime,
+    /// Change the cameras and protocol links, and see their settings.
+    ManageDevices,
 }
 
 impl Permission {
     /// Every permission.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::ViewStatus,
         Self::ReadTags,
         Self::WriteTags,
@@ -62,6 +64,7 @@ impl Permission {
         Self::ViewImages,
         Self::ManageAccounts,
         Self::UpdateRuntime,
+        Self::ManageDevices,
     ];
 }
 

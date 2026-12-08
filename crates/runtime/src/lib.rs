@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use devices::{CameraConfig, Devices, Links, ProtocolConfig};
+use devices::{CameraConfig, Devices, DevicesConfig, Links, ProtocolConfig};
 use driver_api::DriverRegistry;
 use package::{Hash, Store};
 use tool_api::{Image, OverlayItem, Registry, ToolError, Value, Values};
@@ -166,6 +166,8 @@ enum Command {
     Load(Box<Program>, Sender<()>),
     Scan(Sender<Result<ScanReport, RuntimeError>>),
     SetTag(TagId, Value, Sender<Result<(), RuntimeError>>),
+    /// The devices or links were replaced: start the program again with them.
+    Reconfigured(Sender<()>),
     Wake,
     Shutdown,
 }
@@ -192,6 +194,10 @@ pub struct Runtime {
     gpu: Option<Gpu>,
     shared: Arc<Mutex<Shared>>,
     links: Arc<Mutex<Links>>,
+    /// The open cameras; replaced as a whole when the devices are reconfigured.
+    devices: Arc<Mutex<Arc<Devices>>>,
+    drivers: DriverRegistry,
+    devices_config: Mutex<DevicesConfig>,
     commands: Sender<Command>,
     thread: Option<JoinHandle<()>>,
 }
@@ -220,11 +226,18 @@ impl Runtime {
             GpuChoice::Fastest => Gpu::new(Preference::Fastest).ok(),
             GpuChoice::Software => Gpu::new(Preference::Software).ok(),
         };
-        let mut devices = Devices::open(drivers, &config.cameras);
-        if let Some(gpu) = &gpu {
-            devices = devices.with_accelerator(Arc::new(gpu.clone()));
-        }
-        let links = Arc::new(Mutex::new(Links::open(drivers, &config.protocols)));
+        // The devices a user set through the API (saved in the data folder) win over the ones in
+        // the start-up configuration, which only say where to begin.
+        let devices_config = load_devices(&config.data_dir).unwrap_or_else(|| DevicesConfig {
+            cameras: config.cameras.clone(),
+            protocols: config.protocols.clone(),
+        });
+        let devices = Arc::new(Mutex::new(open_devices(
+            drivers,
+            &devices_config.cameras,
+            gpu.as_ref(),
+        )));
+        let links = Arc::new(Mutex::new(Links::open(drivers, &devices_config.protocols)));
         let shared = Arc::new(Mutex::new(Shared {
             state: Some(config.boot_state),
             ..Shared::default()
@@ -233,7 +246,7 @@ impl Runtime {
         let (commands, inbox) = mpsc::channel();
         let thread = {
             let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
-            let links = Arc::clone(&links);
+            let (links, devices) = (Arc::clone(&links), Arc::clone(&devices));
             let retentive_path = config.data_dir.join("retentive.json");
             std::thread::Builder::new()
                 .name("scan".to_owned())
@@ -249,6 +262,9 @@ impl Runtime {
             gpu,
             shared,
             links,
+            devices,
+            drivers: drivers.clone(),
+            devices_config: Mutex::new(devices_config),
             commands,
             thread: Some(thread),
         };
@@ -260,6 +276,45 @@ impl Runtime {
             locked(&runtime.shared).fault = Some(error.to_string());
         }
         Ok(runtime)
+    }
+
+    /// What the runtime is configured to reach.
+    #[must_use]
+    pub fn devices_config(&self) -> DevicesConfig {
+        locked(&self.devices_config).clone()
+    }
+
+    /// Whether each camera is usable right now.
+    #[must_use]
+    pub fn camera_status(&self) -> BTreeMap<String, driver_api::DeviceStatus> {
+        locked(&self.devices).status()
+    }
+
+    /// The installed drivers.
+    #[must_use]
+    pub const fn drivers(&self) -> &DriverRegistry {
+        &self.drivers
+    }
+
+    /// Replaces the cameras and protocol links. The new set is opened first and saved in the data
+    /// folder, so it is still there after a restart; then the running program starts again with
+    /// it. A device that cannot be opened is kept as failed and the others work.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Package`] when the configuration cannot be saved, or
+    /// [`RuntimeError::Stopped`] when the runtime has stopped.
+    pub fn set_devices(&self, wanted: DevicesConfig) -> Result<(), RuntimeError> {
+        save_devices(&self.config.data_dir, &wanted)
+            .map_err(|error| RuntimeError::Package(package::PackageError::Io(error)))?;
+        *locked(&self.devices) = open_devices(&self.drivers, &wanted.cameras, self.gpu.as_ref());
+        *locked(&self.links) = Links::open(&self.drivers, &wanted.protocols);
+        *locked(&self.devices_config) = wanted;
+        let (done, wait) = mpsc::channel();
+        self.commands
+            .send(Command::Reconfigured(done))
+            .map_err(|_| RuntimeError::Stopped)?;
+        wait.recv().map_err(|_| RuntimeError::Stopped)
     }
 
     /// Whether each protocol link is usable, by driver id, and what is wrong with the tag
@@ -422,14 +477,48 @@ impl Drop for Runtime {
 /// Why `serve` returned.
 enum Exit {
     Reload(Box<Program>, Sender<()>),
+    Reconfigured(Sender<()>),
     Shutdown,
+}
+
+/// Opens the cameras, with the GPU as the accelerator the tools may use.
+fn open_devices(
+    drivers: &DriverRegistry,
+    cameras: &BTreeMap<String, CameraConfig>,
+    gpu: Option<&Gpu>,
+) -> Arc<Devices> {
+    let devices = Devices::open(drivers, cameras);
+    Arc::new(match gpu {
+        Some(gpu) => devices.with_accelerator(Arc::new(gpu.clone())),
+        None => devices,
+    })
+}
+
+/// The file where the devices a user set are kept.
+fn devices_path(data_dir: &std::path::Path) -> PathBuf {
+    data_dir.join("devices.json")
+}
+
+fn load_devices(data_dir: &std::path::Path) -> Option<DevicesConfig> {
+    let text = std::fs::read_to_string(devices_path(data_dir)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Writes the devices through a temporary file, so a crash never leaves half a file.
+fn save_devices(data_dir: &std::path::Path, devices: &DevicesConfig) -> std::io::Result<()> {
+    std::fs::create_dir_all(data_dir)?;
+    let path = devices_path(data_dir);
+    let temporary = path.with_extension("tmp");
+    let text = serde_json::to_string_pretty(devices).map_err(std::io::Error::other)?;
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, path)
 }
 
 /// The scan thread: waits for a program, then serves it until another program or a shutdown.
 fn scan_thread(
     inbox: &Receiver<Command>,
     tools: &Arc<Registry>,
-    devices: &Devices,
+    devices_cell: &Arc<Mutex<Arc<Devices>>>,
     links: &Arc<Mutex<Links>>,
     shared: &Arc<Mutex<Shared>>,
     retentive_path: &std::path::Path,
@@ -448,6 +537,10 @@ fn scan_thread(
                 }
                 Ok(Command::SetTag(_, _, reply)) => {
                     let _ = reply.send(Err(RuntimeError::NoProgram));
+                    continue;
+                }
+                Ok(Command::Reconfigured(done)) => {
+                    let _ = done.send(());
                     continue;
                 }
                 Ok(Command::Wake) => continue,
@@ -479,23 +572,37 @@ fn scan_thread(
             shared.frame = None;
         }
         let _ = done.send(());
-        let exit = serve(
-            &job,
-            &mut tags,
-            World {
-                tools,
-                devices,
-                links,
-                inbox,
-                shared,
-                retentive_path,
-            },
-        );
+        // A change of devices restarts the program with them, keeping its tag values.
+        let exit = loop {
+            let devices = Arc::clone(&locked(devices_cell));
+            let exit = serve(
+                &job,
+                &mut tags,
+                World {
+                    tools,
+                    devices: &devices,
+                    links,
+                    inbox,
+                    shared,
+                    retentive_path,
+                },
+            );
+            match exit {
+                Exit::Reconfigured(done) => {
+                    let _ = done.send(());
+                }
+                other => break other,
+            }
+        };
         // Whatever ends this program (a new one, a shutdown), its retentive values are kept.
         let _ = retentive::save(retentive_path, &job, tags.snapshot());
         kept = Some((job, tags.snapshot().clone()));
         match exit {
             Exit::Reload(program, done) => next = Some((program, done)),
+            // The loop above handles a reconfiguration, so it never ends the program.
+            Exit::Reconfigured(done) => {
+                let _ = done.send(());
+            }
             Exit::Shutdown => return,
         }
     }
@@ -703,6 +810,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
         };
         match command {
             Command::Load(program, done) => return Exit::Reload(program, done),
+            Command::Reconfigured(done) => return Exit::Reconfigured(done),
             Command::Scan(reply) => {
                 let _ = reply.send(Ok(run_scan(tags, &mut scans)));
             }

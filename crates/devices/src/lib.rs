@@ -39,6 +39,18 @@ pub struct ProtocolConfig {
     pub mappings: Vec<Mapping>,
 }
 
+/// Everything a runtime is configured to reach: its cameras and its protocol links. This is what
+/// the studio's Devices pane edits.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DevicesConfig {
+    /// The cameras, by the name programs use.
+    #[serde(default)]
+    pub cameras: BTreeMap<String, CameraConfig>,
+    /// The protocol links.
+    #[serde(default)]
+    pub protocols: Vec<ProtocolConfig>,
+}
+
 /// The open protocol links of a runtime.
 pub struct Links {
     slots: Vec<LinkSlot>,

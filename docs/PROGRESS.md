@@ -468,6 +468,20 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Devices set at run time (#12, #13, #17)
+
+`devices::DevicesConfig` (cameras and protocol links) is what the studio's Devices pane edits.
+`Runtime::set_devices(config)` saves it in `<data_dir>/devices.json` (through a temporary file), opens
+the new cameras and links, and restarts the running program with them (tag values stay; a device that
+cannot be opened stays failed and shows its reason). A saved `devices.json` wins over the cameras and
+protocols in `runtime.toml`, which only say where to begin. `Runtime::devices_config`,
+`camera_status`, `drivers` (the `DriverRegistry` is `Clone` now). API: `GET/PUT /api/devices` (config,
+camera and link status, mapping problems) and `GET /api/drivers` (descriptors with their config,
+settings and address schemas), all behind the new `ManageDevices` permission (administrators have
+it). `runtime-client` has `devices`, `set_devices`, `drivers`. Not done: the Devices pane itself,
+rename and delete of a camera while a program uses it, a warning on deploy when the program uses a
+camera the runtime lacks, discovery.
+
 ### Login throttling (#12)
 
 `service::throttle`: every wrong password counts against the account name (`user:<name>`) and the

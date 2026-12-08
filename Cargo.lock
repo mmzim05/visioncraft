@@ -3839,7 +3839,11 @@ dependencies = [
 name = "runtime-client"
 version = "0.0.1"
 dependencies = [
+ "devices",
  "driver-api",
+ "driver-file-camera",
+ "driver-modbus-tcp",
+ "image",
  "package",
  "reqwest",
  "runtime",

@@ -155,7 +155,7 @@ pub trait ProtocolDriver: Send + Sync {
 }
 
 /// The installed drivers, keyed by id and version.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DriverRegistry {
     drivers: std::collections::BTreeMap<(String, u32), std::sync::Arc<dyn CameraDriver>>,
     protocols: std::collections::BTreeMap<(String, u32), std::sync::Arc<dyn ProtocolDriver>>,

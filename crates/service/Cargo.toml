@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 argon2 = "0.6"
+devices.workspace = true
 axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-ring"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 getrandom = "0.4"
@@ -29,8 +30,6 @@ vision-ops.workspace = true
 visioncore.workspace = true
 
 [dev-dependencies]
-devices.workspace = true
-driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
 tool-acquire = { path = "../../tools/acquire" }
 tool-blob = { path = "../../tools/blob" }

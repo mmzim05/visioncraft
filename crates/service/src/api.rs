@@ -43,6 +43,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/roles", post(define_role))
         .route("/api/accounts", post(add_account))
         .route("/api/tokens", post(make_token))
+        .route("/api/devices", get(get_devices).put(put_devices))
+        .route("/api/drivers", get(drivers))
         .with_state(app)
 }
 
@@ -608,4 +610,46 @@ async fn tag_list(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serd
         })
         .collect();
     Ok(Json(serde_json::Value::Array(list)))
+}
+
+/// The devices the runtime is configured with, and how each one is doing.
+async fn get_devices(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageDevices)?;
+    let config = app.runtime.devices_config();
+    let status = |status: driver_api::DeviceStatus| match status {
+        driver_api::DeviceStatus::Connected => serde_json::json!({ "connected": true }),
+        driver_api::DeviceStatus::Disconnected(reason) => {
+            serde_json::json!({ "connected": false, "reason": reason })
+        }
+    };
+    let cameras = app.runtime.camera_status();
+    let (links, link_problems) = app.runtime.links();
+    Ok(Json(serde_json::json!({
+        "config": config,
+        "camera_status": cameras
+            .into_iter()
+            .map(|(name, found)| (name, status(found)))
+            .collect::<BTreeMap<_, _>>(),
+        "link_status": links.into_iter().map(|(_, found)| status(found)).collect::<Vec<_>>(),
+        "link_problems": link_problems,
+    })))
+}
+
+/// Replaces the devices. They are saved on the runtime and the running program starts again with
+/// them.
+async fn put_devices(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Json(wanted): Json<devices::DevicesConfig>,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageDevices)?;
+    blocking(&app, move |app| Ok(app.runtime.set_devices(wanted)?)).await?;
+    Ok(Json(serde_json::json!({ "saved": true })))
+}
+
+/// The installed drivers with the schemas of their settings, so a studio can build the forms.
+async fn drivers(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ManageDevices)?;
+    let list: Vec<&driver_api::DriverDescriptor> = app.runtime.drivers().descriptors().collect();
+    Ok(Json(serde_json::json!({ "drivers": list })))
 }

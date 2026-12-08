@@ -438,8 +438,10 @@ The workspace `rust-version` is now 1.87 (a security fix in `ctutils` needs it).
 
 ### Studio (#15, started)
 
-`crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.95 because eframe 0.38
-needs it; the rest of the workspace stays at 1.87). eframe 0.38 uses wgpu 30, the same as `vision-gpu`.
+`crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.92 because egui-snarl 0.13
+needs it; the rest of the workspace stays at 1.87). It is on egui and eframe **0.37**, not 0.38: the
+node editor `egui-snarl` 0.13 only supports 0.37. Both use wgpu 30, the same as `vision-gpu`.
+Move to 0.38 when snarl does.
 `Studio::show(ui)` draws one frame (so tests draw it headless): a menu bar and an `egui_tiles` tree of
 panes (Tools, Project, Image, Nodes, Properties, Log, Tags), Blender-style splitting and docking by the
 tile tree, a blue dark and a blue light theme (`Palette`), the tool list from `visiontools`. The

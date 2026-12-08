@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "name": "Count blobs",
+  "on_failure": "NoValue",
+  "trigger": "Manual",
+  "types": {},
+  "tags": {
+    "folders": {},
+    "tags": {
+      "66b86265-1839-4dc6-9a83-8c87c347ff01": {
+        "id": "66b86265-1839-4dc6-9a83-8c87c347ff01",
+        "name": "Blob count",
+        "folder": null,
+        "data_type": {
+          "Scalar": {
+            "Integer": "DInt"
+          }
+        },
+        "retentive": false,
+        "initial": null,
+        "comment": ""
+      }
+    }
+  },
+  "blocks": {},
+  "graph": {
+    "nodes": {
+      "56cf231e-e4c5-4346-9b77-97b946446c98": {
+        "id": "56cf231e-e4c5-4346-9b77-97b946446c98",
+        "name": "Threshold",
+        "enabled": {
+          "source": "Literal",
+          "value": true
+        },
+        "on_failure": null,
+        "writes": {},
+        "kind": {
+          "Tool": {
+            "tool": "vision.threshold",
+            "version": 1,
+            "inputs": {
+              "image": {
+                "source": "Wire",
+                "value": {
+                  "node": "7312107c-825b-4b7e-afb4-df8f32882482",
+                  "output": "image"
+                }
+              }
+            },
+            "params": {}
+          }
+        }
+      },
+      "7312107c-825b-4b7e-afb4-df8f32882482": {
+        "id": "7312107c-825b-4b7e-afb4-df8f32882482",
+        "name": "Acquire",
+        "enabled": {
+          "source": "Literal",
+          "value": true
+        },
+        "on_failure": null,
+        "writes": {},
+        "kind": {
+          "Tool": {
+            "tool": "vision.acquire",
+            "version": 1,
+            "inputs": {},
+            "params": {
+              "device": {
+                "source": "Literal",
+                "value": {
+                  "Text": "cam"
+                }
+              }
+            }
+          }
+        }
+      },
+      "c07e58b8-05ef-4280-b457-fba0eaeaa8a3": {
+        "id": "c07e58b8-05ef-4280-b457-fba0eaeaa8a3",
+        "name": "Blob",
+        "enabled": {
+          "source": "Literal",
+          "value": true
+        },
+        "on_failure": null,
+        "writes": {
+          "count": "66b86265-1839-4dc6-9a83-8c87c347ff01"
+        },
+        "kind": {
+          "Tool": {
+            "tool": "vision.blob",
+            "version": 1,
+            "inputs": {
+              "image": {
+                "source": "Wire",
+                "value": {
+                  "node": "56cf231e-e4c5-4346-9b77-97b946446c98",
+                  "output": "image"
+                }
+              }
+            },
+            "params": {}
+          }
+        }
+      }
+    }
+  }
+}

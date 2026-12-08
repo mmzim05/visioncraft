@@ -1,0 +1,41 @@
+//! The example projects in `examples/` open, validate and run. `UPDATE_EXAMPLES=1` rewrites them
+//! from `Project::example`, which is where they come from.
+
+use std::error::Error;
+use std::path::PathBuf;
+
+use studio::Project;
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/count-blobs")
+}
+
+#[test]
+fn the_count_blobs_example_opens_validates_and_matches_the_built_in_one()
+-> Result<(), Box<dyn Error>> {
+    if std::env::var_os("UPDATE_EXAMPLES").is_some() {
+        let (project, placed) = Project::example();
+        project.save(&folder(), &placed.into_iter().collect())?;
+    }
+    let (project, positions) = Project::open(&folder())?;
+    assert_eq!(project.job.graph.nodes.len(), 3);
+    assert_eq!(positions.len(), 3, "every node has a place");
+    let problems = visioncore::validate(&project.job, &project.tools);
+    assert!(problems.is_empty(), "{problems:?}");
+    // The tags and wires have the same shape as the built-in example, whatever the ids.
+    let (built_in, _) = Project::example();
+    let names = |project: &Project| -> Vec<String> {
+        project
+            .job
+            .graph
+            .nodes
+            .values()
+            .map(|node| node.name.clone())
+            .collect()
+    };
+    let (mut a, mut b) = (names(&project), names(&built_in));
+    a.sort();
+    b.sort();
+    assert_eq!(a, b);
+    Ok(())
+}

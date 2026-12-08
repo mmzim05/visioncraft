@@ -696,6 +696,8 @@ close the issue.
 
 ## Log
 
+(Getting started: `docs/GETTING-STARTED.md`; the example project is `examples/count-blobs`, rewritten from `Project::example` with `UPDATE_EXAMPLES=1 cargo test -p studio --test examples`.)
+
 - 2026-12-07: found `tool-api` half written (`lib.rs` named three modules that did not
   exist) and the workspace broken by empty crate directories. Finished the missing
   modules, fixed the workspace, added `deny.toml` and the CI workflow, and cleaned the

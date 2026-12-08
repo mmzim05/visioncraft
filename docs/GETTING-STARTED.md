@@ -1,0 +1,65 @@
+# Getting started with VisionCraft
+
+This page takes you from a clean checkout to a program running on a runtime. It describes what
+works today; `docs/PROGRESS.md` lists what is still missing.
+
+## Build
+
+You need a recent stable Rust (1.88 or newer; the studio needs 1.92) and a C compiler, because the
+TLS library (`ring`) compiles a little C and assembly. Then:
+
+    cargo build --release -p studio -p visioncraft-runtime
+
+This gives `target/release/visioncraft-studio` and `target/release/visioncraft-runtime`.
+
+## Try the studio alone
+
+Start `visioncraft-studio`. It opens with an example program: Acquire, Threshold and Blob. In the
+Project pane, type a folder of pictures into "Picture folder" (the camera named `cam` reads them
+one after the other), then press "Run once" or "Run continuously". The image pane shows the
+result with the overlays the tools drew, the Tags tab shows the blob count, and the Timings tab
+shows how long each node took. Click a node to see its parameters; click a tool in the list to add
+it. Regions, points, lines and circles are edited by dragging their handles on the image.
+
+To open the example project that ships with the repository, use File, Open project..., and type the
+path of `examples/count-blobs`. File, Save as... writes a project folder you can keep in git.
+
+## Run a runtime
+
+Write a `runtime.toml`:
+
+    data_dir = "/var/lib/visioncraft"
+    listen = "0.0.0.0:8443"
+
+    [cameras.cam]
+    driver = "vision.file-camera"
+    version = 1
+
+    [cameras.cam.config]
+    path = { Text = "/home/me/pictures" }
+
+Start `visioncraft-runtime runtime.toml`. It prints the SHA-256 fingerprint of its self-made
+certificate. In the studio, open the Runtimes tab, add the runtime (name and `host:port`), press
+"Fetch fingerprint", compare it with the one the runtime printed, and trust it only if they are the
+same. Then "Create the first account" (the first account is the administrator) and sign in. "Deploy
+program" sends the program and its compiled GPU kernels, "Activate" starts automatic triggers, and
+"Scan now" runs one scan and brings the image, tags and timings back.
+
+The Devices tab edits the runtime's cameras and protocol links. The runtime keeps what you set in
+`devices.json` in its data folder.
+
+## Share results with a PLC
+
+Add a `[[protocols]]` block with the driver `vision.modbus-tcp` (see `docs/PROGRESS.md`, Drivers
+and devices, for the fields), or use the Devices tab. Tags are mapped to coils and registers by
+path; a tag is writable from the PLC only when you mark it so. In the Project pane, set the
+trigger to "Tag goes true" and choose a BOOL tag: a PLC that sets the mapped coil starts a scan and
+reads the result from the registers.
+
+## Safety notes
+
+- The runtime listens on all addresses you give it over HTTPS only; the Modbus server listens on
+  `127.0.0.1:5020` unless you change it, because Modbus has no login.
+- Wrong passwords are slowed down per account and per address. After a crash the runtime starts
+  deactivated until someone acknowledges the crash report.
+- Keep the update signing keys offline; they are never part of the repository.

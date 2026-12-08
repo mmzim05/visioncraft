@@ -1,0 +1,29 @@
+[package]
+name = "visioncraft-runtime"
+description = "The VisionCraft runtime: runs deployed programs and serves the API over HTTPS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "visioncraft-runtime"
+path = "src/main.rs"
+
+[dependencies]
+devices.workspace = true
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+runtime.workspace = true
+serde.workspace = true
+service = { path = "../service" }
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+toml = "0.9"
+tool-api.workspace = true
+visiontools = { path = "../visiontools" }
+
+[lints]
+workspace = true

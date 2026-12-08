@@ -441,6 +441,18 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Runtime program (#12, started)
+
+`crates/visioncraft-runtime`: the binary `visioncraft-runtime [runtime.toml]`. Settings (`Settings`,
+TOML, unknown keys are errors): `data_dir`, `listen` (default `0.0.0.0:8443`), `names` (certificate
+names), `boot_state`, `manual_scans_while_deactivated`, `gpu` (`fastest`/`software`/`off`),
+`[cameras.<name>]` with `driver`, `version` and `[cameras.<name>.config]` (values written as
+`{ Text = "..." }`). It registers every built-in tool and the file-camera driver, opens the
+runtime, makes or loads the certificate under `<data_dir>/tls`, prints the fingerprint and serves
+until Ctrl-C (graceful stop, 10 s). Tried by hand: starts, answers 401 on `/api/status`, serves the
+operator page. Not done: systemd unit and packaging, log output (only stdout and stderr),
+heartbeat, crash reports and a supervisor, GPU budget setting, the rest of the drivers.
+
 ### Studio (#15, started)
 
 `crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.92 because egui-snarl 0.13

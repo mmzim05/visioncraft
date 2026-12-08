@@ -452,6 +452,11 @@ Not done: everything else (project folder, node editor with `egui-snarl`, palett
 from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
 dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).
 
+- CI flake: from 2026-12-07 the `check` job sometimes died with SIGSEGV in a `vision-gpu` test (the
+  lavapipe on the runner, several tests opening software devices at once; it passed and failed on
+  the same code, and never failed locally). The job now runs tests one at a time
+  (`RUST_TEST_THREADS=1`). If it still crashes, share one software device per test binary.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

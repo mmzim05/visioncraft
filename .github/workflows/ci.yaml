@@ -28,7 +28,12 @@ jobs:
       # A runtime has no WGSL parser: vision-gpu must build without its compile feature.
       - run: cargo check -p vision-gpu
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # One test at a time: the software Vulkan driver (lavapipe) of the runner crashed with
+      # SIGSEGV now and then when several tests opened devices at once. Not seen on other mesa
+      # versions, and not reproducible locally.
       - run: cargo test --workspace
+        env:
+          RUST_TEST_THREADS: 1
 
   deny:
     runs-on: ubuntu-latest

@@ -486,6 +486,8 @@ reported. The local camera `cam` reads pictures from a folder (`Studio::with_cam
 example program's Acquire node uses it). Later the local runtime becomes a child process fed over
 the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
 GPU and snapshots the window.
+**Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
+to the program, drawn right of the others and selected, so its parameters show at once.
 **Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic
 JSON) and `job.layout.json` (node positions, apart from the program); writes go to a temporary file
 that then replaces the old one. File menu: New project, Open project..., Save, Save as... The open and

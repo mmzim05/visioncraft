@@ -103,3 +103,40 @@ fn a_node_writes_only_to_a_tag_of_its_output_type() -> Result<(), Box<dyn std::e
     project.set_write(count, "count", None)?;
     Ok(())
 }
+
+#[test]
+fn the_tool_list_searches_and_a_click_adds_the_tool_to_the_program()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(
+            |ui, studio: &mut studio::Studio| studio.show(ui),
+            studio::Studio::new(),
+        );
+    harness.run();
+    assert_eq!(harness.state().project().job.graph.nodes.len(), 3);
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .type_text("morph");
+    harness.run();
+    // The search narrows the list to the matching tool.
+    assert!(harness.query_by_label_contains("Blob  (").is_none());
+    harness.get_by_label_contains("Morphology  (").click();
+    harness.run();
+    assert_eq!(harness.state().project().job.graph.nodes.len(), 4);
+    // The new node is selected: the properties pane shows its tool.
+    assert!(
+        harness
+            .query_all_by_label_contains("Operation")
+            .next()
+            .is_some()
+    );
+    Ok(())
+}

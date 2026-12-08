@@ -92,6 +92,32 @@ impl GraphEditor {
         self.snarl.wires().count()
     }
 
+    /// Adds a node for a tool to the project and draws it to the right of the others.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::EditError::Unknown`] when there is no such tool.
+    pub fn add_tool(
+        &mut self,
+        project: &mut Project,
+        tool_id: &str,
+    ) -> Result<NodeId, crate::EditError> {
+        let node = project.add_tool(tool_id)?;
+        let right = self
+            .snarl
+            .nodes_pos_ids()
+            .map(|(_, position, _)| position.x)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let x = if right.is_finite() {
+            right + 150.0
+        } else {
+            20.0
+        };
+        self.snarl.insert_node(Pos2::new(x, 60.0), node);
+        self.selected = Some(node);
+        Ok(node)
+    }
+
     /// Where each node is, so a layout can be saved.
     #[must_use]
     pub fn positions(&self) -> BTreeMap<NodeId, Pos2> {

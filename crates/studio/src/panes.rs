@@ -43,7 +43,9 @@ impl Pane {
 
 /// How the tile tree draws its panes and tabs.
 pub struct Behavior {
-    tools: Vec<String>,
+    /// Id and list label of each tool, sorted by label.
+    tools: Vec<(String, String)>,
+    tool_filter: String,
     palette: crate::Palette,
     /// The program being edited.
     pub project: crate::Project,
@@ -65,11 +67,16 @@ impl Behavior {
     pub fn new() -> Self {
         let mut registry = tool_api::Registry::new();
         let tools = if visiontools::register_all(&mut registry).is_ok() {
-            let mut names: Vec<String> = registry
+            let mut names: Vec<(String, String)> = registry
                 .descriptors()
-                .map(|descriptor| format!("{}  ({})", descriptor.name, descriptor.category))
+                .map(|descriptor| {
+                    (
+                        descriptor.id.clone(),
+                        format!("{}  ({})", descriptor.name, descriptor.category),
+                    )
+                })
                 .collect();
-            names.sort();
+            names.sort_by(|a, b| a.1.cmp(&b.1));
             names
         } else {
             Vec::new()
@@ -79,6 +86,7 @@ impl Behavior {
         graph.rebuild(&project, &placed.into_iter().collect());
         Self {
             tools,
+            tool_filter: String::new(),
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
             project,
             graph,
@@ -87,6 +95,36 @@ impl Behavior {
             runtimes: crate::Runtimes::default(),
             folder: None,
             tag_values: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// The tool list: a search box, and a click on a tool adds it to the program.
+    fn show_tools(&mut self, ui: &mut egui::Ui) {
+        let label = ui.label("Search tools").id;
+        ui.add(
+            egui::TextEdit::singleline(&mut self.tool_filter)
+                .hint_text("Search")
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label);
+        let filter = self.tool_filter.to_lowercase();
+        let mut add = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (id, name) in &self.tools {
+                if (filter.is_empty() || name.to_lowercase().contains(&filter))
+                    && ui
+                        .selectable_label(false, name)
+                        .on_hover_text("Click to add this tool to the program")
+                        .clicked()
+                {
+                    add = Some(id.clone());
+                }
+            }
+        });
+        if let Some(id) = add
+            && let Err(error) = self.graph.add_tool(&mut self.project, &id)
+        {
+            self.log.push(format!("Cannot add the tool: {error}"));
         }
     }
 
@@ -133,13 +171,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
         egui::Frame::new()
             .inner_margin(8.0)
             .show(ui, |ui| match pane {
-                Pane::Tools => {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        for name in &self.tools {
-                            ui.label(name);
-                        }
-                    });
-                }
+                Pane::Tools => self.show_tools(ui),
                 Pane::NodeEditor => self.graph.show(ui, &mut self.project),
                 Pane::Viewer => self.viewer.show(ui, &self.palette),
                 Pane::Log => {

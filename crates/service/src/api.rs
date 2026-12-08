@@ -45,6 +45,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/tokens", post(make_token))
         .route("/api/devices", get(get_devices).put(put_devices))
         .route("/api/drivers", get(drivers))
+        .route("/api/crashes", get(crashes))
+        .route("/api/crashes/acknowledge", post(acknowledge_crashes))
         .with_state(app)
 }
 
@@ -652,4 +654,37 @@ async fn drivers(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde
     authorize(&app, &headers, Permission::ManageDevices)?;
     let list: Vec<&driver_api::DriverDescriptor> = app.runtime.drivers().descriptors().collect();
     Ok(Json(serde_json::json!({ "drivers": list })))
+}
+
+/// The crash reports nobody has acknowledged, with their text.
+async fn crashes(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::ViewStatus)?;
+    let reports: Vec<serde_json::Value> = app
+        .runtime
+        .crash_reports()
+        .into_iter()
+        .map(|path| {
+            serde_json::json!({
+                "name": path.file_name().map(|name| name.to_string_lossy().into_owned()),
+                "text": runtime::crash::read(&path).unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Json(serde_json::json!({ "reports": reports })))
+}
+
+/// Marks the crash reports as read, so the boot state applies again at the next start. It takes
+/// the same permission as activating the runtime.
+async fn acknowledge_crashes(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::Activate)?;
+    let count = blocking(&app, |app| {
+        app.runtime
+            .acknowledge_crashes()
+            .map_err(|error| ApiError(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+    })
+    .await?;
+    Ok(Json(serde_json::json!({ "acknowledged": count })))
 }

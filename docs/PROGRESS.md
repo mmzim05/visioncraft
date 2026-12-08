@@ -468,6 +468,21 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Crash reports (#12)
+
+`runtime::crash`: `write_report`, `unacknowledged`, `acknowledge`, `note` (the scan thread notes
+"scan N, node [path]" at each node start, so the report says where it was). The `visioncraft-runtime`
+program installs a panic hook: any thread's panic writes `<data_dir>/crashes/crash-<unix seconds>.txt`
+(version, thread, message, location, what the scan was doing, backtrace); a panic in the `scan` thread
+also exits with status 101, because a runtime without its scan thread cannot run its program and a
+supervisor (systemd `Restart=on-failure`, say) must start it again. An unacknowledged report makes
+the next start deactivated whatever the boot state says, with a fault that says why (shown in
+`/api/status` and in the studio's pre-deploy review). API: `GET /api/crashes` (ViewStatus) lists the
+reports with their text, `POST /api/crashes/acknowledge` (Activate) marks them read and clears the
+fault; the next start follows the boot state again. Not done: aborts that no hook sees (stack
+overflow, a fault in native code) need the supervisor process of DESIGN.md, a systemd unit, a
+studio screen for the reports, sending reports anywhere.
+
 ### Devices set at run time (#12, #13, #17)
 
 `devices::DevicesConfig` (cameras and protocol links) is what the studio's Devices pane edits.

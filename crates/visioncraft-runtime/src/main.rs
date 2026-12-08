@@ -22,6 +22,7 @@ async fn main() -> ExitCode {
 
 async fn run(path: &std::path::Path) -> Result<(), StartError> {
     let settings = Settings::load(path)?;
+    install_crash_hook(settings.data_dir.clone());
     let runtime = open_runtime(&settings)?;
     let app = App::new(runtime, &settings.data_dir)?;
     let identity = TlsIdentity::load_or_create(&settings.data_dir.join("tls"), &settings.names)?;
@@ -39,4 +40,42 @@ async fn run(path: &std::path::Path) -> Result<(), StartError> {
     });
     serve_tls(app, settings.listen, &identity, handle).await?;
     Ok(())
+}
+
+/// A panic in any thread writes a crash report. A panic in the scan thread also ends the process:
+/// a runtime whose scan thread is gone cannot run its program, and a supervisor (systemd, for
+/// example) must start it again, which it then does deactivated.
+fn install_crash_hook(data_dir: PathBuf) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        let thread = std::thread::current();
+        let name = thread.name().unwrap_or("unnamed").to_owned();
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "(no message)".to_owned());
+        let report = runtime::crash::CrashInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            when: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs()),
+            thread: name.clone(),
+            message,
+            location: info.location().map_or_else(
+                || "unknown".to_owned(),
+                |place| format!("{}:{}", place.file(), place.line()),
+            ),
+            context: runtime::crash::context(),
+            backtrace: std::backtrace::Backtrace::force_capture().to_string(),
+        };
+        if let Err(error) = runtime::crash::write_report(&data_dir, &report) {
+            eprintln!("visioncraft-runtime: cannot write the crash report: {error}");
+        }
+        if name == "scan" {
+            std::process::exit(101);
+        }
+    }));
 }

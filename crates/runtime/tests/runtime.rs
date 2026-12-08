@@ -606,3 +606,52 @@ fn devices_set_at_run_time_replace_the_old_ones_and_are_kept_across_a_restart() 
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn after_a_crash_the_runtime_boots_deactivated_until_the_reports_are_acknowledged() -> TestResult {
+    let folder = recording("crash")?;
+    let data_dir = std::env::temp_dir().join(format!("runtime-data-crash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let mut config = RuntimeConfig::new(data_dir.clone());
+    config.gpu = GpuChoice::Off;
+    config.boot_state = State::Activated;
+    // A clean start follows the boot state.
+    let runtime = Runtime::open(config.clone(), tools()?, &DriverRegistry::new())?;
+    assert_eq!(runtime.state(), State::Activated);
+    assert!(runtime.fault().is_none());
+    drop(runtime);
+
+    // A crash report is left behind.
+    runtime::crash::write_report(
+        &data_dir,
+        &runtime::crash::CrashInfo {
+            version: "test".to_owned(),
+            when: 1,
+            thread: "scan".to_owned(),
+            message: "boom".to_owned(),
+            location: "somewhere:1".to_owned(),
+            context: "scan 3, node count".to_owned(),
+            backtrace: String::new(),
+        },
+    )?;
+    let runtime = Runtime::open(config.clone(), tools()?, &DriverRegistry::new())?;
+    assert_eq!(
+        runtime.state(),
+        State::Deactivated,
+        "the boot state is not trusted after a crash"
+    );
+    let fault = runtime.fault().ok_or("the crash is a fault")?;
+    assert!(
+        fault.contains("crashed") && fault.contains("acknowledge"),
+        "{fault}"
+    );
+    assert_eq!(runtime.crash_reports().len(), 1);
+    // Acknowledging clears the fault; the next start follows the boot state again.
+    assert_eq!(runtime.acknowledge_crashes()?, 1);
+    assert!(runtime.fault().is_none());
+    drop(runtime);
+    let runtime = Runtime::open(config, tools()?, &DriverRegistry::new())?;
+    assert_eq!(runtime.state(), State::Activated);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

@@ -7,6 +7,7 @@
 //!
 //! The service that wraps this (HTTPS, accounts, the operator page) is a later step.
 
+pub mod crash;
 mod retentive;
 
 use std::collections::BTreeMap;
@@ -238,8 +239,24 @@ impl Runtime {
             gpu.as_ref(),
         )));
         let links = Arc::new(Mutex::new(Links::open(drivers, &devices_config.protocols)));
+        // A program that crashed the runtime does not start running again on its own: after an
+        // unacknowledged crash the runtime boots deactivated, whatever its boot state says.
+        let crashes = crash::unacknowledged(&config.data_dir);
+        let (boot_state, crash_fault) = if crashes.is_empty() {
+            (config.boot_state, None)
+        } else {
+            (
+                State::Deactivated,
+                Some(format!(
+                    "the runtime crashed ({} report(s) in {}): it started deactivated; acknowledge the reports to let the boot state apply again",
+                    crashes.len(),
+                    config.data_dir.join("crashes").display()
+                )),
+            )
+        };
         let shared = Arc::new(Mutex::new(Shared {
-            state: Some(config.boot_state),
+            state: Some(boot_state),
+            fault: crash_fault,
             ..Shared::default()
         }));
         let tools = Arc::new(tools);
@@ -276,6 +293,31 @@ impl Runtime {
             locked(&runtime.shared).fault = Some(error.to_string());
         }
         Ok(runtime)
+    }
+
+    /// The crash reports nobody has acknowledged: their paths.
+    #[must_use]
+    pub fn crash_reports(&self) -> Vec<PathBuf> {
+        crash::unacknowledged(&self.config.data_dir)
+    }
+
+    /// Marks the crash reports as read, which lets the boot state apply again at the next start,
+    /// and clears the fault they caused.
+    ///
+    /// # Errors
+    ///
+    /// A report cannot be renamed.
+    pub fn acknowledge_crashes(&self) -> std::io::Result<usize> {
+        let count = crash::acknowledge(&self.config.data_dir)?;
+        let mut shared = locked(&self.shared);
+        if shared
+            .fault
+            .as_deref()
+            .is_some_and(|fault| fault.starts_with("the runtime crashed"))
+        {
+            shared.fault = None;
+        }
+        Ok(count)
     }
 
     /// What the runtime is configured to reach.
@@ -682,6 +724,9 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
             tags.snapshot(),
             ScanOptions { overlays: true },
             &mut |event| {
+                if let Event::NodeStarted(path) = event {
+                    crash::note(format!("scan {}, node {path:?}", *scans + 1));
+                }
                 if let Event::NodeFinished(report) = event {
                     nodes.push(NodeTiming {
                         path: report.path.clone(),

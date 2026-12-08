@@ -584,3 +584,84 @@ async fn too_many_wrong_passwords_block_the_account_for_a_while_even_for_the_rig
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+#[tokio::test]
+async fn crash_reports_are_listed_and_acknowledged_with_the_activate_permission() -> TestResult {
+    let rig = rig("crashes")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let (_, login) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    let (_, none) = call(&rig, "GET", "/api/crashes", Some(&admin), None).await?;
+    assert_eq!(none["reports"].as_array().map(Vec::len), Some(0));
+    runtime::crash::write_report(
+        &rig.folder.join("data"),
+        &runtime::crash::CrashInfo {
+            version: "test".to_owned(),
+            when: 7,
+            thread: "scan".to_owned(),
+            message: "boom".to_owned(),
+            location: "here:1".to_owned(),
+            context: "scan 1".to_owned(),
+            backtrace: String::new(),
+        },
+    )?;
+    let (_, listed) = call(&rig, "GET", "/api/crashes", Some(&admin), None).await?;
+    assert_eq!(listed["reports"][0]["name"], "crash-7.txt");
+    assert!(
+        listed["reports"][0]["text"]
+            .as_str()
+            .ok_or("text")?
+            .contains("boom")
+    );
+    // A role without Activate may read but not acknowledge.
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "viewer", "permissions": ["view_status"] })),
+    )
+    .await?;
+    call(
+        &rig,
+        "POST",
+        "/api/accounts",
+        Some(&admin),
+        Some(json!({ "name": "eve", "password": "long enough pass", "role": "viewer" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "eve", "password": "long enough pass" })),
+    )
+    .await?;
+    let viewer = login["token"].as_str().ok_or("token")?.to_owned();
+    assert_eq!(
+        call(&rig, "GET", "/api/crashes", Some(&viewer), None)
+            .await?
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &rig,
+            "POST",
+            "/api/crashes/acknowledge",
+            Some(&viewer),
+            None
+        )
+        .await?
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, done) = call(&rig, "POST", "/api/crashes/acknowledge", Some(&admin), None).await?;
+    assert_eq!((status, &done["acknowledged"]), (StatusCode::OK, &json!(1)));
+    let (_, after) = call(&rig, "GET", "/api/crashes", Some(&admin), None).await?;
+    assert_eq!(after["reports"].as_array().map(Vec::len), Some(0));
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

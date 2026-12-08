@@ -312,6 +312,13 @@ non-commercial datasets). Nothing is fetched yet.
   first call also compiles the kernels (44 ms): a runtime should warm them up at start.
   wgpu validation errors are kept and returned as `GpuError` on the next read-back.
 
+- Pattern match (edge-based) on the GPU: `vision_gpu::match_shape` (`vision-gpu/src/shape.rs`):
+  gradient kernel over the GPU pyramid, `shape_scan` and `shape_score` kernels, models built on
+  the CPU with `vision_ops::shape_models` and `place_model`. The tool uses it the same way as the
+  correlation tool. Same answers as the CPU (tests on lavapipe). RTX 4080 SUPER, release,
+  1280 x 960, warm: +-180 deg 12 ms (CPU 24 threads 255 ms), with scale 0.8 to 1.2 64 ms (CPU
+  1.95 s). Both pattern matches are done on the GPU; the other tools are not.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

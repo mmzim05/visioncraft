@@ -155,6 +155,9 @@ pub fn open_runtime(settings: &Settings) -> Result<runtime::Runtime, StartError>
     drivers
         .register_protocol(driver_modbus_tcp::driver())
         .map_err(|error| StartError::Registry(error.to_string()))?;
+    drivers
+        .register_protocol(driver_opcua_server::driver())
+        .map_err(|error| StartError::Registry(error.to_string()))?;
     Ok(runtime::Runtime::open(
         settings.runtime_config(),
         tools,

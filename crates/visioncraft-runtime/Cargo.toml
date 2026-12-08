@@ -18,6 +18,7 @@ driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
 driver-gige-vision = { path = "../../drivers/gige-vision" }
 driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
+driver-opcua-server = { path = "../../drivers/opcua-server" }
 runtime.workspace = true
 serde.workspace = true
 service = { path = "../service" }

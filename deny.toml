@@ -24,6 +24,10 @@ allow = [
 confidence-threshold = 0.9
 
 [advisories]
+# RUSTSEC-2023-0071 (Marvin attack, a timing side channel in RSA decryption) has no fixed release of
+# the `rsa` crate. async-opcua's secure channel uses it, so it only matters to the OPC UA server
+# when a user and password are set. Open decision for the maintainer: see docs/PROGRESS.md.
+ignore = ["RUSTSEC-2023-0071"]
 unmaintained = "workspace"
 
 [bans]

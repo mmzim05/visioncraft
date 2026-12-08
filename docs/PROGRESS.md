@@ -229,6 +229,24 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   Not tested: a real camera (the maintainer has one: first thing to try), packed pixel formats,
   trigger modes, discovery for the Devices pane, GenApi-built settings, network setup (jumbo
   frames, receive buffer, UDP 3956 in the firewall: to document), USB3 Vision.
+- **OPC UA server** (`drivers/opcua-server`, `vision.opcua-server`, on `async-opcua` pinned to `=0.19.0`,
+  MPL-2.0): each mapped tag is a variable `ns=urn:visioncraft;s=<tag path>` under the folder
+  VisionCraft; BOOL, the eight integers, REAL, LREAL and STRING map to the matching OPC UA types; a
+  write needs the mapping's `writable` flag and the right type (wrong type: BadTypeMismatch);
+  reads go through read callbacks and `publish` notifies subscriptions. Config: `listen` (default
+  `127.0.0.1:4840`), `user`, `password` (8 characters at least), `pki_folder` (the server's
+  certificate). **Security default:** loopback only, no security, anonymous. Any other address
+  is refused unless a user and password are set; then the only endpoint is `Basic256Sha256` with
+  signing and encryption and a user token (anonymous and unsecured sessions are refused); client
+  certificates are trusted automatically (the password is what a client must have). The server is built
+  on its own Tokio thread. Tested with the `async-opcua` client: read, write allowed and refused,
+  wrong type, the secured endpoint, refusals of open and short-password configurations. **Open
+  decision for the maintainer:** `cargo deny` reports RUSTSEC-2023-0071 (a timing side channel in
+  RSA decryption, the Marvin attack) in `rsa` 0.9, which `async-opcua` needs and which has no
+  fixed release; it is ignored in `deny.toml` with a comment. It matters only for the secured mode on a
+  network. Options: accept it, keep the OPC UA server on loopback or behind a VPN, or wait for
+  `async-opcua` to move to `rsa` 0.10. Not tested: a real PLC or UaExpert, certificate handling for
+  clients that do not auto-trust, historical access, methods, events.
 - **Protocol links and Modbus TCP** (decided as part of #13): `driver-api` has `ProtocolDriver`
   (opens a `Link`), `Link` (`bind` the mapped tags of the running program with their types,
   `publish` tag values by path, `take_writes`, `status`), `Mapping` (tag path, address, `writable`,

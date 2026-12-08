@@ -1,0 +1,22 @@
+[package]
+name = "driver-opcua-server"
+description = "VisionCraft protocol driver: an OPC UA server that shares tags with a PLC or an HMI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+async-opcua = { version = "=0.19.0", features = ["server"] }
+driver-api.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
+tool-api.workspace = true
+
+[dev-dependencies]
+async-opcua = { version = "=0.19.0", features = ["server", "client"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[lints]
+workspace = true

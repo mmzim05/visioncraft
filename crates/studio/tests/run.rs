@@ -50,6 +50,31 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         "run_once",
         &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
     );
+    // The count the blob node wrote to its tag shows in the tag table.
+    let count = harness
+        .state()
+        .project()
+        .job
+        .tags
+        .tags
+        .values()
+        .find(|tag| tag.name == "Blob count")
+        .map(|tag| tag.id)
+        .ok_or("the example has a Blob count tag")?;
+    let value = harness
+        .state()
+        .tag_values()
+        .get(&count)
+        .map(studio::value_text)
+        .ok_or("the run wrote the tag")?;
+    assert!(value.parse::<i64>()? > 0, "{value}");
+    harness.get_by_label("Tags").click();
+    harness.run();
+    harness.get_by_label(&value);
+    harness.snapshot_options(
+        "run_tags",
+        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
+    );
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

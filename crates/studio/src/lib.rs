@@ -11,6 +11,7 @@ mod panes;
 mod project;
 mod properties;
 mod runtimes;
+mod tags;
 mod theme;
 mod viewer;
 
@@ -19,6 +20,7 @@ pub use panes::Pane;
 pub use project::{EditError, Project};
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
+pub use tags::value_text;
 pub use theme::{Mode, Palette};
 
 use eframe::egui;
@@ -83,6 +85,20 @@ impl Studio {
         self.behavior.viewer.has_image()
     }
 
+    /// The program being edited.
+    #[must_use]
+    pub const fn project(&self) -> &Project {
+        &self.behavior.project
+    }
+
+    /// The tag values the last run left, by tag.
+    #[must_use]
+    pub const fn tag_values(
+        &self,
+    ) -> &std::collections::BTreeMap<visioncore::TagId, tool_api::Value> {
+        &self.behavior.tag_values
+    }
+
     /// The overlay items on show in the image pane.
     #[must_use]
     pub fn overlay(&self) -> &[tool_api::OverlayItem] {
@@ -109,6 +125,7 @@ impl Studio {
         let Some(local) = &self.local else { return };
         match local.run_once(&self.behavior.project) {
             Ok(result) => {
+                self.behavior.tag_values = local.tags();
                 let report = &result.report;
                 let mut line = format!(
                     "Scan {}: {:.1} ms, {} node(s) failed",

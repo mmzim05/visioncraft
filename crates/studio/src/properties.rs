@@ -2,8 +2,8 @@
 //! descriptor.
 
 use eframe::egui::{self, Ui};
-use tool_api::{ParamKind, ParamSpec, ParamValue};
-use visioncore::{Binding, NodeId, NodeKind};
+use tool_api::{Descriptor, ParamKind, ParamSpec, ParamValue, PortType};
+use visioncore::{Binding, DataType, NodeId, NodeKind};
 
 use crate::project::Project;
 
@@ -47,6 +47,59 @@ pub fn show(ui: &mut Ui, project: &mut Project, selected: Option<NodeId>) {
             ui.end_row();
         }
     });
+    writes_section(ui, project, id, &descriptor);
+}
+
+/// Where the outputs of the node go: for each output, the tag it writes to after every scan.
+fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, descriptor: &Descriptor) {
+    let outputs: Vec<_> = descriptor
+        .outputs
+        .iter()
+        .filter(|port| port.port_type != PortType::Image)
+        .collect();
+    if outputs.is_empty() {
+        return;
+    }
+    ui.separator();
+    ui.strong("Write outputs to tags");
+    let mut change = None;
+    egui::Grid::new("writes").num_columns(2).show(ui, |ui| {
+        for port in outputs {
+            let label = ui.label(&port.name).id;
+            let current = project
+                .job
+                .graph
+                .nodes
+                .get(&id)
+                .and_then(|node| node.writes.get(&port.name))
+                .copied();
+            let shown = current
+                .and_then(|tag| project.job.tags.tags.get(&tag))
+                .map_or("(none)", |tag| tag.name.as_str())
+                .to_owned();
+            let combo = egui::ComboBox::from_id_salt(("write", &port.name))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), "(none)").clicked() {
+                        change = Some((port.name.clone(), None));
+                    }
+                    for tag in project.job.tags.tags.values() {
+                        if tag.data_type == DataType::Scalar(port.port_type.clone())
+                            && ui
+                                .selectable_label(current == Some(tag.id), &tag.name)
+                                .clicked()
+                        {
+                            change = Some((port.name.clone(), Some(tag.id)));
+                        }
+                    }
+                });
+            combo.response.labelled_by(label);
+            ui.end_row();
+        }
+    });
+    if let Some((output, tag)) = change {
+        let _ = project.set_write(id, &output, tag);
+    }
 }
 
 /// Draws the editor for one parameter. Returns the new value when the user changed it.

@@ -486,6 +486,13 @@ reported. The local camera `cam` reads pictures from a folder (`Studio::with_cam
 example program's Acquire node uses it). Later the local runtime becomes a child process fed over
 the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
 GPU and snapshots the window.
+**Tag table** (`tags.rs`, the Tags tab): add and delete tags, rename, type (bool, the eight integers,
+REAL, LREAL, STRING, point, line, circle), retentive flag, comment, and the value the last local run
+left in the tag. The Properties pane has "Write outputs to tags": per output of the selected node, a
+combo with the tags of the same type (`Project::set_write` refuses other types, `remove_tag` clears the
+writes that pointed at the tag). The example program writes the blob count to "Blob count".
+Not done: folders, arrays, user types, initial values, live values from a remote runtime, writing a
+tag from the table, import and export.
 **Runtimes pane** (`runtimes.rs`, tab beside Log and Tags): known runtimes saved in
 `~/.config/visioncraft-studio/runtimes.json` (name, `host:port`, pinned fingerprint; passwords are
 never saved). Add a runtime, "Fetch fingerprint", compare it with the one the runtime printed, "Trust

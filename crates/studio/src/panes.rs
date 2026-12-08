@@ -55,6 +55,8 @@ pub struct Behavior {
     pub log: Vec<String>,
     /// The runtimes the studio knows.
     pub runtimes: crate::Runtimes,
+    /// The tag values the last run left.
+    pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
 
 impl Behavior {
@@ -81,6 +83,7 @@ impl Behavior {
             viewer: crate::viewer::ImageViewer::default(),
             log: Vec::new(),
             runtimes: crate::Runtimes::default(),
+            tag_values: std::collections::BTreeMap::new(),
         }
     }
 
@@ -134,6 +137,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 Pane::Properties => {
                     crate::properties::show(ui, &mut self.project, self.graph.selected);
                 }
+                Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
                 Pane::Runtimes => {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         self.runtimes.show(ui, &self.project.job);

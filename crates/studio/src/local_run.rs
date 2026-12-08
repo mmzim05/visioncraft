@@ -67,6 +67,12 @@ impl LocalRun {
         Ok(Self { runtime })
     }
 
+    /// The tag values as of the end of the last scan.
+    #[must_use]
+    pub fn tags(&self) -> std::collections::BTreeMap<visioncore::TagId, tool_api::Value> {
+        self.runtime.tags()
+    }
+
     /// Deploys the project to the runtime and runs one scan.
     ///
     /// # Errors

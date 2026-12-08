@@ -81,3 +81,25 @@ fn the_view_is_built_from_the_job_with_its_wires_and_remembers_positions() {
     assert_eq!(editor.positions(), positions);
     assert_eq!(editor.wire_count(), 2);
 }
+
+#[test]
+fn a_node_writes_only_to_a_tag_of_its_output_type() -> Result<(), Box<dyn std::error::Error>> {
+    use tool_api::{IntKind, PortType};
+    let (mut project, placed) = Project::example();
+    let count = placed[2].0;
+    // The example already writes the blob count to a DINT tag.
+    assert_eq!(project.job.graph.nodes[&count].writes.len(), 1);
+    let real = project.add_tag("Ratio", PortType::Real);
+    assert!(matches!(
+        project.set_write(count, "count", Some(real)),
+        Err(EditError::TagType { .. })
+    ));
+    let other = project.add_tag("Other", PortType::Integer(IntKind::DInt));
+    project.set_write(count, "count", Some(other))?;
+    assert_eq!(project.job.graph.nodes[&count].writes["count"], other);
+    // Removing the tag takes the write with it, so the job never points at a missing tag.
+    project.remove_tag(other);
+    assert!(project.job.graph.nodes[&count].writes.is_empty());
+    project.set_write(count, "count", None)?;
+    Ok(())
+}

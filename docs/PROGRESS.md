@@ -618,6 +618,15 @@ failure message at the top of the Properties pane, and a Timings tab: scan avera
 per second over the last 100 scans, and per node the last, average and largest time (a cached node
 does not count as a run). Not done: stepping and breakpoints, time studies saved to a file,
 percentiles and jitter, trigger-to-result latency, per-node timings from a remote runtime.
+**Workspaces** (`workspace.rs`): View, Save layout as workspace... saves the pane layout under a name in
+`~/.config/visioncraft-studio/workspaces/<name>.json` (names are plain: letters, digits, space, - and
+_); View, Workspaces lists them; the layout of the last session is saved on exit and restored at start
+(`Studio::with_workspaces_dir`). **Themes**: `Palette::from_omarchy` reads an Omarchy `colors.toml`
+(mode, accent, background as the pane color, dark_background or darker_background behind the panes,
+foreground, dark_foreground as quiet text); View, Follow the Omarchy theme reads
+`~/.config/omarchy/current/theme/colors.toml` and re-reads it whenever the file changes. The choice
+is not remembered between sessions yet. Not done: picking a stock theme by name, deleting workspaces
+in the UI, contrast checks on a followed theme, light/dark switching of icons.
 **Undo and redo** (`history.rs`): each edit to the program is a step (a copy of the job, 200 kept);
 a change is noticed by comparing the job with the last one seen once a frame, and a change made while
 the pointer is down waits for the release, so one slider or handle drag is one step. Edit menu (Undo,

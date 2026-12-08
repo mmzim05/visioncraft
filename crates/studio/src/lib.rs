@@ -20,6 +20,7 @@ mod tags;
 mod theme;
 mod timings;
 mod viewer;
+mod workspace;
 
 pub use files::FileError;
 pub use graph_editor::{GraphEditor, type_color};
@@ -28,8 +29,9 @@ pub use project::{EditError, Project};
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
 pub use tags::value_text;
-pub use theme::{Mode, Palette};
+pub use theme::{Mode, Palette, omarchy_colors_path};
 pub use timings::Timings;
+pub use workspace::Workspaces;
 
 use eframe::egui;
 use egui_tiles::{Tiles, Tree};
@@ -45,6 +47,9 @@ pub struct Studio {
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
     dialog: Option<Dialog>,
+    workspaces: Option<Workspaces>,
+    /// The Omarchy colors file being followed, and its modification time when last read.
+    follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     history: history::History,
     /// The window title last sent.
     title: String,
@@ -63,6 +68,7 @@ struct Dialog {
 enum DialogKind {
     Open,
     SaveAs,
+    SaveWorkspace,
 }
 
 impl Studio {
@@ -80,6 +86,8 @@ impl Studio {
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
             dialog: None,
+            workspaces: None,
+            follow_theme: None,
             history,
             title: String::new(),
             continuous: false,
@@ -353,6 +361,82 @@ impl Studio {
         self
     }
 
+    /// Where named workspaces (layouts) are saved. The layout of the last session is loaded now,
+    /// and saved again by [`Studio::save_last_workspace`].
+    #[must_use]
+    pub fn with_workspaces_dir(mut self, dir: std::path::PathBuf) -> Self {
+        let workspaces = Workspaces::new(dir);
+        if let Some(tree) = workspaces.load(workspace::LAST) {
+            self.tree = tree;
+        }
+        self.workspaces = Some(workspaces);
+        self
+    }
+
+    /// Saves the current layout as the one the next session starts with.
+    pub fn save_last_workspace(&self) {
+        if let Some(workspaces) = &self.workspaces {
+            let _ = workspaces.save(workspace::LAST, &self.tree);
+        }
+    }
+
+    /// Follows the colors in an Omarchy `colors.toml`: they are applied now and again whenever the
+    /// file changes (Omarchy rewrites it when the user picks another theme). A file that cannot be
+    /// read leaves the colors as they are.
+    #[must_use]
+    pub fn following_theme(mut self, path: std::path::PathBuf) -> Self {
+        self.follow_theme = Some((path, None));
+        self.refresh_theme();
+        self
+    }
+
+    /// Stops following the Omarchy theme.
+    pub fn stop_following_theme(&mut self) {
+        self.follow_theme = None;
+    }
+
+    /// Whether the colors follow an Omarchy theme.
+    #[must_use]
+    pub const fn follows_theme(&self) -> bool {
+        self.follow_theme.is_some()
+    }
+
+    /// Reads the followed colors file when it changed.
+    fn refresh_theme(&mut self) {
+        let Some((path, seen)) = &mut self.follow_theme else {
+            return;
+        };
+        let modified = std::fs::metadata(&*path)
+            .and_then(|meta| meta.modified())
+            .ok();
+        if modified == *seen {
+            return;
+        }
+        *seen = modified;
+        let loaded = std::fs::read_to_string(&*path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| Palette::from_omarchy(&text));
+        match loaded {
+            Ok(palette) => self.palette = palette,
+            Err(error) => self.behavior.log.push(format!(
+                "Cannot follow the theme in {}: {error}",
+                path.display()
+            )),
+        }
+    }
+
+    /// Replaces the layout of the panes.
+    pub fn set_layout(&mut self, tree: Tree<Pane>) {
+        self.tree = tree;
+    }
+
+    /// The layout as data, to compare layouts (the order of the tiles in the text varies, the
+    /// data does not).
+    #[must_use]
+    pub fn layout(&self) -> serde_json::Value {
+        serde_json::to_value(&self.tree).unwrap_or_default()
+    }
+
     /// The runtimes pane's state.
     #[must_use]
     pub const fn runtimes(&self) -> &Runtimes {
@@ -392,19 +476,25 @@ impl Studio {
         let title = match dialog.kind {
             DialogKind::Open => "Open project",
             DialogKind::SaveAs => "Save project as",
+            DialogKind::SaveWorkspace => "Save the layout as a workspace",
         };
         egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                ui.label("Project folder");
-                let label = ui.label("Folder path").id;
+                let (heading, field) = if dialog.kind == DialogKind::SaveWorkspace {
+                    ("Name of the workspace", "Workspace name")
+                } else {
+                    ("Project folder", "Folder path")
+                };
+                ui.label(heading);
+                let label = ui.label(field).id;
                 ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(420.0))
                     .labelled_by(label);
                 ui.horizontal(|ui| {
                     let action = match dialog.kind {
                         DialogKind::Open => "Open",
-                        DialogKind::SaveAs => "Save",
+                        DialogKind::SaveAs | DialogKind::SaveWorkspace => "Save",
                     };
                     confirmed = ui.button(action).clicked();
                     if ui.button("Cancel").clicked() {
@@ -417,6 +507,7 @@ impl Studio {
             let result = match dialog.kind {
                 DialogKind::Open => self.open_project(&folder),
                 DialogKind::SaveAs => self.save_project_as(&folder),
+                DialogKind::SaveWorkspace => self.save_workspace(dialog.path.trim()),
             };
             match result {
                 Ok(()) => keep = false,
@@ -426,6 +517,23 @@ impl Studio {
         if keep {
             self.dialog = Some(dialog);
         }
+    }
+
+    /// Saves the current layout under a name.
+    fn save_workspace(&mut self, name: &str) -> Result<(), FileError> {
+        let Some(workspaces) = &self.workspaces else {
+            return Err(FileError::Io(
+                std::path::PathBuf::new(),
+                std::io::Error::other("this studio has nowhere to keep workspaces"),
+            ));
+        };
+        workspaces
+            .save(name, &self.tree)
+            .map_err(|error| FileError::Io(std::path::PathBuf::from(name), error))?;
+        self.behavior
+            .log
+            .push(format!("Saved the layout as '{name}'."));
+        Ok(())
     }
 
     /// Shows what a scan on a runtime left: the image with its overlay in the image pane, the tag
@@ -486,6 +594,12 @@ impl Studio {
 
     /// Draws one frame into `ui`: the menu bar, and the panes below it.
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.refresh_theme();
+        if self.follow_theme.is_some() {
+            // Look at the file again in a second even when nothing else moves.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
         self.palette.apply(&ui.ctx().clone());
         self.behavior.set_palette(&self.palette);
         egui::Panel::top("menu").show(ui, |ui| {
@@ -534,14 +648,47 @@ impl Studio {
                 });
                 ui.menu_button("View", |ui| {
                     if ui.button("Dark theme").clicked() {
+                        self.stop_following_theme();
                         self.set_mode(Mode::Dark);
                     }
                     if ui.button("Light theme").clicked() {
+                        self.stop_following_theme();
                         self.set_mode(Mode::Light);
+                    }
+                    if ui.button("Follow the Omarchy theme").clicked() {
+                        self.follow_theme = Some((omarchy_colors_path(), None));
+                        self.refresh_theme();
+                        ui.close();
                     }
                     ui.separator();
                     if ui.button("Reset layout").clicked() {
                         self.tree = default_workspace();
+                    }
+                    if ui.button("Save layout as workspace...").clicked() {
+                        self.dialog = Some(Dialog {
+                            kind: DialogKind::SaveWorkspace,
+                            path: String::new(),
+                        });
+                        ui.close();
+                    }
+                    let names = self
+                        .workspaces
+                        .as_ref()
+                        .map(Workspaces::names)
+                        .unwrap_or_default();
+                    if !names.is_empty() {
+                        ui.menu_button("Workspaces", |ui| {
+                            for name in &names {
+                                if ui.button(name).clicked() {
+                                    if let Some(tree) =
+                                        self.workspaces.as_ref().and_then(|w| w.load(name))
+                                    {
+                                        self.tree = tree;
+                                    }
+                                    ui.close();
+                                }
+                            }
+                        });
                     }
                 });
                 ui.menu_button("Help", |ui| {
@@ -610,6 +757,10 @@ impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
+
+    fn on_exit(&mut self) {
+        self.save_last_workspace();
+    }
 }
 
 /// The layout a new user starts with: tools and project on the left, the image and node editor
@@ -658,6 +809,15 @@ fn default_data_dir() -> std::path::PathBuf {
         })
         .unwrap_or_else(std::env::temp_dir);
     base.join("visioncraft-studio").join("local-runtime")
+}
+
+/// Where the studio saves named workspaces: a folder next to the saved runtimes.
+#[must_use]
+pub fn default_workspaces_dir() -> std::path::PathBuf {
+    default_runtimes_file().parent().map_or_else(
+        || std::path::PathBuf::from("workspaces"),
+        |dir| dir.join("workspaces"),
+    )
 }
 
 /// Where the studio saves the runtimes it knows: a file in the user's config folder. The real

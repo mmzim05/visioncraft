@@ -1,5 +1,5 @@
-//! Colors. The default is a blue dark theme and a blue light theme; custom themes in the
-//! Omarchy `colors.toml` format come later.
+//! Colors. The default is a blue dark theme and a blue light theme; a theme in the Omarchy
+//! `colors.toml` format can be followed too.
 
 use eframe::egui::{self, Color32};
 
@@ -70,4 +70,65 @@ impl Palette {
         visuals.widgets.hovered.bg_fill = self.accent.gamma_multiply(0.3);
         ctx.set_visuals(visuals);
     }
+}
+
+/// Reads `#rrggbb`.
+fn hex(text: &str) -> Option<Color32> {
+    let digits = text.strip_prefix('#')?;
+    if digits.len() != 6 {
+        return None;
+    }
+    let channel = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    Some(Color32::from_rgb(channel(0)?, channel(2)?, channel(4)?))
+}
+
+impl Palette {
+    /// A palette from an Omarchy theme's `colors.toml`. The theme's `background` is the color of
+    /// a pane, the darker (or, in a light theme, lighter) shade of it is what lies behind the
+    /// panes, and `dark_foreground` is the quiet text.
+    ///
+    /// # Errors
+    ///
+    /// The text is not TOML, or a color the studio needs is missing or not `#rrggbb`.
+    pub fn from_omarchy(text: &str) -> Result<Self, String> {
+        let table: toml::Table = text
+            .parse()
+            .map_err(|error: toml::de::Error| error.to_string())?;
+        let color = |key: &str| {
+            table
+                .get(key)
+                .and_then(toml::Value::as_str)
+                .and_then(hex)
+                .ok_or_else(|| format!("the theme has no color '{key}' as #rrggbb"))
+        };
+        let mode = match table.get("mode").and_then(toml::Value::as_str) {
+            Some("light") => Mode::Light,
+            _ => Mode::Dark,
+        };
+        let behind = if mode == Mode::Light {
+            "darker_background"
+        } else {
+            "dark_background"
+        };
+        Ok(Self {
+            mode,
+            accent: color("accent")?,
+            background: color(behind)?,
+            panel: color("background")?,
+            foreground: color("foreground")?,
+            muted: color("dark_foreground")?,
+        })
+    }
+}
+
+/// Where Omarchy keeps the colors of the theme in use.
+#[must_use]
+pub fn omarchy_colors_path() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+        })
+        .unwrap_or_default();
+    base.join("omarchy/current/theme/colors.toml")
 }

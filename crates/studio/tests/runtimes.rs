@@ -204,6 +204,43 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
     );
     let log = harness.state().log().join("\n");
     assert!(log.contains("Devices applied to Bench"), "{log}");
+
+    // A scan on the runtime brings its image, tag values and node timings back into the studio.
+    harness.get_by_label("Runtimes").click();
+    harness.run();
+    assert!(!harness.state().has_image());
+    harness.get_by_label("Scan now").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Scan now").click();
+    wait(&mut harness, |studio| studio.has_image())?;
+    let count = harness
+        .state()
+        .project()
+        .job
+        .tags
+        .tags
+        .values()
+        .find(|tag| tag.name == "Blob count")
+        .map(|tag| tag.id)
+        .ok_or("the example has a Blob count tag")?;
+    assert!(
+        harness.state().tag_values().contains_key(&count),
+        "the tag value came back from the runtime"
+    );
+    let grab = harness
+        .state()
+        .project()
+        .job
+        .graph
+        .nodes
+        .iter()
+        .find(|(_, node)| node.name == "Acquire")
+        .map(|(id, _)| *id)
+        .ok_or("the example has an Acquire node")?;
+    assert!(
+        harness.state().timings().of(&grab).is_some(),
+        "node timings came back too"
+    );
     let _ = std::fs::remove_dir_all(&pictures);
     server.handle.shutdown();
     let _ = std::fs::remove_file(&file);

@@ -603,8 +603,10 @@ Deploy program (package = job + kernel bundle built by the studio, `deploy.rs`; 
 when the runtime is activated), Activate/Deactivate, Scan now, Refresh. Calls run on threads so the
 window never waits. The client is `crates/runtime-client` (blocking `reqwest` on rustls with a
 verifier that accepts exactly the pinned certificate; `fetch_fingerprint` for the first contact).
-`tests/runtimes.rs` drives the pane through the UI against a real HTTPS service. Not done: showing the
-remote image and overlays in the Image pane, tag values from the runtime, log from the runtime,
+`tests/runtimes.rs` drives the pane through the UI against a real HTTPS service. Scan now on a runtime brings the
+image and its overlay (`last_image`, `last_overlay`), the tag values (`tag_list`) and the node
+status and timings back into the Image pane, the tag table, the node dots and the Timings tab,
+the same as a local run. Not done: a live view of a running runtime (polling), log from the runtime,
 rollback, accounts and roles screens, remembering the user name, a start-up check of the status.
 Camera folder: typed in the Project pane ("Picture folder"); changing it restarts the local runtime on the next run. Not saved between sessions yet.
 Not done: continuous runs, step and breakpoints, node

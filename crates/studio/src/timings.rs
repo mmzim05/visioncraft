@@ -60,6 +60,40 @@ impl Timings {
         }
     }
 
+    /// Takes the report a remote runtime sent. Nodes are matched by their ids; one the answer
+    /// names badly is left out.
+    pub fn record_remote(&mut self, answer: &runtime_client::ScanAnswer) {
+        let nodes = answer
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                let path: Option<Vec<NodeId>> =
+                    node.path.iter().map(|id| id.parse().ok()).collect();
+                let status = match node.status.as_str() {
+                    "ok" => NodeStatus::Ok,
+                    "failed" => NodeStatus::Failed(node.message.clone().unwrap_or_default()),
+                    "skipped" => NodeStatus::Skipped,
+                    "disabled" => NodeStatus::Disabled,
+                    _ => return None,
+                };
+                Some(NodeTiming {
+                    path: path?,
+                    name: node.name.clone(),
+                    status,
+                    duration: std::time::Duration::from_secs_f64(node.duration_ms / 1000.0),
+                    cached: node.cached,
+                })
+            })
+            .collect();
+        self.record(&ScanReport {
+            number: answer.number,
+            duration: std::time::Duration::from_secs_f64(answer.duration_ms / 1000.0),
+            failed_nodes: answer.failed_nodes,
+            first_failure: answer.first_failure.clone(),
+            nodes,
+        });
+    }
+
     /// Forgets everything, for a new or an opened project.
     pub fn clear(&mut self) {
         *self = Self::default();

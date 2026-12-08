@@ -252,6 +252,17 @@ pub struct DevicesAnswer {
     pub link_problems: Vec<String>,
 }
 
+/// One tag as the runtime reports it.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct TagEntry {
+    /// The tag's permanent id.
+    pub id: String,
+    /// The tag's path, folders and name.
+    pub name: String,
+    /// The value as of the end of the last scan.
+    pub value: tool_api::Value,
+}
+
 /// A connection to one runtime.
 pub struct Client {
     http: Http,
@@ -407,6 +418,33 @@ impl Client {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0);
         Ok((scan, response.bytes()?.to_vec()))
+    }
+
+    /// The overlay of the last scan's image: the scan number and the items to draw.
+    ///
+    /// # Errors
+    ///
+    /// No scan has made an image yet, or the call fails.
+    pub fn last_overlay(&self) -> Result<(u64, Vec<tool_api::OverlayItem>), ClientError> {
+        #[derive(Deserialize)]
+        struct Overlay {
+            scan: u64,
+            overlay: Vec<tool_api::OverlayItem>,
+        }
+        let answer: Overlay = self.json(
+            self.request(reqwest::Method::GET, "/api/overlay/last")
+                .send()?,
+        )?;
+        Ok((answer.scan, answer.overlay))
+    }
+
+    /// Every tag with its id, path and value as of the end of the last scan.
+    ///
+    /// # Errors
+    ///
+    /// The role may not read tags, or the call fails.
+    pub fn tag_list(&self) -> Result<Vec<TagEntry>, ClientError> {
+        self.json(self.request(reqwest::Method::GET, "/api/tag-list").send()?)
     }
 
     /// The package ids the runtime keeps.

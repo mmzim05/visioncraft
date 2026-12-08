@@ -427,6 +427,20 @@ impl Studio {
         }
     }
 
+    /// Shows what a scan on a runtime left: the image with its overlay in the image pane, the tag
+    /// values in the tag table and how each node did.
+    fn show_remote_frame(&mut self, ctx: &egui::Context, frame: runtimes::RemoteFrame) {
+        self.behavior
+            .viewer
+            .set_rgb(ctx, frame.size, &frame.rgb, frame.overlay, frame.scan);
+        for entry in frame.tags {
+            if let Ok(id) = entry.id.parse() {
+                self.behavior.tag_values.insert(id, entry.value);
+            }
+        }
+        self.behavior.timings.record_remote(&frame.scan_answer);
+    }
+
     /// Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, Ctrl+S. Not while a text field has the keyboard, where
     /// Ctrl+Z belongs to the field.
     fn shortcuts(&mut self, ui: &egui::Ui) {
@@ -576,6 +590,9 @@ impl Studio {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
+        }
+        if let Some(frame) = self.behavior.runtimes.take_frame() {
+            self.show_remote_frame(ui.ctx(), frame);
         }
         let lines = self.behavior.runtimes.take_messages();
         self.behavior.log.extend(lines);

@@ -9,7 +9,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
-use runtime_client::{Client, ClientError, DevicesAnswer, ScanAnswer, Status, fetch_fingerprint};
+use runtime_client::{
+    Client, ClientError, DevicesAnswer, ScanAnswer, Status, TagEntry, fetch_fingerprint,
+};
 use serde::{Deserialize, Serialize};
 use visioncore::Job;
 
@@ -30,10 +32,46 @@ enum Outcome {
     SignedIn(Arc<Client>, Status),
     Status(Status),
     Deployed(String, Status),
-    Scanned(ScanAnswer),
+    Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     Failed(String),
+}
+
+/// What a scan on a runtime left: its image with the overlay, and the tag values.
+pub struct RemoteFrame {
+    /// The scan that made the image.
+    pub scan: u64,
+    /// Width and height.
+    pub size: [usize; 2],
+    /// 8-bit RGB.
+    pub rgb: Vec<u8>,
+    /// What the tools drew over it.
+    pub overlay: Vec<tool_api::OverlayItem>,
+    /// The tag values as of the end of the scan.
+    pub tags: Vec<TagEntry>,
+    /// How each node did.
+    pub scan_answer: ScanAnswer,
+}
+
+/// Fetches what a scan left: the image, its overlay and the tags. Anything the role may not see
+/// is left out; the scan itself already ran.
+fn fetch_frame(client: &Client, scan_answer: &ScanAnswer) -> Option<RemoteFrame> {
+    let (scan, png) = client.last_image().ok()?;
+    let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?;
+    let rgb = decoded.to_rgb8();
+    let overlay = client
+        .last_overlay()
+        .map(|(_, overlay)| overlay)
+        .unwrap_or_default();
+    Some(RemoteFrame {
+        scan,
+        size: [rgb.width() as usize, rgb.height() as usize],
+        rgb: rgb.into_raw(),
+        overlay,
+        tags: client.tag_list().unwrap_or_default(),
+        scan_answer: scan_answer.clone(),
+    })
 }
 
 struct Task {
@@ -58,6 +96,7 @@ pub struct Runtimes {
     devices_failed: bool,
     task: Option<Task>,
     messages: Vec<String>,
+    frame: Option<RemoteFrame>,
 }
 
 impl Runtimes {
@@ -91,6 +130,11 @@ impl Runtimes {
     #[must_use]
     pub fn seen(&self) -> Option<&str> {
         self.seen.as_deref()
+    }
+
+    /// Takes the image, overlay and tags of the last scan on a runtime, once.
+    pub fn take_frame(&mut self) -> Option<RemoteFrame> {
+        self.frame.take()
     }
 
     /// Takes the lines for the log.
@@ -203,7 +247,8 @@ impl Runtimes {
                     *current = status;
                 }
             }
-            Outcome::Scanned(scan) => {
+            Outcome::Scanned(scan, frame) => {
+                self.frame = *frame;
                 let mut line = format!(
                     "{name}: scan {}: {:.1} ms, {} node(s) failed",
                     scan.number, scan.duration_ms, scan.failed_nodes
@@ -468,7 +513,9 @@ impl Runtimes {
             {
                 let client = Arc::clone(&client);
                 self.spawn(ctx, "Running a scan", move || {
-                    client.scan().map(Outcome::Scanned)
+                    let scan = client.scan()?;
+                    let frame = fetch_frame(&client, &scan);
+                    Ok(Outcome::Scanned(scan, Box::new(frame)))
                 });
             }
             if ui.add_enabled(idle, egui::Button::new("Refresh")).clicked() {

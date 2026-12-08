@@ -87,34 +87,41 @@ impl ImageViewer {
         overlay: Vec<OverlayItem>,
         scan: u64,
     ) -> Result<(), tool_api::ToolError> {
-        let rgba = vision_ops::to_rgb8(image)?;
-        let (width, height) = rgba.dimensions();
-        let color = egui::ColorImage::from_rgb([width as usize, height as usize], rgba.as_raw());
+        let rgb = vision_ops::to_rgb8(image)?;
+        let (width, height) = rgb.dimensions();
+        self.set_rgb(
+            ctx,
+            [width as usize, height as usize],
+            rgb.as_raw(),
+            overlay,
+            scan,
+        );
+        Ok(())
+    }
+
+    /// Shows a picture that is already 8-bit RGB (`size` is width and height), such as one a
+    /// remote runtime sent.
+    pub fn set_rgb(
+        &mut self,
+        ctx: &egui::Context,
+        size: [usize; 2],
+        rgb: &[u8],
+        overlay: Vec<OverlayItem>,
+        scan: u64,
+    ) {
+        let color = egui::ColorImage::from_rgb(size, rgb);
+        let options = egui::TextureOptions {
+            magnification: egui::TextureFilter::Nearest,
+            minification: egui::TextureFilter::Linear,
+            ..egui::TextureOptions::LINEAR
+        };
         match &mut self.texture {
-            Some(texture) => texture.set(
-                color,
-                egui::TextureOptions {
-                    magnification: egui::TextureFilter::Nearest,
-                    minification: egui::TextureFilter::Linear,
-                    ..egui::TextureOptions::LINEAR
-                },
-            ),
-            None => {
-                self.texture = Some(ctx.load_texture(
-                    "run-image",
-                    color,
-                    egui::TextureOptions {
-                        magnification: egui::TextureFilter::Nearest,
-                        minification: egui::TextureFilter::Linear,
-                        ..egui::TextureOptions::LINEAR
-                    },
-                ));
-            }
+            Some(texture) => texture.set(color, options),
+            None => self.texture = Some(ctx.load_texture("run-image", color, options)),
         }
-        self.size = (width, height);
+        self.size = (size[0] as u32, size[1] as u32);
         self.overlay = overlay;
         self.scan = scan;
-        Ok(())
     }
 
     /// Draws the picture and the overlays over it. The wheel zooms around the cursor, dragging

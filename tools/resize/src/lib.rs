@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use image::imageops::{FilterType, resize};
 use tool_api::{
-    Descriptor, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
+    PortType, Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::{Gpu, ResizeFilter};
 use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 
 /// The tool id.
@@ -49,7 +50,39 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let width = u32::try_from(params.integer("width")?)
+        .map_err(|_| ToolError::Failed("bad width".to_owned()))?;
+    let height = u32::try_from(params.integer("height")?)
+        .map_err(|_| ToolError::Failed("bad height".to_owned()))?;
+    let filter = match params.text("filter")? {
+        "nearest" => ResizeFilter::Nearest,
+        "bicubic" => ResizeFilter::Bicubic,
+        "lanczos" => ResizeFilter::Lanczos,
+        _ => ResizeFilter::Bilinear,
+    };
+    let result = gpu.resize(&gpu.input(inputs, "image")?, width, height, filter)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let source = inputs.image("image")?;
     let width = u32::try_from(params.integer("width")?)
         .map_err(|_| ToolError::Failed("bad width".to_owned()))?;
@@ -75,7 +108,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -130,6 +163,30 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &params)?;
         testkit::assert_golden!(output.values.image("image")?, "resize_the_scene_to_half");
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        for filter in ["nearest", "bilinear", "bicubic", "lanczos"] {
+            for (width, height) in [(37, 29), (64, 48), (150, 100), (20, 70)] {
+                let params = Params::new()
+                    .with("filter", ParamValue::Choice(filter.to_owned()))
+                    .with("width", ParamValue::Integer(width))
+                    .with("height", ParamValue::Integer(height));
+                for inputs in vision_gpu::testing::pictures(env.gpu(), "image", &testkit::scene())?
+                {
+                    let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                    let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                    let worst = vision_gpu::testing::largest_difference(
+                        cpu.values.image("image")?,
+                        gpu.values.image("image")?,
+                    )?;
+                    assert!(worst <= 1, "{filter} {width}x{height}: {worst}");
+                }
+            }
+        }
         Ok(())
     }
 }

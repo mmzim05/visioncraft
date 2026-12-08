@@ -331,8 +331,9 @@ non-commercial datasets). Nothing is fetched yet.
   `vision_gpu::testing` has `pictures` (mono, RGB and on-GPU variants) and `largest_difference` for
   the GPU-vs-CPU test every GPU tool has (`the_gpu_gives_the_cpu_result`).
   Done on the GPU so far: both pattern matches, threshold, blur and sharpen, Sobel, convolve,
-  morphology, rotate and flip, equalize, pixel map, arithmetic, crop. Not yet: resize, convert,
-  golden compare, blob, region statistics, edge points, caliper, find line and circle, fit, ID.
+  morphology, rotate and flip, equalize, pixel map, arithmetic, crop, resize (weights worked out on
+  the CPU exactly like the `image` crate, sums on the GPU), convert (any layout, sample type and
+  bit depth). Not yet: golden compare, blob, region statistics, edge points, caliper, find line and circle, fit, ID.
 
 ## Next steps, in order
 

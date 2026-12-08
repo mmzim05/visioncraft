@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, Image, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
-    PortType, SampleType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Image, Layout, ParamKind, ParamSpec, ParamValue, Params,
+    PortSpec, PortType, SampleType, Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::to_unit;
 
 /// The tool id.
@@ -75,7 +76,41 @@ fn pixels(image: &Image) -> Vec<[f32; 4]> {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let layout = match params.text("layout")? {
+        "rgb" => Layout::Rgb,
+        "rgba" => Layout::Rgba,
+        _ => Layout::Mono,
+    };
+    let sample = match params.text("sample")? {
+        "u16" => SampleType::U16,
+        "f32" => SampleType::F32,
+        _ => SampleType::U8,
+    };
+    let bit_depth = u8::try_from(params.integer("bit_depth")?)
+        .map_err(|_| ToolError::Failed("bit depth out of range".to_owned()))?;
+    let result = gpu.convert(&gpu.input(inputs, "image")?, layout, sample, bit_depth)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let source = inputs.image("image")?;
     let layout = match params.text("layout")? {
         "rgb" => Layout::Rgb,
@@ -126,7 +161,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -188,6 +223,64 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &params)?;
         testkit::assert_golden!(output.values.image("image")?, "convert_the_scene_to_color");
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let mono = testkit::scene();
+        let wide = Image::from_u16(
+            8,
+            6,
+            Layout::Mono,
+            12,
+            (0..48).map(|v| (v * 85) as u16).collect(),
+        )?;
+        let float = Image::from_f32(
+            4,
+            3,
+            Layout::Rgb,
+            (0..36).map(|v| v as f32 / 30.0 - 0.1).collect(),
+        )?;
+        let targets = [
+            ("mono", "u8", 12),
+            ("rgb", "u8", 12),
+            ("rgba", "u8", 12),
+            ("mono", "u16", 12),
+            ("rgb", "u16", 16),
+            ("mono", "f32", 12),
+            ("rgb", "f32", 12),
+        ];
+        let mut sources = vision_gpu::testing::pictures(env.gpu(), "image", &mono)?;
+        sources.push(Values::new().with("image", Value::Image(wide.clone())));
+        sources.push(Values::new().with("image", vision_gpu::Gpu::value(env.gpu().upload(&wide)?)));
+        sources
+            .push(Values::new().with("image", vision_gpu::Gpu::value(env.gpu().upload(&float)?)));
+        for (layout, sample, depth) in targets {
+            let params = Params::new()
+                .with("layout", ParamValue::Choice(layout.to_owned()))
+                .with("sample", ParamValue::Choice(sample.to_owned()))
+                .with("bit_depth", ParamValue::Integer(depth));
+            for inputs in &sources {
+                let cpu = tool_api::execute(tool().as_ref(), inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), inputs, &params, &env)?;
+                let (a, b) = (cpu.values.image("image")?, gpu.values.image("image")?);
+                assert_eq!(a.format(), b.format(), "{layout} {sample}");
+                if sample == "f32" {
+                    let (x, y) = (a.data_f32().ok_or("float")?, b.data_f32().ok_or("float")?);
+                    let worst = x
+                        .iter()
+                        .zip(y)
+                        .map(|(p, q)| (p - q).abs())
+                        .fold(0.0, f32::max);
+                    assert!(worst < 1e-5, "{layout} {sample}: {worst}");
+                } else {
+                    let worst = vision_gpu::testing::largest_difference(a, b)?;
+                    assert!(worst <= 1, "{layout} {sample}: {worst}");
+                }
+            }
+        }
         Ok(())
     }
 }

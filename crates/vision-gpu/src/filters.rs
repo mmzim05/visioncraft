@@ -296,6 +296,52 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+/// Changes the layout, the sample type and the bit depth, like the CPU convert tool. Values are
+/// taken as 0 to 1 (8-bit divided by 255, 16-bit by its bit depth's maximum, float as it is).
+const CONVERT: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { pixels: u32, in_channels: u32, in_divisor: f32, in_clamp: u32, out_channels: u32, out_scale: f32, out_cut: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+
+fn unit(v: f32) -> f32 {
+    var u = v / p.in_divisor;
+    if (p.in_clamp == 1u) { u = min(u, 1.0); }
+    return u;
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.pixels) { return; }
+    let b = i * p.in_channels;
+    var rgba = vec4<f32>(1.0);
+    if (p.in_channels == 1u) {
+        let v = unit(src[b]);
+        rgba = vec4<f32>(v, v, v, 1.0);
+    } else {
+        rgba.x = unit(src[b]);
+        rgba.y = unit(src[b + 1u]);
+        rgba.z = unit(src[b + 2u]);
+        if (p.in_channels == 4u) { rgba.w = unit(src[b + 3u]); }
+    }
+    var out = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+    if (p.out_channels == 1u) {
+        out[0] = 0.299 * rgba.x + 0.587 * rgba.y + 0.114 * rgba.z;
+    } else {
+        out[0] = rgba.x;
+        out[1] = rgba.y;
+        out[2] = rgba.z;
+        out[3] = rgba.w;
+    }
+    for (var c = 0u; c < p.out_channels; c = c + 1u) {
+        var v = out[c];
+        if (p.out_cut == 1u) { v = floor(clamp(v, 0.0, 1.0) * p.out_scale + 0.5); }
+        dst[i * p.out_channels + c] = v;
+    }
+}
+";
+
 /// The taps of a Gaussian of standard deviation `sigma`, as `imageproc` builds them: a radius
 /// of twice the sigma rounded up, normalised to a sum of one.
 fn gaussian_taps(sigma: f32) -> Vec<f32> {
@@ -690,5 +736,62 @@ impl Gpu {
             }
         }
         Ok(current)
+    }
+
+    /// Converts an image to another layout (mono, RGB or RGBA), sample type and bit depth, like
+    /// the CPU convert tool. Mono is the weighted sum of red, green and blue.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] for a bit depth that does not fit the sample type, or a Bayer
+    /// target.
+    pub fn convert(
+        &self,
+        image: &GpuImage,
+        layout: Layout,
+        sample: SampleType,
+        bit_depth: u8,
+    ) -> Result<GpuImage, GpuError> {
+        let depth = match sample {
+            SampleType::U8 => 8,
+            SampleType::U16 => bit_depth,
+            SampleType::F32 => 32,
+        };
+        if matches!(layout, Layout::Bayer(_)) {
+            return Err(GpuError::Invalid(
+                "cannot convert to a Bayer layout".to_owned(),
+            ));
+        }
+        let target = PixelFormat::new(sample, layout, depth)
+            .map_err(|error| GpuError::Invalid(error.to_string()))?;
+        let source = image.format();
+        let (in_divisor, in_clamp) = match source.sample() {
+            SampleType::U8 => (255.0_f32, 0_u32),
+            SampleType::U16 => (((1_u32 << source.bit_depth()) - 1) as f32, 1),
+            SampleType::F32 => (1.0, 0),
+        };
+        let (out_scale, out_cut) = match sample {
+            SampleType::U8 => (255.0_f32, 1_u32),
+            SampleType::U16 => (((1_u32 << depth) - 1) as f32, 1),
+            SampleType::F32 => (1.0, 0),
+        };
+        let out = self.create_image(image.width(), image.height(), target)?;
+        let pixels = image.width() * image.height();
+        self.run(
+            "convert",
+            CONVERT,
+            &[&image.buffer, &out.buffer],
+            bytemuck::cast_slice(&[
+                pixels,
+                source.channels() as u32,
+                in_divisor.to_bits(),
+                in_clamp,
+                target.channels() as u32,
+                out_scale.to_bits(),
+                out_cut,
+            ]),
+            u64::from(pixels),
+        );
+        Ok(out)
     }
 }

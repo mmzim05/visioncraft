@@ -16,6 +16,7 @@ mod error;
 mod filters;
 mod image;
 mod pyramid;
+mod resize;
 mod shape;
 #[doc(hidden)]
 pub mod testing;
@@ -25,4 +26,5 @@ pub use correlate::match_zncc_pose;
 pub use environment::GpuOnly;
 pub use error::GpuError;
 pub use image::GpuImage;
+pub use resize::ResizeFilter;
 pub use shape::match_shape;

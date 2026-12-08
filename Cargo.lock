@@ -1490,6 +1490,7 @@ version = "0.0.1"
 dependencies = [
  "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 
@@ -1665,6 +1666,7 @@ dependencies = [
  "image",
  "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 

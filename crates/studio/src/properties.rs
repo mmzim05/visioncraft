@@ -19,7 +19,7 @@ pub fn show(
         ui.weak("Select a node to see its parameters.");
         return;
     };
-    let Some(node) = project.job.graph.nodes.get(&id) else {
+    let Some(node) = project.graph().nodes.get(&id) else {
         ui.weak("Select a node to see its parameters.");
         return;
     };
@@ -64,7 +64,7 @@ pub fn show(
     if descriptor.params.is_empty() {
         ui.weak("This tool has no parameters.");
     }
-    let Some(node) = project.job.graph.nodes.get_mut(&id) else {
+    let Some(node) = project.graph_mut().nodes.get_mut(&id) else {
         return;
     };
     let NodeKind::Tool(tool) = &mut node.kind else {
@@ -90,7 +90,7 @@ pub fn show(
 /// The name of the node and whether it runs. A disabled node does not run and holds its last
 /// outputs.
 fn node_settings(ui: &mut Ui, project: &mut Project, id: NodeId) {
-    let Some(node) = project.job.graph.nodes.get_mut(&id) else {
+    let Some(node) = project.graph_mut().nodes.get_mut(&id) else {
         return;
     };
     let label = ui.label("Node name").id;

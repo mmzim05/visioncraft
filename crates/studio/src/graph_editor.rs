@@ -45,7 +45,7 @@ impl GraphEditor {
     pub fn rebuild(&mut self, project: &Project, positions: &BTreeMap<NodeId, Pos2>) {
         self.snarl = Snarl::new();
         let mut placed: BTreeMap<NodeId, SnarlId> = BTreeMap::new();
-        for (index, (id, _)) in project.job.graph.nodes.iter().enumerate() {
+        for (index, (id, _)) in project.graph().nodes.iter().enumerate() {
             let at = positions
                 .get(id)
                 .copied()
@@ -66,7 +66,7 @@ impl GraphEditor {
                 else {
                     continue;
                 };
-                let source_node = project.job.graph.nodes.get(source);
+                let source_node = project.graph().nodes.get(source);
                 let source_descriptor = source_node.and_then(|node| project.descriptor_of(node));
                 let from = source_descriptor
                     .and_then(|d| d.outputs.iter().position(|port| &port.name == output));
@@ -149,7 +149,7 @@ impl GraphEditor {
         }
         if self
             .selected
-            .is_some_and(|id| !project.job.graph.nodes.contains_key(&id))
+            .is_some_and(|id| !project.graph().nodes.contains_key(&id))
         {
             self.selected = None;
         }
@@ -208,14 +208,14 @@ impl Viewer<'_> {
         );
         let output = self
             .project
-            .descriptor_of(self.project.job.graph.nodes.get(&source)?)?
+            .descriptor_of(self.project.graph().nodes.get(&source)?)?
             .outputs
             .get(from.output)?
             .name
             .clone();
         let input = self
             .project
-            .descriptor_of(self.project.job.graph.nodes.get(&target)?)?
+            .descriptor_of(self.project.graph().nodes.get(&target)?)?
             .inputs
             .get(to.input)?
             .name
@@ -324,7 +324,7 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let port = self
             .job_node(snarl, pin.id.node)
-            .and_then(|id| self.project.job.graph.nodes.get(&id))
+            .and_then(|id| self.project.graph().nodes.get(&id))
             .and_then(|node| self.project.descriptor_of(node))
             .and_then(|descriptor| descriptor.inputs.get(pin.id.input).cloned());
         match port {
@@ -344,7 +344,7 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let port = self
             .job_node(snarl, pin.id.node)
-            .and_then(|id| self.project.job.graph.nodes.get(&id))
+            .and_then(|id| self.project.graph().nodes.get(&id))
             .and_then(|node| self.project.descriptor_of(node))
             .and_then(|descriptor| descriptor.outputs.get(pin.id.output).cloned());
         match port {

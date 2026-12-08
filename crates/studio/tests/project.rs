@@ -285,3 +285,123 @@ fn a_node_can_be_renamed_and_switched_off_in_the_properties_pane()
     assert_eq!(node.enabled, Binding::Literal(false));
     Ok(())
 }
+
+/// Sets a literal number on an input of a tool node.
+fn literal(project: &mut Project, node: visioncore::NodeId, input: &str, value: f64) {
+    if let Some(visioncore::Node {
+        kind: NodeKind::Tool(tool),
+        ..
+    }) = project.graph_mut().nodes.get_mut(&node)
+    {
+        tool.inputs.insert(
+            input.to_owned(),
+            Binding::Literal(tool_api::Value::LReal(value)),
+        );
+    }
+}
+
+#[test]
+fn a_folder_has_its_own_graph_with_pins_that_wire_in_and_out() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    // Top level: 3 + 4 = 7 goes into a folder that doubles it.
+    let seven = project.add_tool("vision.math")?;
+    literal(&mut project, seven, "a", 3.0);
+    literal(&mut project, seven, "b", 4.0);
+    let folder = project.add_folder("Double");
+    project.add_pin(folder, true, "x", PortType::LReal)?;
+    project.add_pin(folder, false, "y", PortType::LReal)?;
+    assert!(
+        project.add_pin(folder, true, "x", PortType::LReal).is_err(),
+        "a pin name is used once on a side"
+    );
+    project.connect(seven, "result", folder, "x")?;
+
+    // Inside: the input pin goes to both inputs of an add, and its result to the output pin.
+    assert!(project.scope().is_empty());
+    project.enter(folder)?;
+    assert_eq!(project.scope(), [folder]);
+    assert!(project.graph().nodes.is_empty(), "the folder starts empty");
+    let add = project.add_tool("vision.math")?;
+    project.connect_pin("x", add, "a")?;
+    project.connect_pin("x", add, "b")?;
+    project.connect_output_pin(add, "result", "y")?;
+    // A pin of the wrong type, and a pin that is not there, are refused.
+    let text = project.add_tool("vision.threshold")?;
+    assert!(matches!(
+        project.connect_pin("x", text, "image"),
+        Err(EditError::TypeMismatch { .. })
+    ));
+    assert!(project.connect_pin("nope", add, "a").is_err());
+    project.remove_node(text);
+    assert_eq!(project.graph().nodes.len(), 1);
+    project.leave_to(0);
+    assert!(project.scope().is_empty());
+    assert_eq!(project.graph().nodes.len(), 2, "the top level again");
+
+    // The program is valid and doubles the 7.
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    let tag = project.add_tag("Doubled", PortType::LReal);
+    project.set_write(folder, "y", Some(tag))?;
+    let mut executor = visioncore::Executor::new(&project.job, &project.tools);
+    let summary = executor.scan(
+        &visioncore::TagSnapshot::new(),
+        visioncore::ScanOptions::default(),
+        &mut |_| {},
+    );
+    assert_eq!(summary.failed_nodes, 0, "{:?}", summary.first_failure);
+    assert_eq!(
+        summary.writes.get(&tag),
+        Some(&tool_api::Value::LReal(14.0))
+    );
+    Ok(())
+}
+
+#[test]
+fn removing_a_pin_drops_the_wires_that_used_it() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let source = project.add_tool("vision.math")?;
+    let sink = project.add_tool("vision.math")?;
+    let folder = project.add_folder("F");
+    project.add_pin(folder, true, "x", PortType::LReal)?;
+    project.add_pin(folder, false, "y", PortType::LReal)?;
+    project.connect(source, "result", folder, "x")?;
+    project.connect(folder, "y", sink, "a")?;
+    project.enter(folder)?;
+    let inner = project.add_tool("vision.math")?;
+    project.connect_pin("x", inner, "a")?;
+    project.connect_output_pin(inner, "result", "y")?;
+    project.leave_to(0);
+
+    project.remove_pin(folder, false, "y")?;
+    assert_eq!(
+        wire_of(&project, sink, "a"),
+        None,
+        "the outside wire is gone"
+    );
+    project.remove_pin(folder, true, "x")?;
+    let NodeKind::Folder(found) = &project.graph().nodes[&folder].kind else {
+        return Err(EditError::Unknown("a folder".to_owned()));
+    };
+    assert!(found.inputs.is_empty(), "the outside wire into x is gone");
+    assert!(found.body.output_bindings.is_empty());
+    let NodeKind::Tool(tool) = &found.body.graph.nodes[&inner].kind else {
+        return Err(EditError::Unknown("a tool".to_owned()));
+    };
+    assert!(
+        !tool.inputs.contains_key("a"),
+        "nothing reads the pin inside"
+    );
+
+    // A folder that is not there ends the scope: an undo that removes it leaves no stale path.
+    project.enter(folder)?;
+    project.job.graph.nodes.remove(&folder);
+    assert!(project.scope().is_empty());
+    assert!(project.graph().nodes.contains_key(&source));
+    Ok(())
+}

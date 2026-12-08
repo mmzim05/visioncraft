@@ -117,7 +117,7 @@ impl Behavior {
         let Some(node) = self
             .graph
             .selected
-            .and_then(|id| self.project.job.graph.nodes.get(&id))
+            .and_then(|id| self.project.graph().nodes.get(&id))
         else {
             return Vec::new();
         };
@@ -150,7 +150,7 @@ impl Behavior {
         let Some(id) = self.graph.selected else {
             return;
         };
-        let Some(node) = self.project.job.graph.nodes.get(&id) else {
+        let Some(node) = self.project.graph().nodes.get(&id) else {
             return;
         };
         let default = self
@@ -166,7 +166,7 @@ impl Behavior {
         if let Some(Node {
             kind: NodeKind::Tool(tool),
             ..
-        }) = self.project.job.graph.nodes.get_mut(&id)
+        }) = self.project.graph_mut().nodes.get_mut(&id)
         {
             let mut value = match tool.params.get(&edit.param) {
                 Some(Binding::Literal(value)) => value.clone(),
@@ -333,7 +333,7 @@ impl Behavior {
         };
         ui.label(format!(
             "{} node(s), {} tag(s)",
-            self.project.job.graph.nodes.len(),
+            self.project.graph().nodes.len(),
             self.project.job.tags.tags.len()
         ));
         ui.separator();

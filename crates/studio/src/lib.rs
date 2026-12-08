@@ -248,7 +248,7 @@ impl Studio {
             .behavior
             .graph
             .selected
-            .is_some_and(|id| !self.behavior.project.job.graph.nodes.contains_key(&id))
+            .is_some_and(|id| !self.behavior.project.graph().nodes.contains_key(&id))
         {
             self.behavior.graph.selected = None;
         }

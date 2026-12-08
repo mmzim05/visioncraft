@@ -549,3 +549,38 @@ async fn deploy_uploads_only_what_is_missing_then_runs_and_rolls_back() -> TestR
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+#[tokio::test]
+async fn too_many_wrong_passwords_block_the_account_for_a_while_even_for_the_right_one()
+-> TestResult {
+    let rig = rig("throttle")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let wrong = json!({ "name": "admin", "password": "not it at all" });
+    // Five wrong passwords are answered as wrong; the sixth is still checked, and then it blocks.
+    for _ in 0..6 {
+        let (status, _) = call(&rig, "POST", "/api/login", None, Some(wrong.clone())).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // Now even the right password waits, and the answer says so.
+    let (status, body) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(body["error"].as_str().ok_or("error")?.contains("try again"));
+    // Another account is not affected by the block.
+    let other = json!({ "name": "someone else", "password": "whatever" });
+    let (status, _) = call(&rig, "POST", "/api/login", None, Some(other)).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // The block is short at first: after it ends the right password signs in again.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

@@ -8,6 +8,7 @@
 
 mod accounts;
 mod api;
+mod throttle;
 mod tls;
 
 use std::collections::HashMap;
@@ -35,6 +36,7 @@ pub struct App {
     pub(crate) runtime: Runtime,
     pub(crate) accounts: Mutex<Accounts>,
     pub(crate) sessions: Mutex<HashMap<String, Session>>,
+    pub(crate) throttle: Mutex<throttle::Throttle>,
 }
 
 impl App {
@@ -48,6 +50,7 @@ impl App {
             runtime,
             accounts: Mutex::new(Accounts::open(&data_dir.join("accounts.json"))?),
             sessions: Mutex::new(HashMap::new()),
+            throttle: Mutex::new(throttle::Throttle::default()),
         }))
     }
 

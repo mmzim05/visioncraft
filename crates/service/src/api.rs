@@ -1,11 +1,13 @@
 //! The HTTP API.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::Extension;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -160,20 +162,60 @@ async fn setup(
 
 async fn login(
     State(app): State<Arc<App>>,
+    address: Option<Extension<ConnectInfo<SocketAddr>>>,
     Json(body): Json<Credentials>,
-) -> Reply<serde_json::Value> {
-    blocking(&app, move |app| {
+) -> Result<Response, ApiError> {
+    let keys = [
+        Some(format!("user:{}", body.name)),
+        address.map(|Extension(ConnectInfo(address))| format!("ip:{}", address.ip())),
+    ];
+    let keys: Vec<String> = keys.into_iter().flatten().collect();
+    // A key that has failed too often waits, and says for how long.
+    let now = Instant::now();
+    {
+        let mut throttle = app
+            .throttle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let wait = keys
+            .iter()
+            .filter_map(|key| throttle.blocked_for(key, now))
+            .max();
+        if let Some(wait) = wait {
+            let seconds = wait.as_secs() + 1;
+            return Ok((
+                StatusCode::TOO_MANY_REQUESTS,
+                [("retry-after", seconds.to_string())],
+                Json(serde_json::json!({
+                    "error": format!("too many wrong passwords: try again in {seconds} s")
+                })),
+            )
+                .into_response());
+        }
+    }
+    let answer = blocking(&app, move |app| {
         let role = app
             .accounts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .verify(&body.name, &body.password)
-            .ok_or_else(|| {
-                ApiError(
-                    StatusCode::UNAUTHORIZED,
-                    "wrong name or password".to_owned(),
-                )
-            })?;
+            .verify(&body.name, &body.password);
+        let mut throttle = app
+            .throttle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(role) = role else {
+            for key in &keys {
+                throttle.fail(key, Instant::now());
+            }
+            return Err(ApiError(
+                StatusCode::UNAUTHORIZED,
+                "wrong name or password".to_owned(),
+            ));
+        };
+        for key in &keys {
+            throttle.clear(key);
+        }
+        drop(throttle);
         let token = random_token();
         app.sessions
             .lock()
@@ -187,7 +229,8 @@ async fn login(
             );
         Ok(Json(serde_json::json!({ "token": token })))
     })
-    .await
+    .await?;
+    Ok(answer.into_response())
 }
 
 fn state_name(state: RunState) -> &'static str {

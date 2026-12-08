@@ -91,6 +91,20 @@ fn a_studio_pins_the_fingerprint_signs_in_and_deploys_a_program() -> Result<(), 
         Err(ClientError::Runtime { status: 409, .. })
     ));
     assert_eq!(client.deploy(&manifest, &objects, true)?, active);
+    // Guessing from one address is slowed down whatever names it tries: after six wrong
+    // passwords even the right one waits.
+    let mut guesser = Client::connect(&server.address, &server.fingerprint)?;
+    for guess in 0..6 {
+        let wrong = guesser.login(&format!("someone{guess}"), "wrong");
+        assert!(matches!(
+            wrong,
+            Err(ClientError::Runtime { status: 401, .. })
+        ));
+    }
+    assert!(matches!(
+        guesser.login("admin", "correct horse"),
+        Err(ClientError::Runtime { status: 429, .. })
+    ));
     server.handle.shutdown();
     Ok(())
 }

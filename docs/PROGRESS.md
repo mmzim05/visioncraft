@@ -441,6 +441,17 @@ fingerprint and is refused with any other. Not done: choosing the address and po
 a binary that starts the service, redirecting HTTP, certificate renewal.
 The workspace `rust-version` is now 1.88 (security fixes in `ctutils` and `time` need it).
 
+### Login throttling (#12)
+
+`service::throttle`: every wrong password counts against the account name (`user:<name>`) and the
+peer address (`ip:<addr>`, read from the connection, so it works over HTTPS and not in the router-only
+tests). After 5 wrong passwords in a row the key is blocked for 1 s, doubling with each further
+failure up to 15 minutes; a right password clears the key; idle keys are forgotten after an hour. A
+blocked login gets 429 with `retry-after`, even with the right password. Either key can block: name
+only would let anyone lock a user out, address only would not stop guessers with many addresses.
+Users behind one NAT share an address key. Not done: password reset, per-tag write permissions,
+audit log, throttling the API tokens.
+
 ### Triggers and heartbeat (#12)
 
 `Job.trigger` (`visioncore::Trigger`, serde default `Manual`): `Manual`, `Continuous`, `Timer {

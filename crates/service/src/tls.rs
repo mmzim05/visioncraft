@@ -117,6 +117,6 @@ pub async fn serve_tls(
         RustlsConfig::from_pem(identity.cert_pem.clone(), identity.key_pem.clone()).await?;
     axum_server::bind_rustls(addr, config)
         .handle(handle)
-        .serve(router(app).into_make_service())
+        .serve(router(app).into_make_service_with_connect_info::<SocketAddr>())
         .await
 }

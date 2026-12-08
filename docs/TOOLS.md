@@ -49,7 +49,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Find line | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Find circle | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Find circle | Testing | Unit tests with synthetic images; finds the big coin of the real coins photograph to within 6 pixels (center and radius read off the picture). Golden-image tests still to do |
 | Fit line, circle and ellipse | Testing | Line, circle and ellipse. Unit tests with synthetic images |
 | Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |

@@ -402,9 +402,12 @@ tags over. `scan_now()` (manual scan; refused while deactivated when the config 
 `set_continuous`, `set_state(Activated | Deactivated)` (continuous scanning only runs while
 activated), `tag`, `tags`, `set_tag` (type-checked, applied between scans). Everything is a message
 to the scan thread, which owns the executor, the tag store and the job.
-Not done: HTTPS and the API (axum), accounts and roles, the deploy upload protocol, program
-switching by the `ProgramRequest` tag, triggers other than manual and continuous (hardware inputs,
-tag edges, timers), retentive values on disk, events and previews, crash reports, health, time
+After a restart the runtime reopens the program that was active (in its boot state) and takes
+back the retentive tag values saved in `<data_dir>/retentive.json` (written at least once a second
+while scans run, and whenever a program ends); a program that cannot start leaves `Runtime::fault()`
+set, shown by `GET /api/status`, and no scans run.
+Not done: program switching by the `ProgramRequest` tag, triggers other than manual and continuous
+(hardware inputs, tag edges, timers), crash reports and a supervisor, a heartbeat on a timer, time
 studies, the update endpoint, a binary.
 
 ### Service (#12, started)

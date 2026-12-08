@@ -7,6 +7,8 @@
 //!
 //! The service that wraps this (HTTPS, accounts, the operator page) is a later step.
 
+mod retentive;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -158,6 +160,7 @@ struct Shared {
     kernels_prepared: bool,
     frame: Option<Arc<Frame>>,
     tag_names: BTreeMap<TagId, String>,
+    fault: Option<String>,
 }
 
 /// A runtime: packages, devices, a GPU and a scan thread.
@@ -207,12 +210,13 @@ impl Runtime {
         let (commands, inbox) = mpsc::channel();
         let thread = {
             let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
+            let retentive_path = config.data_dir.join("retentive.json");
             std::thread::Builder::new()
                 .name("scan".to_owned())
-                .spawn(move || scan_thread(&inbox, &tools, &devices, &shared))
+                .spawn(move || scan_thread(&inbox, &tools, &devices, &shared, &retentive_path))
                 .map_err(|error| RuntimeError::Program(error.to_string()))?
         };
-        Ok(Self {
+        let runtime = Self {
             config,
             store,
             tools,
@@ -220,7 +224,21 @@ impl Runtime {
             shared,
             commands,
             thread: Some(thread),
-        })
+        };
+        // After a restart the runtime goes back to the program it was running, in its boot
+        // state. If that program cannot start, the runtime says why and runs no scans.
+        if let Ok(Some(id)) = runtime.store.active() {
+            if let Err(error) = runtime.activate_package(&id) {
+                locked(&runtime.shared).fault = Some(error.to_string());
+            }
+        }
+        Ok(runtime)
+    }
+
+    /// Why the program that was running before a restart could not start, if it could not.
+    #[must_use]
+    pub fn fault(&self) -> Option<String> {
+        locked(&self.shared).fault.clone()
     }
 
     /// The package store, to add packages to.
@@ -384,6 +402,7 @@ fn scan_thread(
     tools: &Arc<Registry>,
     devices: &Devices,
     shared: &Arc<Mutex<Shared>>,
+    retentive_path: &std::path::Path,
 ) {
     // Until a program arrives, the only things that matter are loading one and shutting down.
     let mut next: Option<(Box<Program>, Sender<()>)> = None;
@@ -407,14 +426,16 @@ fn scan_thread(
         };
         let Program { id, job } = *program;
         let mut tags = TagStore::new(&job.tags, &job.types);
-        if let Some((old_job, old_values)) = kept.take() {
-            tags.restore(carry_over(
+        match kept.take() {
+            Some((old_job, old_values)) => tags.restore(carry_over(
                 &old_job.tags,
                 &old_job.types,
                 &old_values,
                 &job.tags,
                 &job.types,
-            ));
+            )),
+            // The first program since boot: take back what the last run saved.
+            None => tags.restore(retentive::load(retentive_path, &job)),
         }
         {
             let mut shared = locked(shared);
@@ -428,7 +449,17 @@ fn scan_thread(
             shared.frame = None;
         }
         let _ = done.send(());
-        let exit = serve(&job, &mut tags, tools, devices, inbox, shared);
+        let exit = serve(
+            &job,
+            &mut tags,
+            tools,
+            devices,
+            inbox,
+            shared,
+            retentive_path,
+        );
+        // Whatever ends this program (a new one, a shutdown), its retentive values are kept.
+        let _ = retentive::save(retentive_path, &job, tags.snapshot());
         kept = Some((job, tags.snapshot().clone()));
         match exit {
             Exit::Reload(program, done) => next = Some((program, done)),
@@ -446,10 +477,12 @@ fn serve(
     devices: &Devices,
     inbox: &Receiver<Command>,
     shared: &Arc<Mutex<Shared>>,
+    retentive_path: &std::path::Path,
 ) -> Exit {
     let mut executor = Executor::new(job, tools).with_environment(devices);
     let mut scans = 0_u64;
     let mut continuous = false;
+    let mut last_saved = std::time::Instant::now();
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
@@ -492,6 +525,11 @@ fn serve(
         }
     };
     loop {
+        // Retentive values reach the disk at least once a second while scans change them.
+        if last_saved.elapsed() >= std::time::Duration::from_secs(1) {
+            let _ = retentive::save(retentive_path, job, tags.snapshot());
+            last_saved = std::time::Instant::now();
+        }
         let activated = locked(shared).state == Some(State::Activated);
         let command = if continuous && activated {
             match inbox.try_recv() {

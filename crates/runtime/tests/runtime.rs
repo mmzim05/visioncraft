@@ -258,3 +258,52 @@ fn a_runtime_without_a_gpu_still_runs_on_the_cpu() -> TestResult {
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+/// A program whose one tag is retentive.
+fn retentive_program() -> (Job, TagId) {
+    let (mut job, tag) = program();
+    if let Some(found) = job.tags.tags.get_mut(&tag) {
+        found.retentive = true;
+    }
+    (job, tag)
+}
+
+#[test]
+fn a_restart_goes_back_to_the_program_and_keeps_retentive_values() -> TestResult {
+    let folder = recording("restart")?;
+    let (job, tag) = retentive_program();
+    let id = {
+        let runtime = runtime(&folder, "restart", GpuChoice::Software)?;
+        let id = deploy(&runtime, &job, true)?;
+        runtime.set_tag(tag, Value::integer(IntKind::DInt, 42)?)?;
+        id
+        // Dropping the runtime stops the scan thread, which saves the retentive values.
+    };
+    // The same data directory again: a new runtime process.
+    let data_dir =
+        std::env::temp_dir().join(format!("runtime-data-restart-{}", std::process::id()));
+    let mut drivers = DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    let mut config = RuntimeConfig::new(data_dir);
+    config.gpu = GpuChoice::Software;
+    config.cameras = BTreeMap::from([(
+        "cam".to_owned(),
+        CameraConfig {
+            driver: driver_file_camera::ID.to_owned(),
+            version: 1,
+            config: Params::new().with(
+                "path",
+                ParamValue::Text(folder.to_string_lossy().into_owned()),
+            ),
+        },
+    )]);
+    let again = Runtime::open(config, tools()?, &drivers)?;
+    assert_eq!(again.fault(), None);
+    assert_eq!(again.active_program(), Some(id));
+    assert!(again.kernels_prepared());
+    // It boots deactivated, and the value is back.
+    assert_eq!(again.state(), State::Deactivated);
+    assert_eq!(again.tag(&tag), Value::integer(IntKind::DInt, 42).ok());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

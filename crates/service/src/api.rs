@@ -202,6 +202,7 @@ async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_
     let runtime = &app.runtime;
     Ok(Json(serde_json::json!({
         "state": state_name(runtime.state()),
+        "fault": runtime.fault(),
         "program": runtime.active_program().map(|id| id.to_string()),
         "gpu": runtime.has_gpu(),
         "kernels_prepared": runtime.kernels_prepared(),

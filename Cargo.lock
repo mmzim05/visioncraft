@@ -1453,6 +1453,8 @@ dependencies = [
  "driver-file-camera",
  "image",
  "package",
+ "serde",
+ "serde_json",
  "thiserror",
  "tool-acquire",
  "tool-api",

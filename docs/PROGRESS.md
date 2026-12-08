@@ -390,6 +390,23 @@ non-commercial datasets). Nothing is fetched yet.
   GPU-vs-CPU test covers them. Rule from the user: do not fall back to the CPU unless the GPU
   cannot do it, and write no new CPU tools.
 
+### Runtime core (#12, started)
+
+`crates/runtime` (library, no HTTP yet): `Runtime::open(config, tools, drivers)` opens the package
+store (`<data_dir>/packages`), the cameras (`devices`) and the GPU (`GpuChoice::{Off, Fastest,
+Software}`; the GPU goes to the tools as the environment's accelerator), and starts the scan thread.
+`activate_package(id)` checks the package is complete and the program validates, loads the kernel
+bundle (`vision_gpu::BUNDLE_PATH`) and runs `Gpu::prepare()` (so the first scan compiles nothing),
+then hands the program to the scan thread, which swaps it between two scans and carries retentive
+tags over. `scan_now()` (manual scan; refused while deactivated when the config says so),
+`set_continuous`, `set_state(Activated | Deactivated)` (continuous scanning only runs while
+activated), `tag`, `tags`, `set_tag` (type-checked, applied between scans). Everything is a message
+to the scan thread, which owns the executor, the tag store and the job.
+Not done: HTTPS and the API (axum), accounts and roles, the deploy upload protocol, program
+switching by the `ProgramRequest` tag, triggers other than manual and continuous (hardware inputs,
+tag edges, timers), retentive values on disk, events and previews, crash reports, health, time
+studies, the update endpoint, a binary.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

@@ -1,0 +1,455 @@
+//! The runtime core: runs a deployed program scan by scan.
+//!
+//! A [`Runtime`] owns a package store, the cameras and the GPU. It runs the active program on a
+//! thread of its own, so the scan timing never depends on whoever talks to the runtime. Every
+//! request (a manual scan, a tag write, a new program) is a message that the scan thread handles
+//! between two scans, so a program is never changed in the middle of one.
+//!
+//! The service that wraps this (HTTPS, accounts, the operator page) is a later step.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use devices::{CameraConfig, Devices};
+use driver_api::DriverRegistry;
+use package::{Hash, Store};
+use tool_api::{Registry, Value};
+use vision_gpu::{BUNDLE_PATH, Gpu, KernelBundle, Preference};
+use visioncore::{Executor, Job, ScanOptions, StoreError, TagId, TagStore, carry_over, validate};
+
+/// Whether automatic triggers are accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// The default after boot: automatic triggers are ignored, manual ones still run.
+    Deactivated,
+    /// Automatic triggers run too. This is the deployed state.
+    Activated,
+}
+
+/// Which GPU the runtime uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuChoice {
+    /// No GPU: every tool runs its CPU code. Only for a machine that has no GPU.
+    Off,
+    /// The fastest adapter there is. When there is none, the runtime runs without a GPU.
+    Fastest,
+    /// The software adapter, slow but the same everywhere: for tests.
+    Software,
+}
+
+/// How a runtime starts.
+#[derive(Clone, Debug)]
+pub struct RuntimeConfig {
+    /// The data directory: the package store lives under it.
+    pub data_dir: PathBuf,
+    /// The state to enter after boot.
+    pub boot_state: State,
+    /// Whether a manual scan may run while the runtime is deactivated.
+    pub manual_scans_while_deactivated: bool,
+    /// Which GPU to use.
+    pub gpu: GpuChoice,
+    /// The cameras, by the name programs use.
+    pub cameras: BTreeMap<String, CameraConfig>,
+}
+
+impl RuntimeConfig {
+    /// A configuration with the defaults: deactivated after boot, manual scans allowed, the
+    /// fastest GPU, no cameras.
+    pub fn new(data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            data_dir: data_dir.into(),
+            boot_state: State::Deactivated,
+            manual_scans_while_deactivated: true,
+            gpu: GpuChoice::Fastest,
+            cameras: BTreeMap::new(),
+        }
+    }
+}
+
+/// Why a runtime request failed.
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    /// The package store failed.
+    #[error("package store: {0}")]
+    Package(#[from] package::PackageError),
+    /// The program in the package has problems and was not started.
+    #[error("the program has problems: {0}")]
+    Program(String),
+    /// The kernels of the package could not be made ready.
+    #[error("GPU kernels: {0}")]
+    Kernels(String),
+    /// No program is active.
+    #[error("no program is active")]
+    NoProgram,
+    /// The runtime is deactivated and does not run this.
+    #[error("the runtime is deactivated")]
+    Deactivated,
+    /// A tag write was refused.
+    #[error("tag: {0}")]
+    Tag(String),
+    /// The scan thread is gone.
+    #[error("the scan thread has stopped")]
+    Stopped,
+}
+
+/// What one scan did.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanReport {
+    /// How many scans have run since the program started, this one included.
+    pub number: u64,
+    /// How long the scan took, without event delivery.
+    pub duration: Duration,
+    /// How many nodes failed.
+    pub failed_nodes: usize,
+    /// The name and message of the first node that failed.
+    pub first_failure: Option<(String, String)>,
+}
+
+/// A program ready to run.
+struct Program {
+    id: Hash,
+    job: Job,
+}
+
+enum Command {
+    Load(Box<Program>, Sender<()>),
+    Scan(Sender<Result<ScanReport, RuntimeError>>),
+    SetTag(TagId, Value, Sender<Result<(), RuntimeError>>),
+    Continuous(bool),
+    Wake,
+    Shutdown,
+}
+
+/// What the scan thread shares with the rest of the runtime.
+#[derive(Default)]
+struct Shared {
+    state: Option<State>,
+    active: Option<Hash>,
+    tags: BTreeMap<TagId, Value>,
+    kernels_prepared: bool,
+}
+
+/// A runtime: packages, devices, a GPU and a scan thread.
+pub struct Runtime {
+    config: RuntimeConfig,
+    store: Store,
+    tools: Arc<Registry>,
+    gpu: Option<Gpu>,
+    shared: Arc<Mutex<Shared>>,
+    commands: Sender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Runtime {
+    /// Starts a runtime: opens the package store, the cameras and the GPU, and the scan thread.
+    /// No program runs until [`Runtime::activate_package`] gives it one.
+    ///
+    /// # Errors
+    ///
+    /// [`RuntimeError::Package`] when the package store cannot be opened.
+    pub fn open(
+        config: RuntimeConfig,
+        tools: Registry,
+        drivers: &DriverRegistry,
+    ) -> Result<Self, RuntimeError> {
+        let store = Store::open(&config.data_dir.join("packages"))?;
+        let gpu = match config.gpu {
+            GpuChoice::Off => None,
+            GpuChoice::Fastest => Gpu::new(Preference::Fastest).ok(),
+            GpuChoice::Software => Gpu::new(Preference::Software).ok(),
+        };
+        let mut devices = Devices::open(drivers, &config.cameras);
+        if let Some(gpu) = &gpu {
+            devices = devices.with_accelerator(Arc::new(gpu.clone()));
+        }
+        let shared = Arc::new(Mutex::new(Shared {
+            state: Some(config.boot_state),
+            ..Shared::default()
+        }));
+        let tools = Arc::new(tools);
+        let (commands, inbox) = mpsc::channel();
+        let thread = {
+            let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
+            std::thread::Builder::new()
+                .name("scan".to_owned())
+                .spawn(move || scan_thread(&inbox, &tools, &devices, &shared))
+                .map_err(|error| RuntimeError::Program(error.to_string()))?
+        };
+        Ok(Self {
+            config,
+            store,
+            tools,
+            gpu,
+            shared,
+            commands,
+            thread: Some(thread),
+        })
+    }
+
+    /// The package store, to add packages to.
+    #[must_use]
+    pub const fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Whether the runtime has a GPU.
+    #[must_use]
+    pub const fn has_gpu(&self) -> bool {
+        self.gpu.is_some()
+    }
+
+    /// The runtime's state.
+    #[must_use]
+    pub fn state(&self) -> State {
+        locked(&self.shared).state.unwrap_or(State::Deactivated)
+    }
+
+    /// Changes the state. Going to deactivated stops continuous scanning at once, between scans.
+    pub fn set_state(&self, state: State) {
+        locked(&self.shared).state = Some(state);
+        // The scan thread may be waiting for a command while it should start or stop.
+        let _ = self.commands.send(Command::Wake);
+    }
+
+    /// The package that runs now.
+    #[must_use]
+    pub fn active_program(&self) -> Option<Hash> {
+        locked(&self.shared).active
+    }
+
+    /// Whether the kernels of the active package were loaded and prepared ahead of the first
+    /// scan.
+    #[must_use]
+    pub fn kernels_prepared(&self) -> bool {
+        locked(&self.shared).kernels_prepared
+    }
+
+    /// Makes a package in the store the running program.
+    ///
+    /// The package must be complete and its program must pass the checks. Its GPU kernels, if it
+    /// has any, are loaded and every pipeline is made now, so the first scan compiles nothing.
+    /// The scan thread switches between two scans and keeps the values of retentive tags.
+    ///
+    /// # Errors
+    ///
+    /// The package is missing files, the program has problems, or its kernels do not load.
+    pub fn activate_package(&self, id: &Hash) -> Result<(), RuntimeError> {
+        let manifest = self.store.manifest(id)?;
+        if let Some(missing) = self.store.missing(&manifest).first() {
+            return Err(package::PackageError::Missing(*missing).into());
+        }
+        let job = self.store.job(&manifest)?;
+        let problems = validate(&job, &self.tools);
+        if !problems.is_empty() {
+            let text: Vec<String> = problems
+                .iter()
+                .map(|problem| format!("{problem:?}"))
+                .collect();
+            return Err(RuntimeError::Program(text.join("; ")));
+        }
+        let mut prepared = false;
+        if let (Some(gpu), Some(hash)) = (&self.gpu, manifest.files.get(BUNDLE_PATH)) {
+            let bundle = KernelBundle::from_bytes(&self.store.get(hash)?)
+                .map_err(|error| RuntimeError::Kernels(error.to_string()))?;
+            gpu.load_kernels(bundle);
+            gpu.prepare()
+                .map_err(|error| RuntimeError::Kernels(error.to_string()))?;
+            prepared = true;
+        }
+        let (done, wait) = mpsc::channel();
+        self.commands
+            .send(Command::Load(Box::new(Program { id: *id, job }), done))
+            .map_err(|_| RuntimeError::Stopped)?;
+        wait.recv().map_err(|_| RuntimeError::Stopped)?;
+        locked(&self.shared).kernels_prepared = prepared;
+        self.store.activate(id)?;
+        Ok(())
+    }
+
+    /// Runs one scan now and waits for it. Allowed while deactivated unless the configuration
+    /// forbids manual scans.
+    ///
+    /// # Errors
+    ///
+    /// No program is active, or the runtime is deactivated and manual scans are not allowed.
+    pub fn scan_now(&self) -> Result<ScanReport, RuntimeError> {
+        if self.state() == State::Deactivated && !self.config.manual_scans_while_deactivated {
+            return Err(RuntimeError::Deactivated);
+        }
+        let (reply, wait) = mpsc::channel();
+        self.commands
+            .send(Command::Scan(reply))
+            .map_err(|_| RuntimeError::Stopped)?;
+        wait.recv().map_err(|_| RuntimeError::Stopped)?
+    }
+
+    /// Starts or stops scanning back to back. It only scans while the runtime is activated.
+    pub fn set_continuous(&self, on: bool) {
+        let _ = self.commands.send(Command::Continuous(on));
+    }
+
+    /// The values of all tags as of the end of the last scan.
+    #[must_use]
+    pub fn tags(&self) -> BTreeMap<TagId, Value> {
+        locked(&self.shared).tags.clone()
+    }
+
+    /// One tag's value.
+    #[must_use]
+    pub fn tag(&self, id: &TagId) -> Option<Value> {
+        locked(&self.shared).tags.get(id).cloned()
+    }
+
+    /// Writes a tag. The scan thread applies it between two scans, after checking the type.
+    ///
+    /// # Errors
+    ///
+    /// No program is active, or the tag is unknown or of another type.
+    pub fn set_tag(&self, id: TagId, value: Value) -> Result<(), RuntimeError> {
+        let (reply, wait) = mpsc::channel();
+        self.commands
+            .send(Command::SetTag(id, value, reply))
+            .map_err(|_| RuntimeError::Stopped)?;
+        wait.recv().map_err(|_| RuntimeError::Stopped)?
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        let _ = self.commands.send(Command::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Why `serve` returned.
+enum Exit {
+    Reload(Box<Program>, Sender<()>),
+    Shutdown,
+}
+
+/// The scan thread: waits for a program, then serves it until another program or a shutdown.
+fn scan_thread(
+    inbox: &Receiver<Command>,
+    tools: &Arc<Registry>,
+    devices: &Devices,
+    shared: &Arc<Mutex<Shared>>,
+) {
+    // Until a program arrives, the only things that matter are loading one and shutting down.
+    let mut next: Option<(Box<Program>, Sender<()>)> = None;
+    let mut kept: Option<(Job, BTreeMap<TagId, Value>)> = None;
+    loop {
+        let (program, done) = match next.take() {
+            Some(pair) => pair,
+            None => match inbox.recv() {
+                Ok(Command::Load(program, done)) => (program, done),
+                Ok(Command::Scan(reply)) => {
+                    let _ = reply.send(Err(RuntimeError::NoProgram));
+                    continue;
+                }
+                Ok(Command::SetTag(_, _, reply)) => {
+                    let _ = reply.send(Err(RuntimeError::NoProgram));
+                    continue;
+                }
+                Ok(Command::Continuous(_) | Command::Wake) => continue,
+                Ok(Command::Shutdown) | Err(_) => return,
+            },
+        };
+        let Program { id, job } = *program;
+        let mut tags = TagStore::new(&job.tags, &job.types);
+        if let Some((old_job, old_values)) = kept.take() {
+            tags.restore(carry_over(
+                &old_job.tags,
+                &old_job.types,
+                &old_values,
+                &job.tags,
+                &job.types,
+            ));
+        }
+        {
+            let mut shared = locked(shared);
+            shared.active = Some(id);
+            shared.tags = tags.snapshot().clone();
+        }
+        let _ = done.send(());
+        let exit = serve(&job, &mut tags, tools, devices, inbox, shared);
+        kept = Some((job, tags.snapshot().clone()));
+        match exit {
+            Exit::Reload(program, done) => next = Some((program, done)),
+            Exit::Shutdown => return,
+        }
+    }
+}
+
+/// Runs one program: scans on request, and back to back while continuous scanning is on and the
+/// runtime is activated.
+fn serve(
+    job: &Job,
+    tags: &mut TagStore,
+    tools: &Registry,
+    devices: &Devices,
+    inbox: &Receiver<Command>,
+    shared: &Arc<Mutex<Shared>>,
+) -> Exit {
+    let mut executor = Executor::new(job, tools).with_environment(devices);
+    let mut scans = 0_u64;
+    let mut continuous = false;
+    let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
+        let summary = executor.scan(tags.snapshot(), ScanOptions::default(), &mut |_| {});
+        let refused: Vec<StoreError> = tags.end_scan(&job.tags, &job.types, &summary);
+        drop(refused);
+        *scans += 1;
+        locked(shared).tags = tags.snapshot().clone();
+        ScanReport {
+            number: *scans,
+            duration: summary.duration,
+            failed_nodes: summary.failed_nodes,
+            first_failure: summary.first_failure,
+        }
+    };
+    loop {
+        let activated = locked(shared).state == Some(State::Activated);
+        let command = if continuous && activated {
+            match inbox.try_recv() {
+                Ok(command) => command,
+                Err(mpsc::TryRecvError::Empty) => {
+                    run_scan(tags, &mut scans);
+                    continue;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => return Exit::Shutdown,
+            }
+        } else {
+            match inbox.recv() {
+                Ok(command) => command,
+                Err(_) => return Exit::Shutdown,
+            }
+        };
+        match command {
+            Command::Load(program, done) => return Exit::Reload(program, done),
+            Command::Scan(reply) => {
+                let _ = reply.send(Ok(run_scan(tags, &mut scans)));
+            }
+            Command::SetTag(id, value, reply) => {
+                let result = tags
+                    .set(&job.tags, &job.types, id, value)
+                    .map_err(|error| RuntimeError::Tag(error.to_string()));
+                locked(shared).tags = tags.snapshot().clone();
+                let _ = reply.send(result);
+            }
+            Command::Continuous(on) => continuous = on,
+            Command::Wake => {}
+            Command::Shutdown => return Exit::Shutdown,
+        }
+    }
+}

@@ -1,0 +1,260 @@
+//! The runtime runs a deployed program: a folder camera feeds acquire, threshold and blob, the
+//! blob count is written to a tag, and the GPU kernels come from the package.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use devices::CameraConfig;
+use driver_api::DriverRegistry;
+use image::{GrayImage, Luma};
+use package::{Hash, PackageBuilder};
+use runtime::{GpuChoice, Runtime, RuntimeConfig, RuntimeError, State};
+use tool_api::{IntKind, ParamValue, Params, PortType, Registry, Value};
+use vision_gpu::{BUNDLE_PATH, KernelBundle};
+use visioncore::{Binding, DataType, Job, Node, NodeKind, Tag, TagId, ToolNode};
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// A folder with two pictures: one white square, then two.
+fn recording(name: &str) -> Result<PathBuf, image::ImageError> {
+    let path = std::env::temp_dir().join(format!("runtime-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path)?;
+    let square = |picture: &mut GrayImage, x: u32, y: u32| {
+        for dy in 0..6 {
+            for dx in 0..6 {
+                picture.put_pixel(x + dx, y + dy, Luma([220]));
+            }
+        }
+    };
+    let mut first = GrayImage::from_pixel(40, 30, Luma([20]));
+    square(&mut first, 5, 5);
+    first.save(path.join("a.png"))?;
+    let mut second = GrayImage::from_pixel(40, 30, Luma([20]));
+    square(&mut second, 5, 5);
+    square(&mut second, 25, 15);
+    second.save(path.join("b.png"))?;
+    Ok(path)
+}
+
+fn tools() -> Result<Registry, Box<dyn Error>> {
+    let mut tools = Registry::new();
+    for tool in [
+        tool_acquire::tool(),
+        tool_threshold::tool(),
+        tool_blob::tool(),
+    ] {
+        tools.register(tool)?;
+    }
+    Ok(tools)
+}
+
+fn node(
+    name: &str,
+    tool: &str,
+    inputs: Vec<(&str, Binding<Value>)>,
+    params: Vec<(&str, ParamValue)>,
+) -> Node {
+    let mut found = ToolNode {
+        tool: tool.to_owned(),
+        version: 1,
+        ..ToolNode::default()
+    };
+    for (port, binding) in inputs {
+        found.inputs.insert(port.to_owned(), binding);
+    }
+    for (param, value) in params {
+        found
+            .params
+            .insert(param.to_owned(), Binding::Literal(value));
+    }
+    Node::new(name, NodeKind::Tool(found))
+}
+
+/// The program, and the tag the blob count goes to.
+fn program() -> (Job, TagId) {
+    let mut job = Job::new("count squares");
+    let tag = Tag {
+        id: TagId::new(),
+        name: "Squares".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::Integer(IntKind::DInt)),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let tag_id = tag.id;
+    job.tags.tags.insert(tag.id, tag);
+    let grab = node(
+        "grab",
+        tool_acquire::ID,
+        vec![],
+        vec![("device", ParamValue::Text("cam".to_owned()))],
+    );
+    let wire = |from: &Node, output: &str| Binding::Wire {
+        node: from.id,
+        output: output.to_owned(),
+    };
+    let binarize = node(
+        "binarize",
+        tool_threshold::ID,
+        vec![("image", wire(&grab, "image"))],
+        vec![],
+    );
+    let mut count = node(
+        "count",
+        tool_blob::ID,
+        vec![("image", wire(&binarize, "image"))],
+        vec![],
+    );
+    count.writes.insert("count".to_owned(), tag_id);
+    for node in [grab, binarize, count] {
+        job.graph.add(node);
+    }
+    (job, tag_id)
+}
+
+fn runtime(folder: &Path, data: &str, gpu: GpuChoice) -> Result<Runtime, Box<dyn Error>> {
+    let data_dir = std::env::temp_dir().join(format!("runtime-data-{data}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    let mut drivers = DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    let mut config = RuntimeConfig::new(data_dir);
+    config.gpu = gpu;
+    config.cameras = BTreeMap::from([(
+        "cam".to_owned(),
+        CameraConfig {
+            driver: driver_file_camera::ID.to_owned(),
+            version: 1,
+            config: Params::new().with(
+                "path",
+                ParamValue::Text(folder.to_string_lossy().into_owned()),
+            ),
+        },
+    )]);
+    Ok(Runtime::open(config, tools()?, &drivers)?)
+}
+
+fn deploy(runtime: &Runtime, job: &Job, kernels: bool) -> Result<Hash, Box<dyn Error>> {
+    let mut builder = PackageBuilder::new();
+    builder.add_job(job)?;
+    if kernels {
+        builder.add_file(BUNDLE_PATH, KernelBundle::compile()?.to_bytes()?)?;
+    }
+    let (manifest, objects) = builder.build();
+    let id = runtime.store().add_package(&manifest, &objects)?;
+    runtime.activate_package(&id)?;
+    Ok(id)
+}
+
+#[test]
+fn a_deployed_program_runs_scan_by_scan_and_writes_its_tag() -> TestResult {
+    let folder = recording("scan")?;
+    let runtime = runtime(&folder, "scan", GpuChoice::Software)?;
+    let (job, tag) = program();
+    let id = deploy(&runtime, &job, true)?;
+    assert_eq!(runtime.active_program(), Some(id));
+    assert!(runtime.has_gpu());
+    assert!(
+        runtime.kernels_prepared(),
+        "the kernels come from the package"
+    );
+    // The runtime boots deactivated; a manual scan still runs.
+    assert_eq!(runtime.state(), State::Deactivated);
+    let mut counts = Vec::new();
+    for expected in 1..=3_u64 {
+        let report = runtime.scan_now()?;
+        assert_eq!(
+            (report.number, report.failed_nodes),
+            (expected, 0),
+            "{:?}",
+            report.first_failure
+        );
+        counts.push(runtime.tag(&tag));
+    }
+    // One square, two squares, one again: the folder camera starts over.
+    let count = |n: i128| Value::integer(IntKind::DInt, n).ok();
+    assert_eq!(counts, vec![count(1), count(2), count(1)]);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn states_gate_continuous_scanning() -> TestResult {
+    let folder = recording("state")?;
+    let runtime = runtime(&folder, "state", GpuChoice::Software)?;
+    let (job, tag) = program();
+    deploy(&runtime, &job, true)?;
+    runtime.set_continuous(true);
+    // Deactivated: continuous scanning is on but nothing runs on its own.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(runtime.tag(&tag) == Value::integer(IntKind::DInt, 0).ok());
+    runtime.set_state(State::Activated);
+    let started = std::time::Instant::now();
+    while runtime.tag(&tag) == Value::integer(IntKind::DInt, 0).ok() {
+        assert!(
+            started.elapsed().as_secs() < 20,
+            "no scan ran after activation"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    runtime.set_state(State::Deactivated);
+    runtime.set_continuous(false);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_new_program_replaces_the_old_one_between_scans_and_bad_programs_are_refused() -> TestResult {
+    let folder = recording("swap")?;
+    let runtime = runtime(&folder, "swap", GpuChoice::Software)?;
+    assert!(matches!(runtime.scan_now(), Err(RuntimeError::NoProgram)));
+    let (job, _) = program();
+    let first = deploy(&runtime, &job, false)?;
+    runtime.scan_now()?;
+    let (other, tag) = program();
+    let second = deploy(&runtime, &other, false)?;
+    assert_ne!(first, second);
+    assert_eq!(runtime.active_program(), Some(second));
+    assert_eq!(runtime.store().active()?, Some(second));
+    assert_eq!(
+        runtime.scan_now()?.number,
+        1,
+        "a new program starts counting again"
+    );
+    assert!(runtime.tag(&tag).is_some());
+    // A program that names a tool nobody has is refused and the old one keeps running.
+    let mut broken = Job::new("broken");
+    broken
+        .graph
+        .add(node("nothing", "vision.does-not-exist", vec![], vec![]));
+    let mut builder = PackageBuilder::new();
+    builder.add_job(&broken)?;
+    let (manifest, objects) = builder.build();
+    let bad = runtime.store().add_package(&manifest, &objects)?;
+    assert!(matches!(
+        runtime.activate_package(&bad),
+        Err(RuntimeError::Program(_))
+    ));
+    assert_eq!(runtime.active_program(), Some(second));
+    // Tags can be written, with their type checked.
+    runtime.set_tag(tag, Value::integer(IntKind::DInt, 7)?)?;
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 7).ok());
+    assert!(runtime.set_tag(tag, Value::Bool(true)).is_err());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_runtime_without_a_gpu_still_runs_on_the_cpu() -> TestResult {
+    let folder = recording("cpu")?;
+    let runtime = runtime(&folder, "cpu", GpuChoice::Off)?;
+    assert!(!runtime.has_gpu());
+    let (job, tag) = program();
+    deploy(&runtime, &job, false)?;
+    runtime.scan_now()?;
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

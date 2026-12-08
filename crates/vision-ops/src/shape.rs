@@ -197,7 +197,7 @@ fn halved(gray: &GrayImage) -> GrayImage {
 
 /// The values from `low` to `high` in steps of at most `step`, both ends included. A span of
 /// a full turn or more leaves out the last value, which equals the first.
-fn steps(low: f64, high: f64, step: f64, full_turn: bool) -> Vec<f64> {
+pub(crate) fn steps(low: f64, high: f64, step: f64, full_turn: bool) -> Vec<f64> {
     let span = high - low;
     if span < 1e-9 {
         return vec![low];

@@ -8,10 +8,30 @@ use tool_api::{
     ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
     ToolOutput, Value, Values,
 };
-use vision_ops::{match_zncc, to_gray8};
+use vision_ops::{PoseMatch, PoseSearch, match_zncc_pose, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match";
+
+fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
+    ParamSpec {
+        name: name.to_owned(),
+        label: label.to_owned(),
+        kind: ParamKind::Number { min, max },
+        default: ParamValue::Number(default),
+    }
+}
+
+fn range(params: &Params, low: &str, high: &str) -> Result<(f64, f64), ToolError> {
+    let (first, second) = (params.number(low)?, params.number(high)?);
+    if first > second {
+        return Err(ToolError::InvalidParam {
+            name: low.to_owned(),
+            reason: format!("must not be larger than {high}"),
+        });
+    }
+    Ok((first, second))
+}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -37,8 +57,11 @@ fn descriptor() -> Descriptor {
         outputs: vec![
             PortSpec::required("found", PortType::Bool),
             PortSpec::optional("position", PortType::Point),
+            PortSpec::optional("angle", PortType::LReal),
+            PortSpec::optional("scale", PortType::LReal),
             PortSpec::optional("score", PortType::LReal),
             PortSpec::required("positions", PortType::List(Box::new(PortType::Point))),
+            PortSpec::required("angles", PortType::List(Box::new(PortType::LReal))),
             PortSpec::required("scores", PortType::List(Box::new(PortType::LReal))),
             PortSpec::required("count", PortType::Integer(IntKind::DInt)),
         ],
@@ -55,6 +78,10 @@ fn descriptor() -> Descriptor {
                 kind: ParamKind::Integer { min: 1, max: 1000 },
                 default: ParamValue::Integer(1),
             },
+            number("angle_min", "Smallest angle (degrees)", -180.0, 180.0, 0.0),
+            number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 0.0),
+            number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
+            number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
         ],
         sheet: vec![
             SheetCell {
@@ -69,13 +96,23 @@ fn descriptor() -> Descriptor {
                 dx: 1,
                 dy: 1,
             },
+            SheetCell {
+                output: "angle".to_owned(),
+                label: "Angle".to_owned(),
+                dx: 1,
+                dy: 2,
+            },
         ],
         changelog: "First version. Zero-mean normalized cross-correlation on gray values, so \
                     it ignores overall brightness and contrast changes, searched on shrunken \
-                    copies first. It finds a shift only: no rotation \
-                    or scale. Positions are the center of the template. Matches closer than half \
-                    the template size to a better one are dropped. Finding nothing is a result \
-                    (found is false), not a failure."
+                    copies first. It also finds turned and resized parts: set the angle range \
+                    (degrees, positive clockwise on screen) and the scale range. A range of one \
+                    value turns that search off, and the defaults (angle 0, scale 1) find a \
+                    shift only, which is fastest. Pixels of a turned template's box that lie \
+                    outside the template do not count. Positions are the center of the \
+                    template to a fraction of a pixel. Matches closer than half the template \
+                    size to a better one are dropped. Finding nothing is a result (found is \
+                    false), not a failure."
             .to_owned(),
     }
 }
@@ -106,45 +143,56 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
         ));
     }
     let area = image::imageops::crop_imm(&image, left, top, right - left, bottom - top).to_image();
-    let limit = usize::try_from(params.integer("max_matches")?).unwrap_or(1);
-    let gap = f64::from(tw.min(th)) / 2.0;
-    let found = match_zncc(&area, &template, params.number("min_score")?, limit, gap);
-    let matches: Vec<(f64, Point)> = found
-        .iter()
-        .map(|hit| {
-            let center = Point::new(
-                f64::from(left + hit.x) + f64::from(tw) / 2.0,
-                f64::from(top + hit.y) + f64::from(th) / 2.0,
-            );
-            (hit.score, center)
+    let search = PoseSearch {
+        min_score: params.number("min_score")?,
+        max_matches: usize::try_from(params.integer("max_matches")?).unwrap_or(1),
+        gap: f64::from(tw.min(th)) / 2.0,
+        angle_range: range(params, "angle_min", "angle_max")?,
+        scale_range: range(params, "scale_min", "scale_max")?,
+    };
+    let matches: Vec<PoseMatch> = match_zncc_pose(&area, &template, &search)
+        .into_iter()
+        .map(|hit| PoseMatch {
+            x: hit.x + f64::from(left),
+            y: hit.y + f64::from(top),
+            ..hit
         })
         .collect();
-    let positions: Vec<Point> = matches.iter().map(|(_, p)| *p).collect();
-    let scores: Vec<Value> = matches.iter().map(|(s, _)| Value::LReal(*s)).collect();
-    let mut overlay = Vec::new();
-    for position in &positions {
-        let rect = Rect::axis_aligned(
-            position.x - f64::from(tw) / 2.0,
-            position.y - f64::from(th) / 2.0,
-            f64::from(tw),
-            f64::from(th),
-        );
-        overlay.push(OverlayItem::new(
-            OverlayRole::Found,
-            OverlayShape::Region(Region::Rect(rect)),
-        ));
-    }
+    let positions: Vec<Point> = matches.iter().map(|hit| Point::new(hit.x, hit.y)).collect();
+    let numbers = |pick: fn(&PoseMatch) -> f64| -> Value {
+        Value::list(
+            PortType::LReal,
+            matches.iter().map(|hit| Value::LReal(pick(hit))).collect(),
+        )
+    };
+    let overlay = matches
+        .iter()
+        .map(|hit| {
+            OverlayItem::new(
+                OverlayRole::Found,
+                OverlayShape::Region(Region::Rect(Rect {
+                    center: Point::new(hit.x, hit.y),
+                    width: f64::from(tw) * hit.scale,
+                    height: f64::from(th) * hit.scale,
+                    angle_deg: hit.angle_deg,
+                })),
+            )
+        })
+        .collect();
     let mut values = Values::new()
         .with("found", Value::Bool(!matches.is_empty()))
         .with("positions", Value::points(&positions))
-        .with("scores", Value::list(PortType::LReal, scores))
+        .with("angles", numbers(|hit| hit.angle_deg))
+        .with("scores", numbers(|hit| hit.score))
         .with(
             "count",
             Value::integer(IntKind::DInt, i128::try_from(matches.len()).unwrap_or(0))?,
         );
-    if let Some((score, position)) = matches.first() {
-        values.insert("position", Value::Point(*position));
-        values.insert("score", Value::LReal(*score));
+    if let Some(best) = matches.first() {
+        values.insert("position", Value::Point(Point::new(best.x, best.y)));
+        values.insert("angle", Value::LReal(best.angle_deg));
+        values.insert("scale", Value::LReal(best.scale));
+        values.insert("score", Value::LReal(best.score));
     }
     Ok(ToolOutput { values, overlay })
 }
@@ -208,7 +256,7 @@ mod tests {
         let position = output.values.point("position")?;
         let hits = [Point::new(36.0, 20.0), Point::new(61.0, 35.0)];
         assert!(
-            hits.iter().any(|hit| hit.distance_to(position) < 0.01),
+            hits.iter().any(|hit| hit.distance_to(position) < 0.1),
             "{position:?}"
         );
         assert!(output.values.number("score")? > 0.99);
@@ -236,7 +284,7 @@ mod tests {
                 .values
                 .point("position")?
                 .distance_to(Point::new(61.0, 35.0))
-                < 0.01
+                < 0.1
         );
         Ok(())
     }
@@ -255,6 +303,58 @@ mod tests {
             .with("image", Value::Image(small))
             .with("template", Value::Image(template));
         assert!(execute(tool().as_ref(), &inputs, &Params::new()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_turned_and_resized_part_is_found_when_the_ranges_allow_it() -> Result<(), ToolError> {
+        let part = testkit::part();
+        let mut pixels = vec![100_u8; 160 * 120];
+        testkit::paste_posed(
+            &mut pixels,
+            160,
+            &part,
+            testkit::PART_SIZE.0,
+            (90.0, 60.0),
+            20.0,
+            1.2,
+        );
+        let image = Image::from_u8(160, 120, Layout::Mono, pixels)?;
+        let template = Image::from_u8(
+            testkit::PART_SIZE.0 as u32,
+            testkit::PART_SIZE.1 as u32,
+            Layout::Mono,
+            part,
+        )?;
+        let inputs = Values::new()
+            .with("image", Value::Image(image))
+            .with("template", Value::Image(template));
+        let shift_only = execute(tool().as_ref(), &inputs, &Params::new())?;
+        assert_eq!(shift_only.values.flag("found"), Ok(false));
+        let ranges = Params::new()
+            .with("min_score", ParamValue::Number(0.8))
+            .with("angle_min", ParamValue::Number(-30.0))
+            .with("angle_max", ParamValue::Number(30.0))
+            .with("scale_min", ParamValue::Number(0.9))
+            .with("scale_max", ParamValue::Number(1.4));
+        let output = execute(tool().as_ref(), &inputs, &ranges)?;
+        assert_eq!(output.values.flag("found"), Ok(true));
+        assert!(
+            output
+                .values
+                .point("position")?
+                .distance_to(Point::new(90.0, 60.0))
+                < 2.0
+        );
+        assert!((output.values.number("angle")? - 20.0).abs() < 3.0);
+        assert!((output.values.number("scale")? - 1.2).abs() < 0.07);
+        let backwards = Params::new()
+            .with("scale_min", ParamValue::Number(1.5))
+            .with("scale_max", ParamValue::Number(1.0));
+        assert!(matches!(
+            execute(tool().as_ref(), &inputs, &backwards),
+            Err(ToolError::InvalidParam { .. })
+        ));
         Ok(())
     }
 }

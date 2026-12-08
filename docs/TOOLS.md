@@ -34,7 +34,7 @@ same commit that changes a tool's status. The tiers are defined in
 | Sobel | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Regions and geometry | Testing | Region tool: define, move with a transform, measure. Unit tests |
 | Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Pattern match (correlation) | Testing | Zero-mean NCC, shift only, pyramid search. Unit tests. Rotation and scale search still to do |
+| Pattern match (correlation) | Testing | Zero-mean NCC with a pyramid search, angle and scale ranges (default: shift only), sub-pixel position. Tested on synthetic scenes only |
 | Pattern match (edge-based) | Testing | Edge-direction matching with angle and scale search, pyramid, sub-pixel position, occlusion tolerant, optional polarity change. Synthetic-scene tests only: not yet checked on real images, so PatMax quality is unproven |
 | Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |

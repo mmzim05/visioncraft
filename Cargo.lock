@@ -1188,6 +1188,7 @@ name = "tool-pattern-match"
 version = "0.0.1"
 dependencies = [
  "image",
+ "testkit",
  "tool-api",
  "vision-ops",
 ]

@@ -159,11 +159,21 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   find line, find circle, pattern match (correlation), pattern match (edge-based), ID (barcodes and 2D codes, `rxing`), convolve, pixel map,
   golden-template compare, region. Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
-- Still to build: rotation and scale search for the correlation tool (the edge-based tool
-  already does both, so this may stay shift-only: decide with the user), golden-image tests
-  for tools that return pictures and are not covered yet (golden-template compare), native
-  16-bit and float processing, and a check of the edge-based match on real images.
-- Pattern match (edge-based): `vision-ops::match_shape` (`shape.rs`) and `tools/pattern-match-edge`.
+- Still to build: golden-image tests for tools that return pictures and are not covered yet
+  (golden-template compare), native 16-bit and float processing, and a check of both pattern
+  matches on real images.
+- Pattern match (correlation) has angle and scale ranges too (decided by the user: a pattern
+  match without rotation and scale is "virtually useless"). `vision-ops::match_zncc_pose`
+  (`correlate.rs`): the template is rendered at each pose with a weight mask (pixels of the
+  turned box outside the template do not count), every pose is scored on a shrunken copy
+  (template at least 8 pixels on its short side, at most 4 levels), the best places are
+  hill-climbed down the pyramid and tuned at full size, then a parabola gives the sub-pixel
+  position. `match_zncc` (shift only) is still there. Kernel: 8-lane f32 rows for SIMD, and a
+  window that is flat is skipped. Measured once, release build, one thread, 1280 x 960
+  noisy image, 40 x 50 template: shift only 16 ms, +-15 deg 60 ms, +-180 deg 0.43 s,
+  +-180 deg with scale 0.8 to 1.2 1.8 s. Not parallel yet: rayon over poses is the next step
+  if it is too slow on real images.
+- Pattern match (edge-based, the PatMax RedLine counterpart): `vision-ops::match_shape` (`shape.rs`) and `tools/pattern-match-edge`.
   The model is the template's edge points with unit gradient directions (at most 400 points).
   A pose scores the mean dot product with the image's gradient directions under it, so
   brightness, contrast and hidden parts matter little. Search: every angle and scale on the
@@ -304,3 +314,5 @@ close the issue.
   `scripts/sign-release.sh` and the release workflow added.
 - 2026-12-07: user decisions: nodes write tags themselves (`writes` map), `driver-api` is
   Apache-2.0, the runtime uses `axum` on `tokio` with `rustls`. Edge-based pattern match added.
+- 2026-12-07: pattern match (correlation) gained angle and scale ranges (user: a pattern match
+  without them is useless). `match_zncc_pose`, faster kernel, hill-climbing refinement.

@@ -16,6 +16,7 @@ path = "src/main.rs"
 devices.workspace = true
 driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 runtime.workspace = true
 serde.workspace = true
 service = { path = "../service" }
@@ -24,6 +25,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 toml = "0.9"
 tool-api.workspace = true
 visiontools = { path = "../visiontools" }
+
+[dev-dependencies]
 
 [lints]
 workspace = true

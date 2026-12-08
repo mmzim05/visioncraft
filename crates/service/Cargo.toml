@@ -16,6 +16,7 @@ getrandom = "0.4"
 pem = "3"
 rcgen = "0.14"
 image = { version = "0.25", default-features = false, features = ["png"] }
+driver-api.workspace = true
 package.workspace = true
 runtime.workspace = true
 serde.workspace = true

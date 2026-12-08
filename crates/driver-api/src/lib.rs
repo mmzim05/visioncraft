@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tool_api::{Image, ParamSpec, Params};
+use tool_api::{Image, ParamSpec, Params, PortType, Value};
 
 /// What can go wrong when opening a device or reading from it.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -40,6 +40,10 @@ pub struct DriverDescriptor {
     pub config: Vec<ParamSpec>,
     /// Settings a program may change while it runs, for example exposure and gain.
     pub settings: Vec<ParamSpec>,
+    /// For a protocol driver: the fields of the address that maps a tag to the outside world
+    /// (a register area and number, say). Empty for a camera driver.
+    #[serde(default)]
+    pub addresses: Vec<ParamSpec>,
     /// What changed in this version, for the Drivers tab.
     pub changelog: String,
 }
@@ -51,7 +55,11 @@ impl DriverDescriptor {
         if self.id.is_empty() {
             return broken("the id is empty".to_owned());
         }
-        for (kind, specs) in [("configuration", &self.config), ("setting", &self.settings)] {
+        for (kind, specs) in [
+            ("configuration", &self.config),
+            ("setting", &self.settings),
+            ("address field", &self.addresses),
+        ] {
             let mut seen = std::collections::BTreeSet::new();
             for spec in specs {
                 if !seen.insert(&spec.name) {
@@ -95,10 +103,62 @@ pub trait CameraDriver: Send + Sync {
     fn open(&self, config: &Params) -> Result<Box<dyn Camera>, DriverError>;
 }
 
+/// A tag the runtime shares with the outside world through a protocol driver. The mapping is
+/// part of the runtime's configuration, not of the program: the same program runs on systems
+/// with other addresses.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mapping {
+    /// The tag's path (folders and name), the same text the tag table shows.
+    pub tag: String,
+    /// The address, as the driver's address fields describe it.
+    pub address: Params,
+    /// Whether the outside may write the tag. Off unless the user turns it on.
+    #[serde(default)]
+    pub writable: bool,
+}
+
+/// A mapped tag that exists in the program that runs now, with its type.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundTag {
+    /// The mapping, with the address fields resolved against the driver's schema.
+    pub mapping: Mapping,
+    /// The tag's type.
+    pub port_type: PortType,
+}
+
+/// An open protocol link: a server the outside world reads tags from and writes tags to.
+pub trait Link: Send {
+    /// A program started (or a new one replaced the old): these are the mapped tags it has.
+    /// Returns what is wrong with a mapping, for example an address that does not fit the tag's
+    /// type or two tags on one address. A mapping with a problem is left out.
+    fn bind(&mut self, tags: &[BoundTag]) -> Vec<String>;
+
+    /// The current tag values, by tag path. Called often; a driver changes only what differs.
+    fn publish(&mut self, values: &std::collections::BTreeMap<String, Value>);
+
+    /// The writes the outside made since the last call, by tag path. Only tags mapped as
+    /// writable arrive here.
+    fn take_writes(&mut self) -> Vec<(String, Value)>;
+
+    /// Whether the link is usable.
+    fn status(&self) -> DeviceStatus;
+}
+
+/// A driver for one protocol.
+pub trait ProtocolDriver: Send + Sync {
+    /// The driver's descriptor.
+    fn descriptor(&self) -> &DriverDescriptor;
+
+    /// Opens a link, which starts serving at once. `config` is already checked against the
+    /// configuration schema, with defaults filled in.
+    fn open(&self, config: &Params) -> Result<Box<dyn Link>, DriverError>;
+}
+
 /// The installed drivers, keyed by id and version.
 #[derive(Default)]
 pub struct DriverRegistry {
     drivers: std::collections::BTreeMap<(String, u32), std::sync::Arc<dyn CameraDriver>>,
+    protocols: std::collections::BTreeMap<(String, u32), std::sync::Arc<dyn ProtocolDriver>>,
 }
 
 impl DriverRegistry {
@@ -136,9 +196,43 @@ impl DriverRegistry {
             .ok_or_else(|| DriverError::Config(format!("driver {id}@{version} is not installed")))
     }
 
-    /// The descriptors of every installed driver.
+    /// Adds a protocol driver. Fails on an invalid descriptor or when the id and version exist.
+    pub fn register_protocol(
+        &mut self,
+        driver: std::sync::Arc<dyn ProtocolDriver>,
+    ) -> Result<(), DriverError> {
+        let descriptor = driver.descriptor();
+        descriptor.validate()?;
+        let key = (descriptor.id.clone(), descriptor.version);
+        if self.protocols.contains_key(&key) {
+            return Err(DriverError::Config(format!(
+                "protocol driver {}@{} is registered twice",
+                key.0, key.1
+            )));
+        }
+        self.protocols.insert(key, driver);
+        Ok(())
+    }
+
+    /// The protocol driver with this exact id and version.
+    pub fn protocol(
+        &self,
+        id: &str,
+        version: u32,
+    ) -> Result<&std::sync::Arc<dyn ProtocolDriver>, DriverError> {
+        self.protocols
+            .get(&(id.to_owned(), version))
+            .ok_or_else(|| {
+                DriverError::Config(format!("protocol driver {id}@{version} is not installed"))
+            })
+    }
+
+    /// The descriptors of every installed driver, cameras and protocols.
     pub fn descriptors(&self) -> impl Iterator<Item = &DriverDescriptor> {
-        self.drivers.values().map(|driver| driver.descriptor())
+        self.drivers
+            .values()
+            .map(|driver| driver.descriptor())
+            .chain(self.protocols.values().map(|driver| driver.descriptor()))
     }
 }
 
@@ -174,6 +268,7 @@ mod tests {
                 default: ParamValue::Text(String::new()),
             }],
             settings: Vec::new(),
+            addresses: Vec::new(),
             changelog: "Test driver.".to_owned(),
         }
     }

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use devices::CameraConfig;
+use devices::{CameraConfig, ProtocolConfig};
 use runtime::{GpuChoice, RuntimeConfig, State};
 use serde::Deserialize;
 
@@ -55,6 +55,9 @@ pub struct Settings {
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
+    /// The protocol links (Modbus TCP, for example) that share tags with PLCs.
+    #[serde(default)]
+    pub protocols: Vec<ProtocolConfig>,
 }
 
 /// The boot state as written in the settings.
@@ -129,6 +132,7 @@ impl Settings {
             Gpu::Off => GpuChoice::Off,
         };
         config.cameras = self.cameras.clone();
+        config.protocols = self.protocols.clone();
         config
     }
 }
@@ -145,6 +149,9 @@ pub fn open_runtime(settings: &Settings) -> Result<runtime::Runtime, StartError>
     let mut drivers = driver_api::DriverRegistry::new();
     drivers
         .register(driver_file_camera::driver())
+        .map_err(|error| StartError::Registry(error.to_string()))?;
+    drivers
+        .register_protocol(driver_modbus_tcp::driver())
         .map_err(|error| StartError::Registry(error.to_string()))?;
     Ok(runtime::Runtime::open(
         settings.runtime_config(),

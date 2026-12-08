@@ -32,13 +32,34 @@ version = 1
 
 [cameras.cam.config]
 folder = {{ Text = "/tmp" }}
+
+[[protocols]]
+driver = "vision.modbus-tcp"
+version = 1
+
+[protocols.config]
+listen = {{ Text = "127.0.0.1:0" }}
+
+[[protocols.mappings]]
+tag = "Squares"
+writable = false
+
+[protocols.mappings.address]
+area = {{ Choice = "holding register" }}
+address = {{ Integer = 0 }}
 "#,
         data.display()
     );
     let settings = Settings::parse(&text)?;
     assert_eq!(settings.listen.port(), 9443);
+    assert_eq!(settings.protocols.len(), 1);
+    assert_eq!(settings.protocols[0].mappings[0].tag, "Squares");
     let runtime = open_runtime(&settings)?;
     assert_eq!(runtime.state(), State::Activated);
+    // The Modbus link opened (on a free port) and is reported as usable.
+    let (links, _) = runtime.links();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].1, driver_api::DeviceStatus::Connected);
     drop(runtime);
     let _ = std::fs::remove_dir_all(&data);
     Ok(())

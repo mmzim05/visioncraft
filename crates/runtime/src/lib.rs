@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use devices::{CameraConfig, Devices};
+use devices::{CameraConfig, Devices, Links, ProtocolConfig};
 use driver_api::DriverRegistry;
 use package::{Hash, Store};
 use tool_api::{Image, OverlayItem, Registry, ToolError, Value, Values};
@@ -58,6 +58,8 @@ pub struct RuntimeConfig {
     pub gpu: GpuChoice,
     /// The cameras, by the name programs use.
     pub cameras: BTreeMap<String, CameraConfig>,
+    /// The protocol links that share tags with the outside world (PLCs, for example).
+    pub protocols: Vec<ProtocolConfig>,
 }
 
 impl RuntimeConfig {
@@ -70,6 +72,7 @@ impl RuntimeConfig {
             manual_scans_while_deactivated: true,
             gpu: GpuChoice::Fastest,
             cameras: BTreeMap::new(),
+            protocols: Vec::new(),
         }
     }
 }
@@ -160,6 +163,8 @@ struct Shared {
     frame: Option<Arc<Frame>>,
     tag_names: BTreeMap<TagId, String>,
     fault: Option<String>,
+    /// What is wrong with the tag mappings of the protocol links, for the running program.
+    link_problems: Vec<String>,
 }
 
 /// A runtime: packages, devices, a GPU and a scan thread.
@@ -169,6 +174,7 @@ pub struct Runtime {
     tools: Arc<Registry>,
     gpu: Option<Gpu>,
     shared: Arc<Mutex<Shared>>,
+    links: Arc<Mutex<Links>>,
     commands: Sender<Command>,
     thread: Option<JoinHandle<()>>,
 }
@@ -201,6 +207,7 @@ impl Runtime {
         if let Some(gpu) = &gpu {
             devices = devices.with_accelerator(Arc::new(gpu.clone()));
         }
+        let links = Arc::new(Mutex::new(Links::open(drivers, &config.protocols)));
         let shared = Arc::new(Mutex::new(Shared {
             state: Some(config.boot_state),
             ..Shared::default()
@@ -209,10 +216,13 @@ impl Runtime {
         let (commands, inbox) = mpsc::channel();
         let thread = {
             let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
+            let links = Arc::clone(&links);
             let retentive_path = config.data_dir.join("retentive.json");
             std::thread::Builder::new()
                 .name("scan".to_owned())
-                .spawn(move || scan_thread(&inbox, &tools, &devices, &shared, &retentive_path))
+                .spawn(move || {
+                    scan_thread(&inbox, &tools, &devices, &links, &shared, &retentive_path);
+                })
                 .map_err(|error| RuntimeError::Program(error.to_string()))?
         };
         let runtime = Self {
@@ -221,6 +231,7 @@ impl Runtime {
             tools,
             gpu,
             shared,
+            links,
             commands,
             thread: Some(thread),
         };
@@ -232,6 +243,16 @@ impl Runtime {
             locked(&runtime.shared).fault = Some(error.to_string());
         }
         Ok(runtime)
+    }
+
+    /// Whether each protocol link is usable, by driver id, and what is wrong with the tag
+    /// mappings of the running program.
+    #[must_use]
+    pub fn links(&self) -> (Vec<(String, driver_api::DeviceStatus)>, Vec<String>) {
+        (
+            locked(&self.links).status(),
+            locked(&self.shared).link_problems.clone(),
+        )
     }
 
     /// Why the program that was running before a restart could not start, if it could not.
@@ -392,6 +413,7 @@ fn scan_thread(
     inbox: &Receiver<Command>,
     tools: &Arc<Registry>,
     devices: &Devices,
+    links: &Arc<Mutex<Links>>,
     shared: &Arc<Mutex<Shared>>,
     retentive_path: &std::path::Path,
 ) {
@@ -443,11 +465,14 @@ fn scan_thread(
         let exit = serve(
             &job,
             &mut tags,
-            tools,
-            devices,
-            inbox,
-            shared,
-            retentive_path,
+            World {
+                tools,
+                devices,
+                links,
+                inbox,
+                shared,
+                retentive_path,
+            },
         );
         // Whatever ends this program (a new one, a shutdown), its retentive values are kept.
         let _ = retentive::save(retentive_path, &job, tags.snapshot());
@@ -459,18 +484,70 @@ fn scan_thread(
     }
 }
 
-/// Runs one program: scans on request, and back to back while continuous scanning is on and the
-/// runtime is activated.
-fn serve(
+/// Writes a tag from outside the program (the API, a protocol link). Also says whether the write
+/// was the rising edge the job's trigger waits for.
+fn write_tag(
     job: &Job,
     tags: &mut TagStore,
-    tools: &Registry,
-    devices: &Devices,
-    inbox: &Receiver<Command>,
-    shared: &Arc<Mutex<Shared>>,
-    retentive_path: &std::path::Path,
-) -> Exit {
+    id: TagId,
+    value: Value,
+) -> (Result<(), RuntimeError>, bool) {
+    let was_high = matches!(tags.get(&id), Some(Value::Bool(true)));
+    let result = tags
+        .set(&job.tags, &job.types, id, value)
+        .map_err(|error| RuntimeError::Tag(error.to_string()));
+    let rose = result.is_ok()
+        && !was_high
+        && matches!(tags.get(&id), Some(Value::Bool(true)))
+        && job.trigger == (Trigger::TagRising { tag: id });
+    (result, rose)
+}
+
+/// What a running program reaches: the tools, the devices, the protocol links, the commands to
+/// obey and what is shared with the rest of the runtime.
+#[derive(Clone, Copy)]
+struct World<'a> {
+    tools: &'a Registry,
+    devices: &'a Devices,
+    links: &'a Arc<Mutex<Links>>,
+    inbox: &'a Receiver<Command>,
+    shared: &'a Arc<Mutex<Shared>>,
+    retentive_path: &'a std::path::Path,
+}
+
+/// Runs one program: scans on request, and back to back while continuous scanning is on and the
+/// runtime is activated.
+fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
+    let World {
+        tools,
+        devices,
+        links,
+        inbox,
+        shared,
+        retentive_path,
+    } = world;
     let mut executor = Executor::new(job, tools).with_environment(devices);
+    // The protocol links learn which of their mapped tags this program has, and with which types.
+    let names: BTreeMap<String, TagId> = job
+        .tags
+        .all()
+        .map(|tag| (job.tags.path(tag), tag.id))
+        .collect();
+    {
+        let types: BTreeMap<String, tool_api::PortType> = job
+            .tags
+            .all()
+            .filter_map(|tag| match &tag.data_type {
+                visioncore::DataType::Scalar(port) => Some((job.tags.path(tag), port.clone())),
+                _ => None,
+            })
+            .collect();
+        let problems = locked(links).bind(&types);
+        locked(shared).link_problems = problems;
+    }
+    let link_every = std::time::Duration::from_millis(20);
+    let mut next_link = std::time::Instant::now();
+    let has_links = !locked(links).is_empty();
     let mut scans = 0_u64;
     let mut last_saved = std::time::Instant::now();
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
@@ -531,6 +608,26 @@ fn serve(
             next_beat = now + beat_every;
         }
         let activated = locked(shared).state == Some(State::Activated);
+        // The protocol links: what the outside wrote goes into the tags, and the tags go out.
+        if has_links && now >= next_link {
+            next_link = now + link_every;
+            let writes = locked(links).take_writes();
+            let mut rose = false;
+            for (name, value) in writes {
+                if let Some(id) = names.get(&name) {
+                    rose |= write_tag(job, tags, *id, value).1;
+                }
+            }
+            let values: BTreeMap<String, Value> = names
+                .iter()
+                .filter_map(|(name, id)| tags.get(id).map(|value| (name.clone(), value.clone())))
+                .collect();
+            locked(links).publish(&values);
+            locked(shared).tags = tags.snapshot().clone();
+            if rose && activated {
+                run_scan(tags, &mut scans);
+            }
+        }
         let period = match job.trigger {
             Trigger::Timer { interval_ms } => Some(std::time::Duration::from_millis(u64::from(
                 interval_ms.max(1),
@@ -568,7 +665,10 @@ fn serve(
                 Err(mpsc::TryRecvError::Disconnected) => return Exit::Shutdown,
             }
         } else {
-            let wake = next_timer.map_or(next_beat, |due| due.min(next_beat));
+            let mut wake = next_timer.map_or(next_beat, |due| due.min(next_beat));
+            if has_links {
+                wake = wake.min(next_link);
+            }
             match inbox.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(command) => command,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -581,17 +681,10 @@ fn serve(
                 let _ = reply.send(Ok(run_scan(tags, &mut scans)));
             }
             Command::SetTag(id, value, reply) => {
-                let was_high = matches!(tags.get(&id), Some(Value::Bool(true)));
-                let result = tags
-                    .set(&job.tags, &job.types, id, value)
-                    .map_err(|error| RuntimeError::Tag(error.to_string()));
+                let (result, rose) = write_tag(job, tags, id, value);
                 locked(shared).tags = tags.snapshot().clone();
                 // A watched tag that went from false to true starts a scan, once the writer has
                 // its answer.
-                let rose = result.is_ok()
-                    && !was_high
-                    && matches!(tags.get(&id), Some(Value::Bool(true)))
-                    && job.trigger == (Trigger::TagRising { tag: id });
                 let _ = reply.send(result);
                 if rose && activated {
                     run_scan(tags, &mut scans);

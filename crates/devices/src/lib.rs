@@ -9,9 +9,9 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use driver_api::{Camera, DeviceStatus, DriverRegistry};
+use driver_api::{BoundTag, Camera, DeviceStatus, DriverRegistry, Link, Mapping};
 use serde::{Deserialize, Serialize};
-use tool_api::{Environment, Image, ParamSpec, Params, ToolError};
+use tool_api::{Environment, Image, ParamSpec, Params, PortType, ToolError, Value};
 
 /// How a runtime reaches one camera.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,6 +22,144 @@ pub struct CameraConfig {
     pub version: u32,
     /// The driver's configuration, such as an address or a path.
     pub config: Params,
+}
+
+/// How a runtime reaches the outside world through a protocol, and which tags it shares.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProtocolConfig {
+    /// The driver id.
+    pub driver: String,
+    /// The exact driver version.
+    pub version: u32,
+    /// The driver's configuration, such as the address to listen on.
+    #[serde(default)]
+    pub config: Params,
+    /// The tags shared through this link, with their addresses.
+    #[serde(default)]
+    pub mappings: Vec<Mapping>,
+}
+
+/// The open protocol links of a runtime.
+pub struct Links {
+    slots: Vec<LinkSlot>,
+}
+
+struct LinkSlot {
+    driver: String,
+    mappings: Vec<Mapping>,
+    link: Result<Box<dyn Link>, String>,
+}
+
+impl Links {
+    /// Opens every configured link. One that cannot be opened is kept as failed, so the others
+    /// still work.
+    pub fn open(registry: &DriverRegistry, protocols: &[ProtocolConfig]) -> Self {
+        let slots = protocols
+            .iter()
+            .map(|config| {
+                let link = registry
+                    .protocol(&config.driver, config.version)
+                    .and_then(|driver| {
+                        let resolved = config
+                            .config
+                            .resolve(&driver.descriptor().config)
+                            .map_err(|error| driver_api::DriverError::Config(error.to_string()))?;
+                        driver.open(&resolved)
+                    })
+                    .map_err(|error| error.to_string());
+                // The address fields are checked against the schema once, here.
+                let schema = registry
+                    .protocol(&config.driver, config.version)
+                    .map(|driver| driver.descriptor().addresses.clone())
+                    .unwrap_or_default();
+                let mappings = config
+                    .mappings
+                    .iter()
+                    .filter_map(|mapping| {
+                        mapping
+                            .address
+                            .resolve(&schema)
+                            .ok()
+                            .map(|address| Mapping {
+                                address,
+                                ..mapping.clone()
+                            })
+                    })
+                    .collect();
+                LinkSlot {
+                    driver: config.driver.clone(),
+                    mappings,
+                    link,
+                }
+            })
+            .collect();
+        Self { slots }
+    }
+
+    /// Whether no link is configured.
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// A program started: tells each link which of its mapped tags exist, with their types.
+    /// Returns the problems, each starting with the driver id.
+    pub fn bind(&mut self, tags: &BTreeMap<String, PortType>) -> Vec<String> {
+        let mut problems = Vec::new();
+        for slot in &mut self.slots {
+            let Ok(link) = &mut slot.link else { continue };
+            let mut bound = Vec::new();
+            for mapping in &slot.mappings {
+                match tags.get(&mapping.tag) {
+                    Some(port_type) => bound.push(BoundTag {
+                        mapping: mapping.clone(),
+                        port_type: port_type.clone(),
+                    }),
+                    None => problems.push(format!(
+                        "{}: the tag '{}' is not in this program",
+                        slot.driver, mapping.tag
+                    )),
+                }
+            }
+            problems.extend(
+                link.bind(&bound)
+                    .into_iter()
+                    .map(|problem| format!("{}: {problem}", slot.driver)),
+            );
+        }
+        problems
+    }
+
+    /// Gives the links the current tag values, by tag path.
+    pub fn publish(&mut self, values: &BTreeMap<String, Value>) {
+        for slot in &mut self.slots {
+            if let Ok(link) = &mut slot.link {
+                link.publish(values);
+            }
+        }
+    }
+
+    /// The writes the outside made since the last call, by tag path.
+    pub fn take_writes(&mut self) -> Vec<(String, Value)> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.link.as_mut().ok())
+            .flat_map(|link| link.take_writes())
+            .collect()
+    }
+
+    /// Whether each link is usable right now, by driver id (in configuration order).
+    pub fn status(&self) -> Vec<(String, DeviceStatus)> {
+        self.slots
+            .iter()
+            .map(|slot| {
+                let status = match &slot.link {
+                    Ok(link) => link.status(),
+                    Err(reason) => DeviceStatus::Disconnected(reason.clone()),
+                };
+                (slot.driver.clone(), status)
+            })
+            .collect()
+    }
 }
 
 enum Slot {
@@ -191,6 +329,7 @@ mod tests {
                 kind: ParamKind::Integer { min: 1, max: 10 },
                 default: ParamValue::Integer(1),
             }],
+            addresses: Vec::new(),
             changelog: "Test driver.".to_owned(),
         })))?;
         Ok(registry)

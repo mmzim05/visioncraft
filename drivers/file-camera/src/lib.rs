@@ -41,6 +41,7 @@ fn descriptor() -> DriverDescriptor {
             kind: ParamKind::Bool,
             default: ParamValue::Bool(false),
         }],
+        addresses: Vec::new(),
         changelog: "First version. PNG, JPEG, BMP and TIFF. Folders are read in name order."
             .to_owned(),
     }

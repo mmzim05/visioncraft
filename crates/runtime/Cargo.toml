@@ -20,6 +20,9 @@ vision-gpu.workspace = true
 visioncore.workspace = true
 
 [dev-dependencies]
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
+tokio = { version = "1", features = ["rt", "time"] }
+tokio-modbus = { version = "0.17", default-features = false, features = ["tcp"] }
 driver-file-camera = { path = "../../drivers/file-camera" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tool-acquire = { path = "../../tools/acquire" }

@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use devices::CameraConfig;
+use devices::{CameraConfig, ProtocolConfig};
 use driver_api::DriverRegistry;
+use driver_api::Mapping;
 use image::{GrayImage, Luma};
 use package::{Hash, PackageBuilder};
 use runtime::{GpuChoice, Runtime, RuntimeConfig, RuntimeError, State};
@@ -414,6 +415,117 @@ fn the_heartbeat_ticks_on_its_own_timer_even_with_no_scans() -> TestResult {
     let beat = || runtime.tags().get(&system::HEARTBEAT).cloned();
     let first = beat();
     wait_for("the heartbeat to change", || beat() != first)?;
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_plc_over_modbus_starts_a_scan_with_a_coil_and_reads_the_result() -> TestResult {
+    use tokio_modbus::client::{Reader, Writer, tcp};
+    let folder = recording("modbus")?;
+    let data_dir = std::env::temp_dir().join(format!("runtime-data-modbus-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data_dir);
+    // A free port: bind to 0, note it, let go.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let mut drivers = DriverRegistry::new();
+    drivers.register(driver_file_camera::driver())?;
+    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    let mut config = RuntimeConfig::new(data_dir);
+    config.gpu = GpuChoice::Software;
+    config.cameras = BTreeMap::from([(
+        "cam".to_owned(),
+        CameraConfig {
+            driver: driver_file_camera::ID.to_owned(),
+            version: 1,
+            config: Params::new().with(
+                "path",
+                ParamValue::Text(folder.to_string_lossy().into_owned()),
+            ),
+        },
+    )]);
+    let address = |area: &str, number: i64| {
+        Params::new()
+            .with("area", ParamValue::Choice(area.to_owned()))
+            .with("address", ParamValue::Integer(number))
+    };
+    let mapping = |tag: &str, area: &str, number: i64, writable: bool| Mapping {
+        tag: tag.to_owned(),
+        address: address(area, number),
+        writable,
+    };
+    config.protocols = vec![ProtocolConfig {
+        driver: driver_modbus_tcp::ID.to_owned(),
+        version: 1,
+        config: Params::new().with("listen", ParamValue::Text(format!("127.0.0.1:{port}"))),
+        mappings: vec![
+            mapping("Squares", "holding register", 0, false),
+            mapping("Go", "coil", 0, true),
+            mapping("System/Heartbeat", "discrete input", 0, false),
+            // A tag the program does not have is reported, not fatal.
+            mapping("Missing", "holding register", 9, false),
+        ],
+    }];
+    let runtime = Runtime::open(config, tools()?, &drivers)?;
+    let (mut job, tag) = program();
+    let go = Tag {
+        id: TagId::new(),
+        name: "Go".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::Bool),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let go_id = go.id;
+    job.tags.tags.insert(go_id, go);
+    job.trigger = Trigger::TagRising { tag: go_id };
+    deploy(&runtime, &job, true)?;
+    runtime.set_state(State::Activated);
+    let (statuses, problems) = runtime.links();
+    assert!(
+        statuses
+            .iter()
+            .all(|(_, status)| *status == driver_api::DeviceStatus::Connected)
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.contains("'Missing' is not in this program")),
+        "{problems:?}"
+    );
+    // The System/Heartbeat tag every job has can be shared too: only the missing one is reported.
+    assert_eq!(problems.len(), 1, "{problems:?}");
+
+    let waiter = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    waiter.block_on(async {
+        let mut plc = tcp::connect(format!("127.0.0.1:{port}").parse()?).await?;
+        // Nothing has run: the count is zero.
+        assert_eq!(plc.read_holding_registers(0, 2).await??, vec![0, 0]);
+        // The PLC sets the coil; the rising edge starts a scan, which counts one square.
+        plc.write_single_coil(0, true).await??;
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let words = plc.read_holding_registers(0, 2).await??;
+            if words == vec![0, 1] {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < end,
+                "the scan did not run: {words:?}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        // The count is read-only for the PLC, and the heartbeat is there to be read.
+        assert!(plc.write_single_register(0, 5).await?.is_err());
+        plc.read_discrete_inputs(0, 1).await??;
+        Ok::<(), Box<dyn Error>>(())
+    })?;
+    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
+    runtime.set_state(State::Deactivated);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

@@ -215,6 +215,33 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   through acquire, threshold and blob with the executor, scan by scan.
 - `driver-api` is Apache-2.0 like `tool-api` (decided by the user on 2026-12-07), so third
   parties can write closed drivers. It has its own `LICENSE`.
+- **Protocol links and Modbus TCP** (decided as part of #13): `driver-api` has `ProtocolDriver`
+  (opens a `Link`), `Link` (`bind` the mapped tags of the running program with their types,
+  `publish` tag values by path, `take_writes`, `status`), `Mapping` (tag path, address, `writable`,
+  off unless turned on) and `DriverDescriptor.addresses` (the schema of an address).
+  `DriverRegistry::register_protocol/protocol`. `devices::ProtocolConfig` and `devices::Links` open
+  the configured links (a failed one stays failed, the others work) and give the runtime bind,
+  publish, take_writes and status. The scan thread ticks the links every 20 ms (also while idle):
+  writes from the outside go into the tags through the same path as the API's tag write, so a
+  rising edge on the watched tag starts a scan (PLC handshake); tag values are published after.
+  A mapping to a tag the program lacks, or an address that does not fit, is reported in
+  `/api/status` (`link_problems`, `links`) and left out. System tags can be mapped by path
+  (`System/Heartbeat`, `System/Fault`, ...).
+  `drivers/modbus-tcp` (`vision.modbus-tcp`, on `tokio-modbus` 0.17): the runtime is the server;
+  areas coil, discrete input, holding register, input register; BOOL, the eight integers (1, 2 or
+  4 registers), REAL (2) and LREAL (4); word order of 32 and 64 bit values is a setting (high word
+  first by default); an unmapped address, a read-only area or a write to a tag not marked writable
+  is IllegalDataAddress, a value that does not fit the tag's type is IllegalDataValue and changes
+  nothing; a value the PLC wrote is not overwritten before the runtime has taken it. It listens on
+  `127.0.0.1:502` unless told otherwise (Modbus has no login: opening it to the network is the
+  user's choice; port 502 needs a privileged port). In `runtime.toml`:
+  `[[protocols]]` with `driver`, `version`, `[protocols.config]` (`listen = { Text = "0.0.0.0:502" }`)
+  and `[[protocols.mappings]]` (`tag`, `writable`, `[protocols.mappings.address]` with
+  `area = { Choice = "holding register" }`, `address = { Integer = 0 }`).
+  Tests: bank layout and refusals (unit), a real Modbus client against the server, and a runtime
+  test where a PLC sets a coil, the edge trigger scans, and the PLC reads the count.
+  Not done: STRING tags, 64-bit write atomicity across several write requests, unit-id filtering,
+  the Devices pane for editing mappings, OPC UA, Modbus connection limit and idle timeout.
 - Not done: V4L2, GigE Vision and USB3 Vision drivers (the user has a GigE and a USB3
   camera: spikes #4 chose `viva-genicam`), Modbus TCP and OPC UA, tag-to-address mapping,
   the published device and tag list, discovery for the Devices pane, driver packaging

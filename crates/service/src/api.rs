@@ -243,7 +243,21 @@ fn state_name(state: RunState) -> &'static str {
 async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ViewStatus)?;
     let runtime = &app.runtime;
+    let (links, link_problems) = runtime.links();
+    let links: Vec<serde_json::Value> = links
+        .into_iter()
+        .map(|(driver, status)| match status {
+            driver_api::DeviceStatus::Connected => {
+                serde_json::json!({ "driver": driver, "connected": true })
+            }
+            driver_api::DeviceStatus::Disconnected(reason) => {
+                serde_json::json!({ "driver": driver, "connected": false, "reason": reason })
+            }
+        })
+        .collect();
     Ok(Json(serde_json::json!({
+        "links": links,
+        "link_problems": link_problems,
         "state": state_name(runtime.state()),
         "fault": runtime.fault(),
         "program": runtime.active_program().map(|id| id.to_string()),

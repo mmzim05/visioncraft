@@ -1,0 +1,22 @@
+[package]
+name = "driver-modbus-tcp"
+description = "VisionCraft protocol driver: a Modbus TCP server that shares tags with a PLC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+driver-api.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
+tokio-modbus = { version = "0.17", default-features = false, features = ["tcp-server"] }
+tool-api.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio-modbus = { version = "0.17", default-features = false, features = ["tcp"] }
+
+[lints]
+workspace = true

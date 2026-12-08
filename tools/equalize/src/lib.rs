@@ -120,7 +120,7 @@ mod tests {
                     cpu.values.image("image")?,
                     gpu.values.image("image")?,
                 )?;
-                assert!(worst <= 0, "{params:?}: {worst}");
+                assert!(worst == 0, "{params:?}: {worst}");
             }
         }
         Ok(())

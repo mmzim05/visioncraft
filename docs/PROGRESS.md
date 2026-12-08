@@ -784,7 +784,12 @@ yellow arrow on the folder while the scan waits inside it). Test: breakpoint ins
 `tests/run.rs`. "Group the selected nodes into a folder" (canvas menu, `Project::group`): wires from
 outside become input pins, wires to outside output pins, pins of the open folder the nodes read are
 passed through; a pin name is used once per body. Tests run the program before and after grouping
-and compare the written values. Not done: sharing function blocks between jobs (a library).
+and compare the written values. Function blocks are shared as files: File > Export function block
+writes `<name>.block.json` (the definition as JSON), File > Import function block reads one
+(`Project::export_block`, `import_block`): new ids for the block and every node inside, a number
+added to a name already used, tags let go (writes dropped, tag inputs unwired), and a refusal that
+names tools this studio does not have. Not done: a library folder the studio lists, and updating
+the copies of a block in several jobs when the file changes.
 
 ## Studio start-up settings
 
@@ -805,9 +810,9 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
 2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
-3. **Data types and grouping in the studio.** Folders and function blocks are done (see Folders and
-   function blocks in the studio). Left: "group selected nodes into a folder", sharing function
-   blocks between jobs, the data type editor (#17) and the spreadsheet editor (#19).
+3. **Data types in the studio.** Folders, function blocks, grouping and sharing blocks as files are
+   done (see Folders and function blocks in the studio). Left: the data type editor (#17) and the
+   spreadsheet editor (#19).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for

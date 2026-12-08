@@ -83,6 +83,10 @@ enum DialogKind {
     Open,
     SaveAs,
     SaveWorkspace,
+    /// Write the function block to a file.
+    ExportBlock(visioncore::BlockId),
+    /// Read a function block from a file.
+    ImportBlock,
 }
 
 impl Studio {
@@ -608,6 +612,21 @@ impl Studio {
             || default_projects_dir().join("example").display().to_string(),
             |folder| folder.display().to_string(),
         );
+        let path = match kind {
+            DialogKind::ExportBlock(block) => {
+                let name = self
+                    .behavior
+                    .project
+                    .job
+                    .blocks
+                    .get(&block)
+                    .map_or("block", |found| found.name.as_str())
+                    .replace(['/', '\\'], "_");
+                format!("{path}/{name}.block.json")
+            }
+            DialogKind::ImportBlock => format!("{path}/block.block.json"),
+            _ => path,
+        };
         Dialog { kind, path }
     }
 
@@ -629,15 +648,19 @@ impl Studio {
             DialogKind::Open => "Open project",
             DialogKind::SaveAs => "Save project as",
             DialogKind::SaveWorkspace => "Save the layout as a workspace",
+            DialogKind::ExportBlock(_) => "Export the function block",
+            DialogKind::ImportBlock => "Import a function block",
         };
         egui::Window::new(title)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
-                let (heading, field) = if dialog.kind == DialogKind::SaveWorkspace {
-                    ("Name of the workspace", "Workspace name")
-                } else {
-                    ("Project folder", "Folder path")
+                let (heading, field) = match dialog.kind {
+                    DialogKind::SaveWorkspace => ("Name of the workspace", "Workspace name"),
+                    DialogKind::ExportBlock(_) | DialogKind::ImportBlock => {
+                        ("Function block file", "File path")
+                    }
+                    DialogKind::Open | DialogKind::SaveAs => ("Project folder", "Folder path"),
                 };
                 ui.label(heading);
                 let label = ui.label(field).id;
@@ -646,6 +669,8 @@ impl Studio {
                 ui.horizontal(|ui| {
                     let action = match dialog.kind {
                         DialogKind::Open => "Open",
+                        DialogKind::ImportBlock => "Import",
+                        DialogKind::ExportBlock(_) => "Export",
                         DialogKind::SaveAs | DialogKind::SaveWorkspace => "Save",
                     };
                     confirmed = ui.button(action).clicked();
@@ -660,6 +685,8 @@ impl Studio {
                 DialogKind::Open => self.open_project(&folder),
                 DialogKind::SaveAs => self.save_project_as(&folder),
                 DialogKind::SaveWorkspace => self.save_workspace(dialog.path.trim()),
+                DialogKind::ExportBlock(block) => self.export_block(block, &folder),
+                DialogKind::ImportBlock => self.import_block(&folder),
             };
             match result {
                 Ok(()) => keep = false,
@@ -669,6 +696,63 @@ impl Studio {
         if keep {
             self.dialog = Some(dialog);
         }
+    }
+
+    /// Writes a function block of the program to a file, to use in other programs.
+    ///
+    /// # Errors
+    ///
+    /// The block is not there, or the file cannot be written.
+    pub fn export_block(
+        &mut self,
+        block: visioncore::BlockId,
+        file: &std::path::Path,
+    ) -> Result<(), FileError> {
+        let io = |error| FileError::Io(file.to_owned(), error);
+        let text = self
+            .behavior
+            .project
+            .export_block(block)
+            .map_err(|error| io(std::io::Error::other(error.to_string())))?;
+        if let Some(folder) = file
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(folder).map_err(io)?;
+        }
+        std::fs::write(file, text).map_err(io)?;
+        self.behavior.log.push(format!(
+            "Exported the function block to {}.",
+            file.display()
+        ));
+        Ok(())
+    }
+
+    /// Adds the function block in a file to the program.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read, is not a function block, or needs tools the studio lacks.
+    pub fn import_block(&mut self, file: &std::path::Path) -> Result<(), FileError> {
+        let io = |error| FileError::Io(file.to_owned(), error);
+        let text = std::fs::read_to_string(file).map_err(io)?;
+        let id = self
+            .behavior
+            .project
+            .import_block(&text)
+            .map_err(|error| io(std::io::Error::other(error.to_string())))?;
+        let name = self
+            .behavior
+            .project
+            .job
+            .blocks
+            .get(&id)
+            .map_or_else(String::new, |block| block.name.clone());
+        self.behavior.log.push(format!(
+            "Imported the function block {name} from {}.",
+            file.display()
+        ));
+        Ok(())
     }
 
     /// Saves the current layout under a name.
@@ -777,6 +861,30 @@ impl Studio {
                     }
                     if ui.button("Save as...").clicked() {
                         self.dialog = Some(self.dialog_for(DialogKind::SaveAs));
+                        ui.close();
+                    }
+                    ui.separator();
+                    let blocks: Vec<_> = self
+                        .behavior
+                        .project
+                        .job
+                        .blocks
+                        .values()
+                        .map(|block| (block.id, block.name.clone()))
+                        .collect();
+                    if !blocks.is_empty() {
+                        ui.menu_button("Export function block", |ui| {
+                            for (id, name) in blocks {
+                                if ui.button(name).clicked() {
+                                    self.dialog =
+                                        Some(self.dialog_for(DialogKind::ExportBlock(id)));
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
+                    if ui.button("Import function block...").clicked() {
+                        self.dialog = Some(self.dialog_for(DialogKind::ImportBlock));
                         ui.close();
                     }
                     ui.separator();

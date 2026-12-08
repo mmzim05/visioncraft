@@ -95,3 +95,34 @@ fn the_file_menu_saves_the_project_and_opens_it_again() -> Result<(), Box<dyn Er
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_function_block_is_exported_from_one_studio_and_imported_into_another()
+-> Result<(), Box<dyn Error>> {
+    use tool_api::PortType;
+    let dir = folder("blocks");
+    let mut project = Project::new();
+    let block = project.add_block("Smooth");
+    project.add_block_pin(block, true, "in", PortType::LReal)?;
+    project.save(&dir.join("first"), &std::collections::BTreeMap::new())?;
+
+    let mut first = Studio::new();
+    first.open_project(&dir.join("first"))?;
+    let file = dir.join("library").join("smooth.block.json");
+    first.export_block(block, &file)?;
+    assert!(file.is_file());
+
+    let mut second = Studio::new();
+    second.import_block(&file)?;
+    let log = second.log().join("\n");
+    assert!(log.contains("Imported the function block Smooth"), "{log}");
+    assert_eq!(second.project().job.blocks.len(), 1);
+    // A file that is not a function block is an error that names the file.
+    std::fs::write(&file, "nonsense")?;
+    let error = second
+        .import_block(&file)
+        .err()
+        .ok_or("expected an error")?;
+    assert!(error.to_string().contains("smooth.block.json"), "{error}");
+    Ok(())
+}

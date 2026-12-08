@@ -879,3 +879,76 @@ fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
     );
     Ok(())
 }
+
+#[test]
+fn a_function_block_goes_to_a_file_and_into_another_program()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tool_api::PortType;
+    let mut first = Project::new();
+    let block = first.add_block("Double");
+    first.add_block_pin(block, true, "x", PortType::LReal)?;
+    first.add_block_pin(block, false, "y", PortType::LReal)?;
+    first.enter_block(block)?;
+    let add = first.add_tool("vision.math")?;
+    first.connect_pin("x", add, "a")?;
+    first.connect_pin("x", add, "b")?;
+    first.connect_output_pin(add, "result", "y")?;
+    // A tag the program has, written by a node inside the block: it does not travel.
+    let tag = first.add_tag("Inside", PortType::LReal);
+    first.set_write(add, "result", Some(tag))?;
+    first.leave_to(0);
+    let text = first.export_block(block)?;
+
+    // Another program takes it, and takes it again: two separate blocks with fresh ids.
+    let mut second = Project::new();
+    let one = second.import_block(&text)?;
+    let two = second.import_block(&text)?;
+    assert_ne!(one, block);
+    assert_ne!(one, two);
+    assert_eq!(second.job.blocks[&one].name, "Double");
+    assert_eq!(second.job.blocks[&two].name, "Double 2");
+    let inner = |project: &Project, id| -> Vec<visioncore::NodeId> {
+        project.job.blocks[&id]
+            .body
+            .graph
+            .nodes
+            .keys()
+            .copied()
+            .collect()
+    };
+    assert_ne!(
+        inner(&second, one),
+        inner(&second, two),
+        "no node id is shared"
+    );
+    assert!(
+        second.job.blocks[&one]
+            .body
+            .graph
+            .nodes
+            .values()
+            .all(|node| node.writes.is_empty()),
+        "tags do not travel"
+    );
+
+    // The imported block works: 3 + 4 = 7, doubled by an instance.
+    let seven = second.add_tool("vision.math")?;
+    literal(&mut second, seven, "a", 3.0);
+    literal(&mut second, seven, "b", 4.0);
+    let instance = second.add_block_instance(one)?;
+    second.connect(seven, "result", instance, "x")?;
+    let out = second.add_tag("Out", PortType::LReal);
+    second.set_write(instance, "y", Some(out))?;
+    assert!(visioncore::validate(&second.job, &second.tools).is_empty());
+    assert_eq!(written(&second, out), Some(tool_api::Value::LReal(14.0)));
+
+    // Text that is not a function block, and a block that needs a tool this studio lacks.
+    assert!(second.import_block("{ not json").is_err());
+    let unknown = text.replace("vision.math", "vision.not-a-tool");
+    let error = second
+        .import_block(&unknown)
+        .err()
+        .ok_or("expected a refusal")?;
+    assert!(error.to_string().contains("vision.not-a-tool"), "{error}");
+    Ok(())
+}

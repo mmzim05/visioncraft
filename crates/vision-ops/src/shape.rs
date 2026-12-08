@@ -116,12 +116,16 @@ impl Field {
 }
 
 /// An edge point of the model: its offset from the template center and its direction.
-#[derive(Clone, Copy)]
-struct ModelPoint {
-    x: f32,
-    y: f32,
-    ux: f32,
-    uy: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelPoint {
+    /// Offset from the template center, to the right.
+    pub x: f32,
+    /// Offset from the template center, down.
+    pub y: f32,
+    /// Direction of the brightness gradient there (unit length), to the right.
+    pub ux: f32,
+    /// Direction of the brightness gradient there, down.
+    pub uy: f32,
 }
 
 fn model_of(field: &Field) -> Vec<ModelPoint> {
@@ -218,11 +222,7 @@ impl Shaper {
         search: &ShapeSearch,
     ) -> Result<Self, ToolError> {
         let levels = build_levels(image, template, search)?;
-        let radius = levels[0]
-            .model
-            .iter()
-            .map(|point| f64::from(point.x.hypot(point.y)))
-            .fold(1.0, f64::max);
+        let radius = model_radius(&levels[0].model);
         Ok(Self {
             levels,
             sense: search.sense,
@@ -313,7 +313,7 @@ impl PoseScorer for Shaper {
     }
 
     fn coarse_threshold(&self, min_score: f64, _: usize) -> f64 {
-        (min_score * 0.6).max(0.05)
+        shape_coarse_threshold(min_score)
     }
 
     fn refine_floor(&self, _: f64, _: usize) -> f64 {
@@ -358,6 +358,62 @@ pub fn match_shape(
             score: hit.score,
         })
         .collect())
+}
+
+/// The edge points of `template` on each pyramid level, from full size down: the models a
+/// shape search scores. Levels stop when the template gets small or loses its edges.
+///
+/// # Errors
+///
+/// Fails when the template has too few edges at this contrast to describe a shape.
+pub fn shape_models(
+    template: &GrayImage,
+    contrast: f64,
+) -> Result<Vec<Vec<ModelPoint>>, ToolError> {
+    let mut models: Vec<Vec<ModelPoint>> = Vec::new();
+    let mut template = template.clone();
+    for index in 0..MAX_LEVELS {
+        let model = model_of(&Field::new(&template, contrast as f32));
+        if model.len() < MIN_POINTS {
+            if index == 0 {
+                return Err(ToolError::Failed(
+                    "the template has too few edges at this contrast".to_owned(),
+                ));
+            }
+            break;
+        }
+        models.push(model);
+        if template.width() < 24 || template.height() < 24 {
+            break;
+        }
+        template = halved(&template);
+    }
+    Ok(models)
+}
+
+/// A model point placed for one pose: whole-pixel offset `(dx, dy)` from the template center
+/// and the turned direction `(ux, uy)`, as `[dx, dy, ux, uy]`.
+#[must_use]
+pub fn place_model(model: &[ModelPoint], angle: f64, scale: f64) -> Vec<[f32; 4]> {
+    place(model, angle, scale)
+        .into_iter()
+        .map(|point| [point.dx as f32, point.dy as f32, point.ux, point.uy])
+        .collect()
+}
+
+/// The radius of a model: how far its farthest point is from the template center.
+#[must_use]
+pub fn model_radius(model: &[ModelPoint]) -> f64 {
+    model
+        .iter()
+        .map(|point| f64::from(point.x.hypot(point.y)))
+        .fold(1.0, f64::max)
+}
+
+/// The score a place needs on the top level to stay a candidate.
+#[must_use]
+pub fn shape_coarse_threshold(min_score: f64) -> f64 {
+    (min_score * 0.6).max(0.05)
 }
 
 fn build_levels(

@@ -23,4 +23,7 @@ pub use edges::{
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use mask::Mask;
 pub use pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
-pub use shape::{Sense, ShapeMatch, ShapeSearch, match_shape};
+pub use shape::{
+    ModelPoint, Sense, ShapeMatch, ShapeSearch, match_shape, model_radius, place_model,
+    shape_coarse_threshold, shape_models,
+};

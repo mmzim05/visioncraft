@@ -1622,6 +1622,7 @@ dependencies = [
  "image",
  "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 

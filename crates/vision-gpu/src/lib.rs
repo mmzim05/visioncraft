@@ -14,8 +14,10 @@ mod correlate;
 mod error;
 mod image;
 mod pyramid;
+mod shape;
 
 pub use context::{Gpu, Preference};
 pub use correlate::match_zncc_pose;
 pub use error::GpuError;
 pub use image::GpuImage;
+pub use shape::match_shape;

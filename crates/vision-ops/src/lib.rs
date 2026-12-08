@@ -18,8 +18,8 @@ pub use correlate::{
     match_zncc_pose, posed_extent, posed_template,
 };
 pub use edges::{
-    EdgeSearch, Pick, Polarity, ProfileEdge, edge_points_in_rect, edge_points_on_rays, find_edges,
-    pick_edge, profile_along, rect_axes, rect_of, rect_profile, ring_of, sample,
+    EdgeSearch, Pick, Polarity, ProfileEdge, Profiler, edge_points_in_rect, edge_points_on_rays,
+    find_edges, pick_edge, profile_along, rect_axes, rect_of, rect_profile, ring_of, sample,
 };
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use histogram::{equalize_lut, otsu_from_histogram};

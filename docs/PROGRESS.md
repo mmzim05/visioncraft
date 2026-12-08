@@ -350,6 +350,17 @@ non-commercial datasets). Nothing is fetched yet.
   builds `vision-ops`, `vision-gpu` and the dependencies optimised in debug builds, because these
   tests were 63 s without it and are 10 s with it.
 
+- Edge tools on the GPU: `vision_ops::Profiler` (a trait: brightness along scan lines and across
+  rectangles; the host `GrayImage` implements it, threaded with rayon, and `vision_gpu::GpuProfiler`
+  does a whole batch of scan lines in one dispatch). `rect_profile`, `edge_points_in_rect` and
+  `edge_points_on_rays` take any `Profiler` and return `Result`. Caliper, edge points, find line and
+  find circle use the GPU profiler **when their image is already on the GPU** (copying a picture in
+  to sample a few thousand points would cost more than the CPU takes), else the CPU. Tests compare
+  both on a real photograph.
+- Rule used for "GPU unless the CPU is better": pixel-sized work and images that already live on the
+  GPU go to the GPU; a few numbers (math, compare, logic, transform, fixture, calibrate, fit, region)
+  stay on the CPU because a GPU launch costs more than the work.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

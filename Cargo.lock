@@ -1472,7 +1472,9 @@ dependencies = [
 name = "tool-caliper"
 version = "0.0.1"
 dependencies = [
+ "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 
@@ -1519,7 +1521,9 @@ dependencies = [
 name = "tool-edge-points"
 version = "0.0.1"
 dependencies = [
+ "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 
@@ -1538,7 +1542,9 @@ dependencies = [
 name = "tool-find-circle"
 version = "0.0.1"
 dependencies = [
+ "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 
@@ -1546,7 +1552,9 @@ dependencies = [
 name = "tool-find-line"
 version = "0.0.1"
 dependencies = [
+ "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 

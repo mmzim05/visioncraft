@@ -1,4 +1,5 @@
 use image::GrayImage;
+use rayon::prelude::*;
 use tool_api::{Point, Rect, Region, ToolError};
 
 /// Which brightness steps count as edges, looking along the scan direction.
@@ -200,7 +201,7 @@ pub fn rect_axes(rect: &Rect) -> (Point, Point, Point) {
 
 /// The brightness along the x axis of a rotated rectangle, averaged across its height.
 /// Returns the samples and the distance between them.
-pub fn rect_profile(gray: &GrayImage, rect: &Rect) -> (Vec<f64>, f64) {
+fn rect_profile_on(gray: &GrayImage, rect: &Rect) -> (Vec<f64>, f64) {
     let (origin, along, across) = rect_axes(rect);
     let count = (rect.width.ceil() as usize).max(2);
     let taps = (rect.height.ceil() as usize).max(1);
@@ -224,6 +225,59 @@ pub fn rect_profile(gray: &GrayImage, rect: &Rect) -> (Vec<f64>, f64) {
     (profile, step)
 }
 
+/// Where the brightness samples of a measurement come from: an image in host memory, or one on
+/// a GPU. The edge tools ask for whole batches, so a GPU source works out every scan line in
+/// one go and only the profiles cross back.
+pub trait Profiler: Sync {
+    /// For each line from a start to an end point, the brightness samples along it: one per
+    /// pixel of length, at least two (see [`profile_along`]).
+    ///
+    /// # Errors
+    ///
+    /// The source could not be read (a GPU failed).
+    fn lines(&self, lines: &[(Point, Point)]) -> Result<Vec<Vec<f64>>, ToolError>;
+
+    /// For each rectangle, the brightness along its x axis averaged across its height, and the
+    /// distance between samples (see [`rect_profile`]).
+    ///
+    /// # Errors
+    ///
+    /// The source could not be read (a GPU failed).
+    fn rects(&self, rects: &[Rect]) -> Result<Vec<(Vec<f64>, f64)>, ToolError>;
+}
+
+impl Profiler for GrayImage {
+    fn lines(&self, lines: &[(Point, Point)]) -> Result<Vec<Vec<f64>>, ToolError> {
+        Ok(lines
+            .par_iter()
+            .map(|(start, end)| profile_along(self, *start, *end))
+            .collect())
+    }
+
+    fn rects(&self, rects: &[Rect]) -> Result<Vec<(Vec<f64>, f64)>, ToolError> {
+        Ok(rects
+            .par_iter()
+            .map(|rect| rect_profile_on(self, rect))
+            .collect())
+    }
+}
+
+/// The brightness along the x axis of a rotated rectangle, averaged across its height.
+/// Returns the samples and the distance between them.
+///
+/// # Errors
+///
+/// The source could not be read (a GPU failed).
+pub fn rect_profile<P: Profiler + ?Sized>(
+    source: &P,
+    rect: &Rect,
+) -> Result<(Vec<f64>, f64), ToolError> {
+    source
+        .rects(std::slice::from_ref(rect))?
+        .pop()
+        .ok_or_else(|| ToolError::Failed("the source gave no profile".to_owned()))
+}
+
 /// What to look for along each scan line.
 #[derive(Clone, Copy, Debug)]
 pub struct EdgeSearch {
@@ -237,12 +291,12 @@ pub struct EdgeSearch {
     pub contrast: f64,
 }
 
-fn edge_point(gray: &GrayImage, start: Point, end: Point, search: &EdgeSearch) -> Option<Point> {
-    let profile = profile_along(gray, start, end);
+/// The edge a scan line from `start` to `end` finds, given its profile.
+fn edge_in(profile: &[f64], start: Point, end: Point, search: &EdgeSearch) -> Option<Point> {
     let length = start.distance_to(end);
     let step = length / profile.len() as f64;
     let edges = find_edges(
-        &profile,
+        profile,
         search.smoothing,
         search.contrast,
         search.polarity,
@@ -256,47 +310,72 @@ fn edge_point(gray: &GrayImage, start: Point, end: Point, search: &EdgeSearch) -
     ))
 }
 
+/// Profiles every scan line in one batch, then looks for the edge on each, in parallel.
+fn edge_points<P: Profiler + ?Sized>(
+    source: &P,
+    lines: &[(Point, Point)],
+    search: &EdgeSearch,
+) -> Result<Vec<Point>, ToolError> {
+    let profiles = source.lines(lines)?;
+    Ok(lines
+        .par_iter()
+        .zip(&profiles)
+        .filter_map(|((start, end), profile)| edge_in(profile, *start, *end, search))
+        .collect::<Vec<_>>())
+}
+
 /// Runs `lines` parallel scans along the x axis of a rotated rectangle, spread over its
 /// height, and returns the edge each scan found.
-pub fn edge_points_in_rect(
-    gray: &GrayImage,
+///
+/// # Errors
+///
+/// The source could not be read (a GPU failed).
+pub fn edge_points_in_rect<P: Profiler + ?Sized>(
+    source: &P,
     rect: &Rect,
     lines: usize,
     search: &EdgeSearch,
-) -> Vec<Point> {
+) -> Result<Vec<Point>, ToolError> {
     let (origin, along, across) = rect_axes(rect);
-    (0..lines.max(1))
-        .filter_map(|line| {
+    let scans: Vec<(Point, Point)> = (0..lines.max(1))
+        .map(|line| {
             let offset = (line as f64 + 0.5) / lines.max(1) as f64 * rect.height;
             let start = Point::new(origin.x + across.x * offset, origin.y + across.y * offset);
             let end = Point::new(
                 start.x + along.x * rect.width,
                 start.y + along.y * rect.width,
             );
-            edge_point(gray, start, end, search)
+            (start, end)
         })
-        .collect()
+        .collect();
+    edge_points(source, &scans, search)
 }
 
 /// Runs `rays` scans outward from a center, between an inner and an outer radius, and returns
 /// the edge each ray found. Rising means brighter going outward.
-pub fn edge_points_on_rays(
-    gray: &GrayImage,
+///
+/// # Errors
+///
+/// The source could not be read (a GPU failed).
+pub fn edge_points_on_rays<P: Profiler + ?Sized>(
+    source: &P,
     center: Point,
     inner: f64,
     outer: f64,
     rays: usize,
     search: &EdgeSearch,
-) -> Vec<Point> {
-    (0..rays.max(1))
-        .filter_map(|ray| {
+) -> Result<Vec<Point>, ToolError> {
+    let scans: Vec<(Point, Point)> = (0..rays.max(1))
+        .map(|ray| {
             let angle = std::f64::consts::TAU * ray as f64 / rays.max(1) as f64;
             let (dx, dy) = (angle.cos(), angle.sin());
-            let start = Point::new(center.x + dx * inner, center.y + dy * inner);
-            let end = Point::new(center.x + dx * outer, center.y + dy * outer);
-            edge_point(gray, start, end, search)
+            (
+                Point::new(center.x + dx * inner, center.y + dy * inner),
+                Point::new(center.x + dx * outer, center.y + dy * outer),
+            )
         })
-        .collect()
+        .collect();
+    edge_points(source, &scans, search)
 }
 
 #[cfg(test)]
@@ -319,7 +398,7 @@ mod tests {
     #[test]
     fn a_step_gives_one_edge_at_the_boundary() {
         let rect = Rect::axis_aligned(0.0, 0.0, 12.0, 6.0);
-        let (profile, step) = rect_profile(&step_image(), &rect);
+        let (profile, step) = rect_profile(&step_image(), &rect).unwrap_or_default();
         let edges = find_edges(&profile, 1, 20.0, Polarity::Any, step);
         assert_eq!(edges.len(), 1, "{edges:?}");
         assert!((edges[0].position - 5.0).abs() < 0.05, "{edges:?}");
@@ -330,7 +409,7 @@ mod tests {
     #[test]
     fn polarity_and_contrast_filter_edges() {
         let rect = Rect::axis_aligned(0.0, 0.0, 12.0, 6.0);
-        let (profile, step) = rect_profile(&step_image(), &rect);
+        let (profile, step) = rect_profile(&step_image(), &rect).unwrap_or_default();
         assert!(find_edges(&profile, 1, 20.0, Polarity::Falling, step).is_empty());
         assert_eq!(
             find_edges(&profile, 1, 20.0, Polarity::Rising, step).len(),
@@ -380,7 +459,7 @@ mod tests {
             height: 6.0,
             angle_deg: 90.0,
         };
-        let (profile, step) = rect_profile(&gray, &rect);
+        let (profile, step) = rect_profile(&gray, &rect).unwrap_or_default();
         let edges = find_edges(&profile, 1, 20.0, Polarity::Any, step);
         assert_eq!(edges.len(), 1, "{edges:?}");
         assert!((edges[0].position - 5.0).abs() < 0.1, "{edges:?}");
@@ -398,7 +477,7 @@ mod tests {
     #[test]
     fn parallel_scans_find_a_vertical_edge_on_every_row() {
         let rect = Rect::axis_aligned(0.0, 0.0, 12.0, 6.0);
-        let points = edge_points_in_rect(&step_image(), &rect, 3, &search());
+        let points = edge_points_in_rect(&step_image(), &rect, 3, &search()).unwrap_or_default();
         assert_eq!(points.len(), 3);
         for point in points {
             assert!((point.x - 5.0).abs() < 0.1, "{point:?}");
@@ -411,7 +490,8 @@ mod tests {
             let (dx, dy) = (f64::from(x) + 0.5 - 30.0, f64::from(y) + 0.5 - 30.0);
             image::Luma([if dx * dx + dy * dy <= 400.0 { 220 } else { 10 }])
         });
-        let points = edge_points_on_rays(&gray, Point::new(30.0, 30.0), 8.0, 28.0, 16, &search());
+        let points = edge_points_on_rays(&gray, Point::new(30.0, 30.0), 8.0, 28.0, 16, &search())
+            .unwrap_or_default();
         assert_eq!(points.len(), 16);
         for point in points {
             let radius = point.distance_to(Point::new(30.0, 30.0));

@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec,
-    ParamValue, Params, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput,
-    Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
+    ParamSpec, ParamValue, Params, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
-use vision_ops::{EdgeSearch, Pick, Polarity, edge_points_in_rect, rect_of, robust_line, to_gray8};
+use vision_gpu::Gpu;
+use vision_ops::{
+    EdgeSearch, Pick, Polarity, Profiler, edge_points_in_rect, rect_of, robust_line, to_gray8,
+};
 
 /// The tool id.
 pub const ID: &str = "vision.find-line";
@@ -97,8 +100,27 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-    let gray = to_gray8(inputs.image("image")?)?;
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU when the image is already there: copying a picture in to sample a few thousand
+    // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if inputs.device_image("image")?.is_some() {
+            let profiler = gpu
+                .input(inputs, "image")
+                .and_then(|image| Ok(gpu.profiler(&image)?));
+            if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
+                return Ok(output);
+            }
+        }
+    }
+    measure(params, &to_gray8(inputs.image("image")?)?)
+}
+
+fn measure(params: &Params, source: &dyn Profiler) -> Result<ToolOutput, ToolError> {
     let rect = rect_of(params.region("region")?)?;
     let search = EdgeSearch {
         polarity: Polarity::from_name(params.text("polarity")?),
@@ -107,7 +129,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
         contrast: params.number("contrast")?,
     };
     let lines = usize::try_from(params.integer("lines")?).unwrap_or(2);
-    let scanned = edge_points_in_rect(&gray, &rect, lines, &search);
+    let scanned = edge_points_in_rect(source, &rect, lines, &search)?;
     let minimum = usize::try_from(params.integer("min_points")?).unwrap_or(2);
     let fitted = robust_line(&scanned, params.number("tolerance")?)
         .filter(|(_, _, used)| used.len() >= minimum);
@@ -146,7 +168,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -205,6 +227,42 @@ mod tests {
         assert_eq!(output.values.flag("found"), Ok(false));
         assert!(output.values.get("line").is_none());
         assert_eq!(output.values.integer("used")?, 0);
+        Ok(())
+    }
+
+    /// The coin photograph as an image on the host and the same one on the GPU.
+    fn coin_photo(gpu: &vision_gpu::Gpu) -> Result<(Values, Values), Box<dyn std::error::Error>> {
+        let (width, height, pixels) = testkit::real_gray("coins.jpg", 640);
+        let image = tool_api::Image::from_u8(width, height, tool_api::Layout::Mono, pixels)?;
+        Ok((
+            Values::new().with("image", Value::Image(image.clone())),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&image)?)),
+        ))
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result_on_a_real_photo() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let (host, device) = coin_photo(env.gpu())?;
+        let params = Params::new()
+            .with(
+                "region",
+                ParamValue::Region(Region::Rect(tool_api::Rect::axis_aligned(
+                    0.0, 150.0, 90.0, 120.0,
+                ))),
+            )
+            .with("lines", ParamValue::Integer(12))
+            .with("contrast", ParamValue::Number(15.0));
+        let cpu = tool_api::execute(tool().as_ref(), &host, &params)?;
+        // The image is on the GPU, so the edges are measured there.
+        let gpu = tool_api::execute_in(tool().as_ref(), &device, &params, &env)?;
+        assert_eq!(cpu.values.flag("found"), Ok(true));
+        assert_eq!(gpu.values.flag("found"), Ok(true));
+        let (a, b) = (cpu.values.line("line")?, gpu.values.line("line")?);
+        assert!(
+            a.a.distance_to(b.a) < 0.3 && a.b.distance_to(b.b) < 0.3,
+            "{a:?} {b:?}"
+        );
         Ok(())
     }
 }

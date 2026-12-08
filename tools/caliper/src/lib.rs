@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Edge, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
-    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Edge, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape,
+    ParamKind, ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
-use vision_ops::{Polarity, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
+use vision_gpu::Gpu;
+use vision_ops::{Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.caliper";
@@ -93,10 +94,29 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-    let gray = to_gray8(inputs.image("image")?)?;
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU when the image is already there: copying a picture in to sample a few thousand
+    // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if inputs.device_image("image")?.is_some() {
+            let profiler = gpu
+                .input(inputs, "image")
+                .and_then(|image| Ok(gpu.profiler(&image)?));
+            if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
+                return Ok(output);
+            }
+        }
+    }
+    measure(params, &to_gray8(inputs.image("image")?)?)
+}
+
+fn measure(params: &Params, source: &dyn Profiler) -> Result<ToolOutput, ToolError> {
     let rect = rect_of(params.region("region")?)?;
-    let (profile, step) = rect_profile(&gray, &rect);
+    let (profile, step) = rect_profile(source, &rect)?;
     let smoothing = usize::try_from(params.integer("smoothing")?).unwrap_or(1);
     let polarity = Polarity::from_name(params.text("polarity")?);
     let mut found = find_edges(
@@ -154,7 +174,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -232,6 +252,47 @@ mod tests {
         };
         let params = Params::new().with("region", ParamValue::Region(ring));
         assert!(execute(tool().as_ref(), &inputs, &params).is_err());
+        Ok(())
+    }
+
+    /// The coin photograph as an image on the host and the same one on the GPU.
+    fn coin_photo(gpu: &vision_gpu::Gpu) -> Result<(Values, Values), Box<dyn std::error::Error>> {
+        let (width, height, pixels) = testkit::real_gray("coins.jpg", 640);
+        let image = tool_api::Image::from_u8(width, height, tool_api::Layout::Mono, pixels)?;
+        Ok((
+            Values::new().with("image", Value::Image(image.clone())),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&image)?)),
+        ))
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result_on_a_real_photo() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let (host, device) = coin_photo(env.gpu())?;
+        let params = Params::new()
+            .with(
+                "region",
+                ParamValue::Region(Region::Rect(tool_api::Rect::axis_aligned(
+                    0.0, 190.0, 90.0, 20.0,
+                ))),
+            )
+            .with("contrast", ParamValue::Number(15.0));
+        let cpu = tool_api::execute(tool().as_ref(), &host, &params)?;
+        // The image is on the GPU, so the edges are measured there.
+        let gpu = tool_api::execute_in(tool().as_ref(), &device, &params, &env)?;
+        assert!(
+            cpu.values.integer("count")? >= 1,
+            "the test region must cross an edge"
+        );
+        assert_eq!(cpu.values.integer("count")?, gpu.values.integer("count")?);
+        let (a, b) = (cpu.values.list("edges")?, gpu.values.list("edges")?);
+        for (x, y) in a.iter().zip(b) {
+            let (Value::Edge(x), Value::Edge(y)) = (x, y) else {
+                return Err("expected edges".into());
+            };
+            assert!(x.position.distance_to(y.position) < 0.05, "{x:?} {y:?}");
+            assert_eq!(x.rising, y.rising);
+        }
         Ok(())
     }
 }

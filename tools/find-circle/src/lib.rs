@@ -3,12 +3,13 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec,
-    ParamValue, Params, Point, PortSpec, PortType, Region, SheetCell, Tool, ToolError, ToolOutput,
-    Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
+    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Region, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{
-    EdgeSearch, Pick, Polarity, edge_points_on_rays, ring_of, robust_circle, to_gray8,
+    EdgeSearch, Pick, Polarity, Profiler, edge_points_on_rays, ring_of, robust_circle, to_gray8,
 };
 
 /// The tool id.
@@ -105,8 +106,27 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-    let gray = to_gray8(inputs.image("image")?)?;
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU when the image is already there: copying a picture in to sample a few thousand
+    // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if inputs.device_image("image")?.is_some() {
+            let profiler = gpu
+                .input(inputs, "image")
+                .and_then(|image| Ok(gpu.profiler(&image)?));
+            if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
+                return Ok(output);
+            }
+        }
+    }
+    measure(params, &to_gray8(inputs.image("image")?)?)
+}
+
+fn measure(params: &Params, source: &dyn Profiler) -> Result<ToolOutput, ToolError> {
     let region = params.region("region")?;
     let (center, inner, outer) = ring_of(region)?;
     let search = EdgeSearch {
@@ -116,7 +136,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
         contrast: params.number("contrast")?,
     };
     let rays = usize::try_from(params.integer("rays")?).unwrap_or(3);
-    let scanned = edge_points_on_rays(&gray, center, inner, outer, rays, &search);
+    let scanned = edge_points_on_rays(source, center, inner, outer, rays, &search)?;
     let minimum = usize::try_from(params.integer("min_points")?).unwrap_or(3);
     let fitted = robust_circle(&scanned, params.number("tolerance")?)
         .filter(|(_, _, used)| used.len() >= minimum);
@@ -155,7 +175,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -228,6 +248,48 @@ mod tests {
         let params = Params::new().with("region", ParamValue::Region(region));
         let inputs = Values::new().with("image", Value::Image(disc()?));
         assert!(execute(tool().as_ref(), &inputs, &params).is_err());
+        Ok(())
+    }
+
+    /// The coin photograph as an image on the host and the same one on the GPU.
+    fn coin_photo(gpu: &vision_gpu::Gpu) -> Result<(Values, Values), Box<dyn std::error::Error>> {
+        let (width, height, pixels) = testkit::real_gray("coins.jpg", 640);
+        let image = tool_api::Image::from_u8(width, height, tool_api::Layout::Mono, pixels)?;
+        Ok((
+            Values::new().with("image", Value::Image(image.clone())),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&image)?)),
+        ))
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result_on_a_real_photo() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let (host, device) = coin_photo(env.gpu())?;
+        let params = Params::new()
+            .with(
+                "region",
+                ParamValue::Region(Region::Ring {
+                    center: tool_api::Point::new(230.0, 215.0),
+                    inner_radius: 150.0,
+                    outer_radius: 240.0,
+                }),
+            )
+            .with("rays", ParamValue::Integer(48))
+            .with("contrast", ParamValue::Number(10.0));
+        let cpu = tool_api::execute(tool().as_ref(), &host, &params)?;
+        // The image is on the GPU, so the edges are measured there.
+        let gpu = tool_api::execute_in(tool().as_ref(), &device, &params, &env)?;
+        assert_eq!(cpu.values.flag("found"), Ok(true));
+        assert_eq!(gpu.values.flag("found"), Ok(true));
+        let (Some(Value::Circle(a)), Some(Value::Circle(b))) =
+            (cpu.values.get("circle"), gpu.values.get("circle"))
+        else {
+            return Err("expected circles".into());
+        };
+        assert!(
+            a.center.distance_to(b.center) < 0.3 && (a.radius - b.radius).abs() < 0.3,
+            "{a:?} {b:?}"
+        );
         Ok(())
     }
 }

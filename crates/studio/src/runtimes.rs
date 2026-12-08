@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 use runtime_client::{
-    Client, ClientError, CrashReport, DevicesAnswer, ScanAnswer, Status, TagEntry,
+    AccountsAnswer, Client, ClientError, CrashReport, DevicesAnswer, ScanAnswer, Status, TagEntry,
     fetch_fingerprint,
 };
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,8 @@ enum Outcome {
     Status(Probe),
     Deployed(String, Probe),
     Acknowledged(usize, Probe),
+    Accounts(AccountsAnswer),
+    AccountsChanged(String, AccountsAnswer),
     Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
@@ -118,6 +120,8 @@ pub struct Runtimes {
     checked_devices: Option<DevicesAnswer>,
     /// The crash reports the runtime has not had acknowledged.
     crashes: Vec<CrashReport>,
+    accounts: crate::accounts_pane::AccountsEditor,
+    accounts_failed: bool,
     deploy_despite_warnings: bool,
     task: Option<Task>,
     messages: Vec<String>,
@@ -338,9 +342,17 @@ impl Runtimes {
                 self.checked_devices = Some(answer.clone());
                 self.devices.load(answer, drivers);
             }
+            Outcome::Accounts(answer) => self.accounts.load(answer),
+            Outcome::AccountsChanged(message, answer) => {
+                self.messages.push(format!("{name}: {message}."));
+                self.accounts.load(answer);
+            }
             Outcome::Failed(error) => {
                 if what.starts_with("Reading the devices") {
                     self.devices_failed = true;
+                }
+                if what.starts_with("Reading the accounts") {
+                    self.accounts_failed = true;
                 }
                 self.messages.push(format!("{what} failed: {error}"));
             }
@@ -549,6 +561,9 @@ impl Runtimes {
             ui.colored_label(egui::Color32::LIGHT_RED, format!("Fault: {fault}"));
         }
         self.show_crashes(ui, ctx, &client, idle);
+        egui::CollapsingHeader::new("Accounts")
+            .id_salt("accounts")
+            .show(ui, |ui| self.show_accounts(ui, ctx, &client));
         let activated = status.state == "activated";
         if activated {
             ui.checkbox(
@@ -624,6 +639,90 @@ impl Runtimes {
                 });
             }
         });
+    }
+
+    /// The accounts of the runtime: read when the section is opened, changed through the runtime.
+    fn show_accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, client: &Arc<Client>) {
+        if !self.accounts.is_loaded() {
+            if self.accounts_failed {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "The accounts could not be read: see the log. This role may not manage accounts.",
+                );
+                if ui.button("Try again").clicked() {
+                    self.accounts_failed = false;
+                }
+            } else if self.task.is_none() {
+                let client = Arc::clone(client);
+                self.spawn(ctx, "Reading the accounts", move || {
+                    Ok(Outcome::Accounts(client.accounts()?))
+                });
+            }
+            return;
+        }
+        let busy = self.task.is_some();
+        let client = Arc::clone(client);
+        match self.accounts.show(ui, busy) {
+            Some(crate::accounts_pane::Action::Add {
+                name,
+                password,
+                role,
+            }) => self.spawn(ctx, "Adding the account", move || {
+                client.add_account(&name, &password, &role)?;
+                Ok(Outcome::AccountsChanged(
+                    format!("account {name} added"),
+                    client.accounts()?,
+                ))
+            }),
+            Some(crate::accounts_pane::Action::Remove(name)) => {
+                self.spawn(ctx, "Removing the account", move || {
+                    client.remove_account(&name)?;
+                    Ok(Outcome::AccountsChanged(
+                        format!("account {name} removed"),
+                        client.accounts()?,
+                    ))
+                });
+            }
+            Some(crate::accounts_pane::Action::Reset { name, password }) => {
+                self.spawn(ctx, "Resetting the password", move || {
+                    client.reset_password(&name, &password)?;
+                    Ok(Outcome::AccountsChanged(
+                        format!("new password for {name}"),
+                        client.accounts()?,
+                    ))
+                });
+            }
+            Some(crate::accounts_pane::Action::ChangeOwn { current, new }) => {
+                self.spawn(ctx, "Changing the password", move || {
+                    client.change_password(&current, &new)?;
+                    Ok(Outcome::AccountsChanged(
+                        "your password was changed".to_owned(),
+                        client.accounts()?,
+                    ))
+                });
+            }
+            Some(crate::accounts_pane::Action::DefineRole { name, permissions }) => {
+                self.spawn(ctx, "Saving the role", move || {
+                    client.define_role(&name, &permissions)?;
+                    Ok(Outcome::AccountsChanged(
+                        format!("role {name} saved"),
+                        client.accounts()?,
+                    ))
+                });
+            }
+            Some(crate::accounts_pane::Action::Refresh) => {
+                self.spawn(ctx, "Reading the accounts", move || {
+                    Ok(Outcome::Accounts(client.accounts()?))
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// The accounts the runtime reported, if they were read.
+    #[must_use]
+    pub const fn accounts(&self) -> &crate::accounts_pane::AccountsEditor {
+        &self.accounts
     }
 
     /// The crash reports the runtime has not had acknowledged: the text of each, and the button

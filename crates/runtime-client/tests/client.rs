@@ -183,3 +183,53 @@ fn crash_reports_are_listed_and_acknowledged() -> Result<(), Box<dyn Error>> {
     assert!(client.crashes()?.is_empty());
     Ok(())
 }
+
+#[test]
+fn accounts_roles_and_passwords_are_managed_from_the_client() -> Result<(), Box<dyn Error>> {
+    let server = start("accounts")?;
+    let mut admin = Client::connect(&server.address, &server.fingerprint)?;
+    admin.setup("admin", "correct horse")?;
+    admin.login("admin", "correct horse")?;
+    let before = admin.accounts()?;
+    assert_eq!(
+        before.accounts.get("admin").map(String::as_str),
+        Some("administrator")
+    );
+    assert!(before.roles["administrator"].contains("manage_accounts"));
+
+    let viewer: std::collections::BTreeSet<String> =
+        ["view_status".to_owned()].into_iter().collect();
+    admin.define_role("viewer", &viewer)?;
+    admin.add_account("ann", "first password", "viewer")?;
+    let after = admin.accounts()?;
+    assert_eq!(
+        after.accounts.get("ann").map(String::as_str),
+        Some("viewer")
+    );
+    assert_eq!(after.roles["viewer"], viewer);
+
+    // The new account signs in, may look at the status, and may not manage accounts.
+    let mut ann = Client::connect(&server.address, &server.fingerprint)?;
+    ann.login("ann", "first password")?;
+    assert!(ann.status().is_ok());
+    assert!(matches!(
+        ann.accounts(),
+        Err(ClientError::Runtime { status: 403, .. })
+    ));
+    // She changes her own password; the old one stops working.
+    ann.change_password("first password", "second password")?;
+    let mut again = Client::connect(&server.address, &server.fingerprint)?;
+    assert!(again.login("ann", "first password").is_err());
+    again.login("ann", "second password")?;
+    // The administrator resets it; she is signed out and the new one works.
+    admin.reset_password("ann", "third password")?;
+    assert!(matches!(
+        again.status(),
+        Err(ClientError::Runtime { status: 401, .. })
+    ));
+    again.login("ann", "third password")?;
+
+    admin.remove_account("ann")?;
+    assert!(!admin.accounts()?.accounts.contains_key("ann"));
+    Ok(())
+}

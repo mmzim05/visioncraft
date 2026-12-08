@@ -336,3 +336,123 @@ fn the_pane_shows_the_crash_reports_and_acknowledges_them() -> Result<(), Box<dy
     );
     Ok(())
 }
+
+#[test]
+fn the_pane_manages_the_accounts_of_a_runtime() -> Result<(), Box<dyn Error>> {
+    let server = start("accountspane")?;
+    let file = std::env::temp_dir().join(format!(
+        "studio-accounts-runtimes-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(
+        &file,
+        format!(
+            r#"[{{"name":"Bench","address":"{}","fingerprint":"{}"}}]"#,
+            server.address, server.fingerprint
+        ),
+    )?;
+    let studio = Studio::new().with_runtimes_file(file);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 1400.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Runtimes").click();
+    harness.run();
+    harness.get_by_label_contains("Bench").click();
+    harness.run();
+    type_into(&mut harness, Role::TextInput, "Account", "admin");
+    type_into(
+        &mut harness,
+        Role::PasswordInput,
+        "Password",
+        "correct horse",
+    );
+    harness.get_by_label("Create the first account").click();
+    wait(&mut harness, |studio| studio.runtimes().status().is_some())?;
+    harness.run();
+
+    // Opening the section reads the accounts.
+    harness.get_by_label("Accounts").click();
+    wait(&mut harness, |studio| {
+        studio.runtimes().accounts().is_loaded()
+    })?;
+    harness.run();
+    harness.get_by_label("administrator");
+
+    // A role, then an account with it.
+    type_into(&mut harness, Role::TextInput, "Role name", "viewer");
+    harness.get_by_label("view_status").scroll_to_me();
+    harness.run();
+    harness.get_by_label("view_status").click();
+    harness.run();
+    harness.get_by_label("Save the role").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Save the role").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .accounts()
+            .answer()
+            .is_some_and(|answer| answer.roles.contains_key("viewer"))
+    })?;
+    harness.run();
+    type_into(&mut harness, Role::TextInput, "New account name", "ann");
+    type_into(
+        &mut harness,
+        Role::PasswordInput,
+        "First password",
+        "first password",
+    );
+    harness
+        .get_by_role_and_label(Role::PasswordInput, "First password")
+        .scroll_to_me();
+    harness.run();
+    harness.get_by_label("Add account").scroll_to_me();
+    harness.run();
+    harness.get_by_label("Add account").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .accounts()
+            .answer()
+            .is_some_and(|answer| answer.accounts.contains_key("ann"))
+    })?;
+    harness.run();
+    let role = harness
+        .state()
+        .runtimes()
+        .accounts()
+        .answer()
+        .and_then(|answer| answer.accounts.get("ann").cloned());
+    assert!(role.is_some(), "{:?}", harness.state().log());
+
+    // Removing asks first; "Keep it" leaves the account, "Yes, remove it" removes it.
+    let remove = harness.get_all_by_label("Remove").count();
+    assert_eq!(remove, 2, "one button for each account");
+    let buttons: Vec<_> = harness.get_all_by_label("Remove").collect();
+    buttons[1].click();
+    harness.run();
+    harness.get_by_label_contains("Remove the account ann?");
+    harness.get_by_label("Keep it").click();
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .runtimes()
+            .accounts()
+            .answer()
+            .is_some_and(|answer| answer.accounts.contains_key("ann"))
+    );
+    let buttons: Vec<_> = harness.get_all_by_label("Remove").collect();
+    buttons[1].click();
+    harness.run();
+    harness.get_by_label("Yes, remove it").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .accounts()
+            .answer()
+            .is_some_and(|answer| !answer.accounts.contains_key("ann"))
+    })?;
+    Ok(())
+}

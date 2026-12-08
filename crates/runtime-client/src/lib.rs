@@ -187,6 +187,16 @@ pub struct Status {
     pub version: String,
 }
 
+/// What `GET /api/accounts` says: who may sign in, and what each role may do.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct AccountsAnswer {
+    /// The role of each account, by account name.
+    pub accounts: BTreeMap<String, String>,
+    /// The permissions of each role, by role name. The permission names are the runtime's
+    /// (`view_status`, `deploy`, ...).
+    pub roles: BTreeMap<String, std::collections::BTreeSet<String>>,
+}
+
 /// A crash report the runtime wrote and nobody has acknowledged.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct CrashReport {
@@ -483,6 +493,95 @@ impl Client {
         Self::check(
             self.request(reqwest::Method::PUT, "/api/devices")
                 .json(wanted)
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// The accounts and roles.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage accounts, or the call fails.
+    pub fn accounts(&self) -> Result<AccountsAnswer, ClientError> {
+        self.json(self.request(reqwest::Method::GET, "/api/accounts").send()?)
+    }
+
+    /// Defines a role, or replaces the permissions of one.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage accounts, a permission is unknown, or the call fails.
+    pub fn define_role(
+        &self,
+        name: &str,
+        permissions: &std::collections::BTreeSet<String>,
+    ) -> Result<(), ClientError> {
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/roles")
+                .json(&serde_json::json!({ "name": name, "permissions": permissions }))
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Makes an account with a role.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage accounts, the name is taken, the password is too short, the role
+    /// is unknown, or the call fails.
+    pub fn add_account(&self, name: &str, password: &str, role: &str) -> Result<(), ClientError> {
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/accounts")
+                .json(&serde_json::json!({ "name": name, "password": password, "role": role }))
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Removes an account. Whoever is signed in as it is signed out.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage accounts, the account is unknown or the last administrator, or the
+    /// call fails.
+    pub fn remove_account(&self, name: &str) -> Result<(), ClientError> {
+        Self::check(
+            self.request(reqwest::Method::DELETE, &format!("/api/accounts/{name}"))
+                .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Gives another account a new password. That account is signed out.
+    ///
+    /// # Errors
+    ///
+    /// The role may not manage accounts, the account is unknown, the password is too short, or
+    /// the call fails.
+    pub fn reset_password(&self, name: &str, password: &str) -> Result<(), ClientError> {
+        Self::check(
+            self.request(
+                reqwest::Method::PUT,
+                &format!("/api/accounts/{name}/password"),
+            )
+            .json(&serde_json::json!({ "password": password }))
+            .send()?,
+        )?;
+        Ok(())
+    }
+
+    /// Changes the password of the account that is signed in.
+    ///
+    /// # Errors
+    ///
+    /// The current password is wrong, the new one is too short, the session is an access token,
+    /// or the call fails.
+    pub fn change_password(&self, current: &str, new: &str) -> Result<(), ClientError> {
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/password")
+                .json(&serde_json::json!({ "current": current, "new": new }))
                 .send()?,
         )?;
         Ok(())

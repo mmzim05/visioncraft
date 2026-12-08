@@ -4,6 +4,7 @@
 //! `egui::Ui`, so the same code runs in the real window and in the headless tests that
 //! render it to a picture.
 
+mod accounts_pane;
 mod deploy;
 mod devices_pane;
 mod files;

@@ -735,6 +735,18 @@ collapsing header, and the button "Acknowledge the crash reports" (`Client::ackn
 needs the Activate permission). The View menu has "Delete workspace" next to "Workspaces".
 Tests: `crates/studio/tests/runtimes.rs`, `workspaces.rs`, `crates/runtime-client/tests/client.rs`.
 
+### Accounts in the studio
+
+The Runtimes pane has a collapsing section "Accounts" when signed in (`accounts_pane.rs`,
+`Client::accounts/define_role/add_account/remove_account/reset_password/change_password`). It reads
+the accounts when opened; a role without the ManageAccounts permission sees a message and "Try
+again". It lists accounts with role, resets a password, removes an account after a confirmation,
+adds an account with a role, defines or edits a role with a checkbox for each permission (the list
+of permissions comes from the runtime's own roles) and changes the signed-in user's own password.
+Every change goes to the runtime and the list is read again. Lesson from the test: rows of widgets
+in a pane must wrap (`horizontal_wrapped`), or buttons end up under the next pane and cannot be
+clicked.
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -764,7 +776,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
 6. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
    must back up `~/vc-keys/*.key` offline.
 7. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, stepping inside
-   folders, a native folder picker, the accounts screen, a live view of a running runtime.
+   folders, a native folder picker, a live view of a running runtime.
 8. **Tools (#10):** more real-image tests (find circle and find line have one each), golden-image
    tests for the tools that return numbers, packed pixel formats, native 16-bit paths on the GPU
    (done for most tools), Tier 2 tools.

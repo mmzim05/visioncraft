@@ -1,0 +1,19 @@
+[package]
+name = "vision-gpu"
+description = "GPU compute for the VisionCraft tools: device setup, images that stay on the GPU, kernels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+bytemuck = "1"
+pollster = "0.4"
+thiserror.workspace = true
+tool-api.workspace = true
+wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl", "std"] }
+
+[lints]
+workspace = true

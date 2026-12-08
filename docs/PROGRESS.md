@@ -264,7 +264,16 @@ Design is in DESIGN.md (Updates). The user generated the signing keys with
   update endpoint (#12), pushing a runtime build from the studio, AppImage and zsync, and
   `installed.json` for launchers (only `VISIONCRAFT_MANAGED_BY` is read).
 
-### GPU-first (#33, decided, not started)
+### GPU-first (#33, started)
+
+`crates/vision-gpu` (wgpu 30, Vulkan only, the same major as Burn 0.22): `Gpu::new(Preference)`
+(`Fastest` or `Software` = lavapipe; tests use `Software` so they never touch a real GPU),
+a compiled-kernel cache and `Gpu::run` (WGSL with entry point `main`, 64-wide workgroups, a
+2D grid when the 1D one would be too long; kernels index with
+`gid.y * (num_workgroups.x * 64) + gid.x`), `GpuImage` (f32 per sample, interleaved) with
+`upload` (u8 is unpacked on the GPU), `download` (u8 packed on the GPU) and `create_image`.
+Round-trip tests on lavapipe pass. CI installs `mesa-vulkan-drivers`. Next: the device
+image in `tool-api`, then the pattern-match kernels. Original decision text:
 
 Decided by the user on 2026-12-07 (DESIGN.md, GPU-first execution): all pixel tools run on the
 GPU first (wgpu compute, WGSL) with a CPU fallback and reference; images stay on the GPU

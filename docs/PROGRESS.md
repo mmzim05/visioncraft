@@ -708,6 +708,200 @@ dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screensh
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
+close the issue. (Rewritten 2026-12-08; the earlier list was done.)
+
+1. **Try the real hardware.** The maintainer has a GigE and a USB3 camera: run the GigE driver
+   (`vision.gige-vision`) against the real camera, fix what the simulated one hid, then USB3 Vision
+   (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
+2. **OPC UA server link** (`async-opcua`, MPL-2.0, already allowed by `deny.toml`). The protocol-link
+   contract in `driver-api` is ready (`Link`, `Mapping`); the Modbus driver is the model. Decide the
+   security default first (loopback and no security like Modbus, or username and password with
+   Basic256Sha256).
+3. **Function blocks, folders and data types in the studio.** `visioncore` has them; the node
+   editor only draws tool nodes, there is no data type editor (#17), no spreadsheet editor (#19).
+4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
+   `visioncore`, the executor, validation and a code editor in the properties pane.
+5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for
+   aborts, systemd unit and packaging, log output, GPU memory setting, operator page checked in a
+   browser (never tried: the self-signed certificate blocks the automation browser).
+6. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
+   must back up `~/vc-keys/*.key` offline.
+7. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, stepping inside
+   folders, remembering the theme choice, a native folder picker, deleting workspaces, the accounts
+   screen, a screen for crash reports, a live view of a running runtime.
+8. **Tools (#10):** more real-image tests (find circle and find line have one each), golden-image
+   tests for the tools that return numbers, packed pixel formats, native 16-bit paths on the GPU
+   (done for most tools), Tier 2 tools.
+9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, tool signing and the tool editor
+   add-in.
+
+## Login throttling (#12)
+
+`service::throttle`: every wrong password counts against the account name (`user:<name>`) and the
+peer address (`ip:<addr>`, read from the connection, so it works over HTTPS and not in the router-only
+tests). After 5 wrong passwords in a row the key is blocked for 1 s, doubling with each further
+failure up to 15 minutes; a right password clears the key; idle keys are forgotten after an hour. A
+blocked login gets 429 with `retry-after`, even with the right password. Either key can block: name
+only would let anyone lock a user out, address only would not stop guessers with many addresses.
+Users behind one NAT share an address key. Not done: password reset, per-tag write permissions,
+audit log, throttling the API tokens.
+
+### Triggers and heartbeat (#12)
+
+`Job.trigger` (`visioncore::Trigger`, serde default `Manual`): `Manual`, `Continuous`, `Timer {
+interval_ms }`, `TagRising { tag }` (a BOOL tag of the job; `validate` checks both). The scan thread
+(`runtime::serve`) acts on it only while activated: continuous scans back to back; the timer scans on
+a fixed schedule and counts the periods that passed during a scan into MissedTriggers (no queue); a
+write to the watched tag (API `PUT /api/tags/{id}`, or `Runtime::set_tag`) that takes it false to true
+runs one scan once the writer has its answer. Manual scans (Run once, `POST /api/scan`) always work.
+The old `Runtime::set_continuous` is gone (use the trigger). The Heartbeat system tag now flips about
+once a second on its own timer (`TagStore::beat`), not with each scan, as DESIGN says. The studio's
+Project pane has the Trigger setting. Not done: hardware input triggers (come with the drivers),
+trigger-to-result latency, counting missed edge triggers.
+
+### Runtime program (#12, started)
+
+`crates/visioncraft-runtime`: the binary `visioncraft-runtime [runtime.toml]`. Settings (`Settings`,
+TOML, unknown keys are errors): `data_dir`, `listen` (default `0.0.0.0:8443`), `names` (certificate
+names), `boot_state`, `manual_scans_while_deactivated`, `gpu` (`fastest`/`software`/`off`),
+`[cameras.<name>]` with `driver`, `version` and `[cameras.<name>.config]` (values written as
+`{ Text = "..." }`). It registers every built-in tool and the file-camera driver, opens the
+runtime, makes or loads the certificate under `<data_dir>/tls`, prints the fingerprint and serves
+until Ctrl-C (graceful stop, 10 s). Tried by hand: starts, answers 401 on `/api/status`, serves the
+operator page. Not done: systemd unit and packaging, log output (only stdout and stderr),
+heartbeat, crash reports and a supervisor, GPU budget setting, the rest of the drivers.
+
+### Studio (#15, started)
+
+`crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.92 because egui-snarl 0.13
+needs it; the rest of the workspace stays at 1.87). It is on egui and eframe **0.37**, not 0.38: the
+node editor `egui-snarl` 0.13 only supports 0.37. Both use wgpu 30, the same as `vision-gpu`.
+Move to 0.38 when snarl does.
+`Studio::show(ui)` draws one frame (so tests draw it headless): a menu bar and an `egui_tiles` tree of
+panes (Tools, Project, Image, Nodes, Properties, Log, Tags), Blender-style splitting and docking by the
+tile tree, a blue dark and a blue light theme (`Palette`), the tool list from `visiontools`. The
+panes other than Tools are placeholders. `crates/studio/tests/shell.rs` renders the window with
+`egui_kittest` and compares it with `tests/snapshots/*.png`; run with `UPDATE_SNAPSHOTS=1` to rewrite
+them and look at the pictures. egui 0.38 API notes: `eframe::App::ui(&mut self, ui, frame)`,
+`egui::Panel::top(..).show(ui, ..)`, `CentralPanel::default().show(ui, ..)`, `Id::unique`.
+`deny.toml` now allows OFL-1.1 and Ubuntu-font-1.0 (egui's fonts); credit them in the studio's About.
+The Nodes pane is the node editor (`graph_editor.rs`, `egui-snarl`): nodes and wires drawn from the
+job (`Project`, `project.rs`: `add_tool`, `connect` with a type check, `disconnect`, `remove_node`,
+`example`), pin colors by type, right-click on the canvas to add a tool by category, right-click a
+node to delete it, drag from a pin to wire, and a new wire replaces the old one. The job is the truth:
+every change goes through `Project` first. Tested in `tests/project.rs`.
+The Properties pane (`properties.rs`) is built only from the descriptor: sliders for numbers and
+integers, check boxes, text boxes and drop-down lists, each labelled for accessibility; an edit
+writes a literal binding into the node. It follows a click on a node's title (egui-snarl 0.13 only
+selects on shift-click or a rectangle). Points, lines, circles, regions and device settings still
+show as text until the on-image editors and settings panels exist.
+**Run from the studio** (`local_run.rs`, `viewer.rs`): the toolbar button "Run once" starts a runtime
+inside the studio (`<data dir>/visioncraft-studio/local-runtime`), compiles the GPU kernels
+(`KernelBundle::compile`, the studio has the `compile` feature), builds a package from the project
+(job plus kernel bundle), activates it and runs a scan; the Image pane shows the last image with the
+overlays (`role_color` maps roles to colors), the Log pane and the toolbar show what the scan
+reported. The local camera `cam` reads pictures from a folder (`Studio::with_camera_folder`; the
+example program's Acquire node uses it). Later the local runtime becomes a child process fed over
+the same API as a remote one. `tests/run.rs` runs it headless on a real photograph with the software
+GPU and snapshots the window.
+**Image viewer**: wheel zooms around the cursor (0.2x to 64x of the fitted size, nearest-pixel when
+magnified), dragging pans, a double click fits the picture; a readout shows the pixel under the
+cursor. **Run continuously** (toolbar toggle): about 30 scans a second, the program is packaged only
+when it changed (`LocalRun` compares the job), so editing a parameter takes effect on the next scan;
+only failures go to the log, the toolbar shows the last scan.
+**On-image editing** (`geometry.rs`): the geometry parameters (point, line, circle, region: rectangle,
+ellipse, ring, polygon) of the selected node are drawn over the image with square handles; dragging a
+handle changes the parameter (`move_handle`: sizes never drop below one pixel, a ring keeps
+inner < outer, the rectangle and ellipse width handle also turns the shape). The Properties pane has
+the same numbers as drag values (and a shape switch for regions), so exact values can be typed.
+Not done: creating a polygon, adding and deleting polygon corners, snapping, editing when the selected
+node's region is wired from another node, undo.
+**Tool list** (Tools pane): a search box (matches name and category) and a click on a tool adds a node
+to the program, drawn right of the others and selected, so its parameters show at once.
+**Node name and enabled** are edited at the top of the Properties pane (a disabled node does not run and
+holds its last outputs; a node whose enabled setting is wired or tag-bound shows a note instead).
+**Breakpoints and stepping** (`runtime::Debugger`): `Runtime::set_breakpoints`, `paused_at`, `resume(step)`,
+`step_next`. A manual scan stops before a top-level node that has a breakpoint, or before each node
+while stepping, and waits; only a deactivated runtime stops (an activated one never waits for a
+person); a step ends with its scan. Studio: the Properties pane has "Breakpoint before this node"
+(red ring in the node header), the toolbar has Step (run once, stop before each node), and while a
+scan is stopped shows "Stopped before X" with Continue and Step on; a yellow arrow marks the node.
+A run that can stop is made on its own thread so the window stays alive. Not done: breakpoints inside
+folders and function blocks, inspecting the inputs and outputs of the stopped node, debugging a
+deployed runtime over the API (needs its own permission), conditional breakpoints.
+**Node status and timings** (`timings.rs`): a scan report now lists every node (`ScanReport.nodes`:
+path, name, status ok/failed/skipped/disabled with the message, tool time, whether the result came
+from the cache); the API's scan answer carries the same (`nodes`) and `runtime-client` reads it. The
+studio shows a dot in the status color in each node header (hover for the time or the failure), the
+failure message at the top of the Properties pane, and a Timings tab: scan average, maximum and scans
+per second over the last 100 scans, and per node the last, average and largest time (a cached node
+does not count as a run). Not done: stepping and breakpoints, time studies saved to a file,
+percentiles and jitter, trigger-to-result latency, per-node timings from a remote runtime.
+**Workspaces** (`workspace.rs`): View, Save layout as workspace... saves the pane layout under a name in
+`~/.config/visioncraft-studio/workspaces/<name>.json` (names are plain: letters, digits, space, - and
+_); View, Workspaces lists them; the layout of the last session is saved on exit and restored at start
+(`Studio::with_workspaces_dir`). **Themes**: `Palette::from_omarchy` reads an Omarchy `colors.toml`
+(mode, accent, background as the pane color, dark_background or darker_background behind the panes,
+foreground, dark_foreground as quiet text); View, Follow the Omarchy theme reads
+`~/.config/omarchy/current/theme/colors.toml` and re-reads it whenever the file changes. The choice
+is not remembered between sessions yet. Not done: picking a stock theme by name, deleting workspaces
+in the UI, contrast checks on a followed theme, light/dark switching of icons.
+**Undo and redo** (`history.rs`): each edit to the program is a step (a copy of the job, 200 kept);
+a change is noticed by comparing the job with the last one seen once a frame, and a change made while
+the pointer is down waits for the release, so one slider or handle drag is one step. Edit menu (Undo,
+Redo), Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y (not while a text field has the keyboard), Ctrl+S saves. The
+window title shows `*` before the program name while there is something unsaved (never saved, or
+different from what is on disk). Undo redraws the node editor and keeps the node positions. Not done:
+undoing node moves, undo of tag edits typed in a field as one step per word, a warning when closing
+with unsaved changes.
+**Project files** (`files.rs`): a project is a folder with `job.json` (program and tags, deterministic
+JSON) and `job.layout.json` (node positions, apart from the program); writes go to a temporary file
+that then replaces the old one. File menu: New project, Open project..., Save, Save as... The open and
+save windows take a typed folder path (no native file dialog yet, so nothing outside VisionCraft is
+touched). The Project pane shows and edits the program name, the folder, the node and tag counts.
+Not done: several programs per project, function blocks and types folders, recent projects, dirty
+marker and a warning when closing with unsaved changes, a native folder picker.
+**Review before a deploy** (`review.rs`): the Runtimes pane lists what will not work on the signed-in
+runtime (studio and runtime versions differ, the runtime reports a fault, the program grabs from a
+camera the runtime lacks or one that does not work, a protocol mapping does not fit) and the deploy
+waits for "Deploy despite these warnings". A role that may not see the devices gets only the
+version and fault checks. Not done: checks against the tag mappings of a runtime other than
+the active program, an OverrideWarnings permission check on the runtime, GPU memory estimates.
+**Tag table** (`tags.rs`, the Tags tab): add and delete tags, rename, type (bool, the eight integers,
+REAL, LREAL, STRING, point, line, circle), retentive flag, comment, and the value the last local run
+left in the tag. The Properties pane has "Write outputs to tags": per output of the selected node, a
+combo with the tags of the same type (`Project::set_write` refuses other types, `remove_tag` clears the
+writes that pointed at the tag). The example program writes the blob count to "Blob count".
+Not done: folders, arrays, user types, initial values, live values from a remote runtime, writing a
+tag from the table, import and export.
+**Runtimes pane** (`runtimes.rs`, tab beside Log and Tags): known runtimes saved in
+`~/.config/visioncraft-studio/runtimes.json` (name, `host:port`, pinned fingerprint; passwords are
+never saved). Add a runtime, "Fetch fingerprint", compare it with the one the runtime printed, "Trust
+this fingerprint", then sign in (or "Create the first account" on a runtime that has none), then
+Deploy program (package = job + kernel bundle built by the studio, `deploy.rs`; a checkbox is needed
+when the runtime is activated), Activate/Deactivate, Scan now, Refresh. Calls run on threads so the
+window never waits. The client is `crates/runtime-client` (blocking `reqwest` on rustls with a
+verifier that accepts exactly the pinned certificate; `fetch_fingerprint` for the first contact).
+`tests/runtimes.rs` drives the pane through the UI against a real HTTPS service. Scan now on a runtime brings the
+image and its overlay (`last_image`, `last_overlay`), the tag values (`tag_list`) and the node
+status and timings back into the Image pane, the tag table, the node dots and the Timings tab,
+the same as a local run. Not done: a live view of a running runtime (polling), log from the runtime,
+rollback, accounts and roles screens, remembering the user name, a start-up check of the status.
+Camera folder: typed in the Project pane ("Picture folder"); changing it restarts the local runtime on the next run. Not saved between sessions yet.
+Not done: continuous runs, step and breakpoints, node
+previews, zoom and pan of the image, the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
+`NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties
+from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
+dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).
+
+- CI flake: from 2026-12-07 the `check` job sometimes died with SIGSEGV in a `vision-gpu` test (the
+  lavapipe on the runner, several tests opening software devices at once; it passed and failed on
+  the same code, and never failed locally). The job now runs tests one at a time
+  (`RUST_TEST_THREADS=1`). If it still crashes, share one software device per test binary.
+
+## Next steps, in order
+
+When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and
 close the issue.
 
 0. GPU-first foundation (#33): `vision-gpu` with wgpu, device images in `tool-api`, the GPU

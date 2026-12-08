@@ -31,18 +31,20 @@ fn the_default_workspace_is_drawn_in_dark_and_light() {
 fn every_pane_has_a_tab_or_a_title() {
     let mut harness = harness(Studio::new());
     harness.run();
-    for title in [
+    // Tabbed panes show their titles; the others show what they hold.
+    for text in [
         "Tools",
         "Project",
-        "Image",
-        "Nodes",
         "Log",
         "Tags",
-        "Properties",
+        "The Image pane",
+        "The Properties pane",
+        "Threshold",
+        "Blob",
     ] {
         assert!(
-            harness.query_all_by_label_contains(title).next().is_some(),
-            "no '{title}' on screen"
+            harness.query_all_by_label_contains(text).next().is_some(),
+            "no '{text}' on screen"
         );
     }
 }

@@ -450,7 +450,13 @@ panes other than Tools are placeholders. `crates/studio/tests/shell.rs` renders 
 them and look at the pictures. egui 0.38 API notes: `eframe::App::ui(&mut self, ui, frame)`,
 `egui::Panel::top(..).show(ui, ..)`, `CentralPanel::default().show(ui, ..)`, `Id::unique`.
 `deny.toml` now allows OFL-1.1 and Ubuntu-font-1.0 (egui's fonts); credit them in the studio's About.
-Not done: everything else (project folder, node editor with `egui-snarl`, palette search, properties
+The Nodes pane is the node editor (`graph_editor.rs`, `egui-snarl`): nodes and wires drawn from the
+job (`Project`, `project.rs`: `add_tool`, `connect` with a type check, `disconnect`, `remove_node`,
+`example`), pin colors by type, right-click on the canvas to add a tool by category, right-click a
+node to delete it, drag from a pin to wire, and a new wire replaces the old one. The job is the truth:
+every change goes through `Project` first. Tested in `tests/project.rs`.
+Not done: the convert-node popup for lossy wires, undo, selection, node renaming, positions saved to
+`NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties
 from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
 dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).
 

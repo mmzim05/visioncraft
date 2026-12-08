@@ -20,6 +20,8 @@ eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayl
 egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
 serde.workspace = true
+thiserror.workspace = true
+visioncore.workspace = true
 serde_json.workspace = true
 tool-api.workspace = true
 visiontools = { path = "../visiontools" }

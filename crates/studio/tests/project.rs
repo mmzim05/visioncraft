@@ -1,0 +1,83 @@
+//! Editing operations on the project: they keep the job right, whatever the view does.
+
+use studio::{EditError, GraphEditor, Project};
+use visioncore::{Binding, NodeKind};
+
+fn wire_of(
+    project: &Project,
+    node: visioncore::NodeId,
+    input: &str,
+) -> Option<Binding<tool_api::Value>> {
+    match &project.job.graph.nodes.get(&node)?.kind {
+        NodeKind::Tool(tool) => tool.inputs.get(input).cloned(),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_example_program_is_wired_grab_threshold_blob() {
+    let (project, placed) = Project::example();
+    assert_eq!(project.job.graph.nodes.len(), 3);
+    let [grab, binarize, count] = [placed[0].0, placed[1].0, placed[2].0];
+    assert_eq!(
+        wire_of(&project, binarize, "image"),
+        Some(Binding::Wire {
+            node: grab,
+            output: "image".to_owned()
+        })
+    );
+    assert!(wire_of(&project, count, "image").is_some());
+    assert_eq!(wire_of(&project, grab, "image"), None);
+}
+
+#[test]
+fn a_wire_between_different_types_is_refused_and_a_new_wire_replaces_the_old()
+-> Result<(), EditError> {
+    let mut project = Project::new();
+    let grab = project.add_tool("vision.acquire")?;
+    let blob = project.add_tool("vision.blob")?;
+    let other = project.add_tool("vision.threshold")?;
+    // The blob list is not an image.
+    let refused = project.connect(blob, "count", other, "image");
+    assert!(
+        matches!(refused, Err(EditError::TypeMismatch { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(wire_of(&project, other, "image"), None);
+    project.connect(grab, "image", other, "image")?;
+    let second = project.add_tool("vision.threshold")?;
+    project.connect(other, "image", second, "image")?;
+    // An input has one source.
+    project.connect(grab, "image", second, "image")?;
+    assert_eq!(
+        wire_of(&project, second, "image"),
+        Some(Binding::Wire {
+            node: grab,
+            output: "image".to_owned()
+        })
+    );
+    assert!(project.connect(grab, "nope", second, "image").is_err());
+    assert!(project.add_tool("vision.nothing").is_err());
+    Ok(())
+}
+
+#[test]
+fn removing_a_node_removes_the_wires_that_leave_it() -> Result<(), EditError> {
+    let (mut project, placed) = Project::example();
+    let (grab, binarize) = (placed[0].0, placed[1].0);
+    project.remove_node(grab);
+    assert!(!project.job.graph.nodes.contains_key(&grab));
+    assert_eq!(wire_of(&project, binarize, "image"), None);
+    project.disconnect(binarize, "image");
+    Ok(())
+}
+
+#[test]
+fn the_view_is_built_from_the_job_with_its_wires_and_remembers_positions() {
+    let (project, placed) = Project::example();
+    let mut editor = GraphEditor::new();
+    let positions: std::collections::BTreeMap<_, _> = placed.iter().copied().collect();
+    editor.rebuild(&project, &positions);
+    assert_eq!(editor.positions(), positions);
+    assert_eq!(editor.wire_count(), 2);
+}

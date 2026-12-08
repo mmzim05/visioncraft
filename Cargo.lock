@@ -3735,7 +3735,9 @@ dependencies = [
  "egui_tiles",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "tool-api",
+ "visioncore",
  "visiontools",
 ]
 

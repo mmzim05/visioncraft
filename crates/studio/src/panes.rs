@@ -42,6 +42,10 @@ impl Pane {
 pub struct Behavior {
     tools: Vec<String>,
     palette: crate::Palette,
+    /// The program being edited.
+    pub project: crate::Project,
+    /// The node editor's view of it.
+    pub graph: crate::GraphEditor,
 }
 
 impl Behavior {
@@ -57,9 +61,14 @@ impl Behavior {
         } else {
             Vec::new()
         };
+        let (project, placed) = crate::Project::example();
+        let mut graph = crate::GraphEditor::new();
+        graph.rebuild(&project, &placed.into_iter().collect());
         Self {
             tools,
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
+            project,
+            graph,
         }
     }
 
@@ -96,6 +105,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         }
                     });
                 }
+                Pane::NodeEditor => self.graph.show(ui, &mut self.project),
                 other => {
                     ui.weak(format!("The {} pane is not built yet.", other.title()));
                 }

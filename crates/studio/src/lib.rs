@@ -4,10 +4,14 @@
 //! `egui::Ui`, so the same code runs in the real window and in the headless tests that
 //! render it to a picture.
 
+mod graph_editor;
 mod panes;
+mod project;
 mod theme;
 
+pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
+pub use project::{EditError, Project};
 pub use theme::{Mode, Palette};
 
 use eframe::egui;
@@ -111,7 +115,7 @@ pub fn default_workspace() -> Tree<Pane> {
     // Widths: a narrow tool list, a wide middle, a medium properties pane.
     for (container, shares) in [
         (root, vec![(left, 1.3), (middle, 4.5), (properties, 1.8)]),
-        (middle_top, vec![(viewer, 1.0), (nodes, 1.0)]),
+        (middle_top, vec![(viewer, 1.0), (nodes, 2.0)]),
         (middle, vec![(middle_top, 3.0), (bottom, 1.0)]),
     ] {
         if let Some(egui_tiles::Tile::Container(egui_tiles::Container::Linear(linear))) =

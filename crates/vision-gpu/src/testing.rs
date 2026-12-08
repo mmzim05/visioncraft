@@ -71,7 +71,7 @@ pub fn pictures(gpu: &Gpu, name: &str, mono: &Image) -> Result<Vec<Values>, Tool
         .iter()
         .flat_map(|v| colour(*v).map(|c| f32::from(c) / 255.0))
         .collect();
-    let host = vec![
+    let host = [
         mono.clone(),
         Image::from_u8(width, height, Layout::Rgb, rgb)?,
         Image::from_u8(width, height, Layout::Rgba, rgba)?,

@@ -375,6 +375,21 @@ non-commercial datasets). Nothing is fetched yet.
   them in every new GPU test. Real GPU drivers and lavapipe both validate with naga, so a kernel
   that compiles on one compiles on the other.
 
+- Kernel bundle (`vision-gpu/src/kernels.rs`, decided by the user): the studio calls
+  `KernelBundle::compile()` at deploy and writes `to_bytes()` to `BUNDLE_PATH`
+  (`kernels/gpu.bundle`) in the package (postcard of naga IR, since JSON cannot hold naga's maps);
+  the runtime calls `Gpu::load_kernels(KernelBundle::from_bytes(..))` then `Gpu::prepare()` at
+  package activation. `vision-gpu` has a `compile` feature (WGSL text and the WGSL parser); the
+  workspace dependency has it off, tests and the studio turn it on. Build the runtime without it.
+  Every kernel is listed in a `kernels()` function of its module (name and WGSL text); a new
+  kernel must be added there, and `run` takes the kernel by name. A test checks that all of them
+  compile, that a bundle round-trips, that a GPU with a bundle runs tools and prepares every
+  pipeline, and that a missing kernel is an error.
+- 16-bit, float, RGBA and Bayer images now run on the GPU (`Gpu::to_gray`, `Gpu::to_8bit`, same
+  rounding as the CPU tools). `vision_gpu::testing::pictures` gives a test every format, so each
+  GPU-vs-CPU test covers them. Rule from the user: do not fall back to the CPU unless the GPU
+  cannot do it, and write no new CPU tools.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

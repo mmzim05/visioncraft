@@ -17,6 +17,8 @@ mod filters;
 mod image;
 mod pyramid;
 mod shape;
+#[doc(hidden)]
+pub mod testing;
 
 pub use context::{Gpu, Preference};
 pub use correlate::match_zncc_pose;

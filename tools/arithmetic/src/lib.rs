@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -50,7 +51,31 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let a = gpu.to_gray(&gpu.input(inputs, "a")?)?;
+    let b = gpu.to_gray(&gpu.input(inputs, "b")?)?;
+    let result = gpu.arithmetic(&a, &b, params.text("operation")?)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let a = to_gray8(inputs.image("a")?)?;
     let b = to_gray8(inputs.image("b")?)?;
     if a.dimensions() != b.dimensions() {
@@ -85,7 +110,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -147,6 +172,34 @@ mod tests {
             output.values.image("image")?,
             "arithmetic_difference_of_scene_and_shapes"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let first = testkit::scene();
+        let second = testkit::binary_scene();
+        for operation in ["add", "subtract", "difference", "min", "max"] {
+            let params = Params::new().with("operation", ParamValue::Choice(operation.to_owned()));
+            for (a, b) in [
+                (Value::Image(first.clone()), Value::Image(second.clone())),
+                (Value::Image(second.clone()), Value::Image(first.clone())),
+                (
+                    vision_gpu::Gpu::value(env.gpu().upload(&first)?),
+                    Value::Image(second.clone()),
+                ),
+            ] {
+                let inputs = Values::new().with("a", a).with("b", b);
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert_eq!(worst, 0, "{operation}");
+            }
+        }
         Ok(())
     }
 }

@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use imageproc::contrast::equalize_histogram;
 use tool_api::{
-    Descriptor, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput,
+    Value, Values,
 };
-use vision_ops::{from_gray8, to_gray8};
+use vision_gpu::Gpu;
+use vision_ops::{equalize_lut, from_gray8, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.equalize";
@@ -28,7 +30,30 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let table = equalize_lut(&gpu.histogram(&gray)?);
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(gpu.apply_table(&gray, &table)?)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     Ok(ToolOutput {
         values: Values::new().with(
@@ -41,7 +66,7 @@ fn run(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -80,6 +105,24 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &Params::new())?;
         testkit::assert_golden!(output.values.image("image")?, "equalize_on_the_scene");
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let params_list: Vec<Params> = vec![Params::new()];
+        for params in params_list {
+            for inputs in vision_gpu::testing::pictures(env.gpu(), "image", &testkit::scene())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert!(worst <= 0, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

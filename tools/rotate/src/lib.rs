@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use image::imageops::{flip_horizontal, flip_vertical, rotate90, rotate180, rotate270};
 use tool_api::{
-    Descriptor, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
+    PortType, Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 
 /// The tool id.
@@ -65,7 +66,40 @@ macro_rules! orient {
     }};
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let degrees = match params.text("rotate")? {
+        "90" => 90,
+        "180" => 180,
+        "270" => 270,
+        _ => 0,
+    };
+    let flip = match params.text("flip")? {
+        "horizontal" => 1,
+        "vertical" => 2,
+        _ => 0,
+    };
+    let result = gpu.orient(&gpu.input(inputs, "image")?, degrees, flip)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let source = inputs.image("image")?;
     let (degrees, flip) = (params.text("rotate")?, params.text("flip")?);
     let result = match source.format().layout() {
@@ -80,7 +114,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -147,6 +181,35 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &params)?;
         testkit::assert_golden!(output.values.image("image")?, "rotate_and_flip_the_scene");
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let params_list: Vec<Params> = vec![
+            Params::new(),
+            Params::new().with("rotate", ParamValue::Choice("90".to_owned())),
+            Params::new().with("rotate", ParamValue::Choice("180".to_owned())),
+            Params::new()
+                .with("rotate", ParamValue::Choice("270".to_owned()))
+                .with("flip", ParamValue::Choice("horizontal".to_owned())),
+            Params::new()
+                .with("rotate", ParamValue::Choice("90".to_owned()))
+                .with("flip", ParamValue::Choice("vertical".to_owned())),
+            Params::new().with("flip", ParamValue::Choice("horizontal".to_owned())),
+        ];
+        for params in params_list {
+            for inputs in vision_gpu::testing::pictures(env.gpu(), "image", &testkit::scene())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert!(worst <= 0, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

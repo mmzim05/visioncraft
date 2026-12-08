@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 tool-api.workspace = true
+vision-gpu.workspace = true
 vision-ops.workspace = true
 
 [dev-dependencies]

@@ -325,7 +325,14 @@ non-commercial datasets). Nothing is fetched yet.
   does (truncation, not rounding), so results match the CPU tools to within one gray level
   (threshold and Otsu exactly). Tools: `FnTool::with_accelerator`, GPU first, CPU if the GPU
   path errors. `vision_gpu::GpuOnly` is an environment with a GPU and no devices (tests, CLI).
-  Done on the GPU so far: both pattern matches, threshold, blur and sharpen, Sobel.
+  More kernels: lookup table (`apply_table`, used by equalize and pixel map), arithmetic, orient
+  (rotate and flip, mono and RGB 8-bit), convolve, binary morphology (square = two line passes,
+  diamond = the cross repeated radius times; pixels outside the image do not count), crop.
+  `vision_gpu::testing` has `pictures` (mono, RGB and on-GPU variants) and `largest_difference` for
+  the GPU-vs-CPU test every GPU tool has (`the_gpu_gives_the_cpu_result`).
+  Done on the GPU so far: both pattern matches, threshold, blur and sharpen, Sobel, convolve,
+  morphology, rotate and flip, equalize, pixel map, arithmetic, crop. Not yet: resize, convert,
+  golden compare, blob, region statistics, edge points, caliper, find line and circle, fit, ID.
 
 ## Next steps, in order
 

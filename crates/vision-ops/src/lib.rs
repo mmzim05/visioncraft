@@ -7,8 +7,8 @@ mod convert;
 mod correlate;
 mod edges;
 mod geometry;
+mod histogram;
 mod mask;
-mod otsu;
 mod pose;
 mod shape;
 
@@ -22,8 +22,8 @@ pub use edges::{
     pick_edge, profile_along, rect_axes, rect_of, rect_profile, ring_of, sample,
 };
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
+pub use histogram::{equalize_lut, otsu_from_histogram};
 pub use mask::Mask;
-pub use otsu::otsu_from_histogram;
 pub use pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
 pub use shape::{
     ModelPoint, Sense, ShapeMatch, ShapeSearch, match_shape, model_radius, place_model,

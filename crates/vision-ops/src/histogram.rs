@@ -1,4 +1,4 @@
-//! Otsu's threshold from a histogram.
+//! Things computed from a gray-value histogram: Otsu's threshold and histogram equalization.
 
 /// The gray level that best separates dark from light pixels (Otsu's method): the level that
 /// maximises the variance between the two classes. Pixels at or below it are the dark class.
@@ -42,6 +42,22 @@ pub fn otsu_from_histogram(histogram: &[u32; 256]) -> u8 {
     best
 }
 
+/// The lookup table that equalizes a histogram: each gray value maps to its share of the
+/// pixels at or below it, scaled to 0 to 255 and cut to a whole number. The same table as the
+/// CPU equalize tool, which uses `imageproc`.
+#[must_use]
+pub fn equalize_lut(histogram: &[u32; 256]) -> [u8; 256] {
+    let mut table = [0_u8; 256];
+    let mut cumulative = 0_u32;
+    let total: u32 = histogram.iter().sum();
+    for (slot, count) in table.iter_mut().zip(histogram) {
+        cumulative += count;
+        let fraction = cumulative as f32 / total as f32;
+        *slot = f32::min(255.0, 255.0 * fraction) as u8;
+    }
+    table
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +69,17 @@ mod tests {
         histogram[200] = 300;
         let level = otsu_from_histogram(&histogram);
         assert!((40..200).contains(&level), "{level}");
+    }
+
+    #[test]
+    fn equalizing_spreads_a_narrow_histogram() {
+        let mut histogram = [0_u32; 256];
+        histogram[100] = 50;
+        histogram[110] = 50;
+        let table = equalize_lut(&histogram);
+        assert_eq!(table[100], 127);
+        assert_eq!(table[110], 255);
+        assert_eq!(table[0], 0);
     }
 
     #[test]

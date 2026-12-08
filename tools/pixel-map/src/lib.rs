@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -89,7 +90,30 @@ fn curve(params: &Params) -> Result<[u8; 256], ToolError> {
     Ok(table)
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let table = curve(params)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(gpu.apply_table(&gray, &table)?)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let mut gray = to_gray8(inputs.image("image")?)?;
     let table = curve(params)?;
     for pixel in gray.pixels_mut() {
@@ -103,7 +127,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -183,6 +207,36 @@ mod tests {
             output.values.image("image")?,
             "pixel_map_gamma_on_the_scene"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let params_list: Vec<Params> = vec![
+            Params::new()
+                .with("mode", ParamValue::Choice("gamma".to_owned()))
+                .with("gamma", ParamValue::Number(2.2)),
+            Params::new().with("mode", ParamValue::Choice("invert".to_owned())),
+            Params::new()
+                .with("gain", ParamValue::Number(1.4))
+                .with("offset", ParamValue::Number(-20.0)),
+            Params::new()
+                .with("mode", ParamValue::Choice("levels".to_owned()))
+                .with("black", ParamValue::Number(40.0))
+                .with("white", ParamValue::Number(200.0)),
+        ];
+        for params in params_list {
+            for inputs in vision_gpu::testing::pictures(env.gpu(), "image", &testkit::scene())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert!(worst <= 0, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

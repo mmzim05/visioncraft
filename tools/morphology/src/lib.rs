@@ -5,9 +5,10 @@ use std::sync::Arc;
 use imageproc::distance_transform::Norm;
 use imageproc::morphology::{close, dilate, erode, open};
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -56,7 +57,41 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let radius = u8::try_from(params.integer("radius")?)
+        .map_err(|_| ToolError::Failed("radius out of range".to_owned()))?;
+    let operation = match params.text("operation")? {
+        name @ ("dilate" | "open" | "close") => name,
+        _ => "erode",
+    };
+    let result = gpu.morphology(
+        &gray,
+        operation,
+        u32::from(radius),
+        params.text("shape")? == "diamond",
+    )?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let radius = u8::try_from(params.integer("radius")?)
         .map_err(|_| ToolError::Failed("radius out of range".to_owned()))?;
@@ -79,7 +114,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -142,6 +177,40 @@ mod tests {
             output.values.image("image")?,
             "morphology_open_on_the_binary_scene"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let params_list: Vec<Params> = vec![
+            Params::new(),
+            Params::new().with("operation", ParamValue::Choice("dilate".to_owned())),
+            Params::new()
+                .with("operation", ParamValue::Choice("open".to_owned()))
+                .with("radius", ParamValue::Integer(2)),
+            Params::new()
+                .with("operation", ParamValue::Choice("close".to_owned()))
+                .with("shape", ParamValue::Choice("diamond".to_owned()))
+                .with("radius", ParamValue::Integer(3)),
+            Params::new()
+                .with("operation", ParamValue::Choice("erode".to_owned()))
+                .with("shape", ParamValue::Choice("diamond".to_owned()))
+                .with("radius", ParamValue::Integer(2)),
+        ];
+        for params in params_list {
+            for inputs in
+                vision_gpu::testing::pictures(env.gpu(), "image", &testkit::binary_scene())?
+            {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert!(worst <= 0, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

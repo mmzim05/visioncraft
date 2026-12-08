@@ -135,6 +135,167 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+const LUT: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read> table: array<f32>;
+@group(0) @binding(2) var<storage, read_write> dst: array<f32>;
+struct Params { count: u32 }
+@group(0) @binding(3) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.count) { return; }
+    dst[i] = table[u32(src[i])];
+}
+";
+
+const ARITHMETIC: &str = r"
+@group(0) @binding(0) var<storage, read> a: array<f32>;
+@group(0) @binding(1) var<storage, read> b: array<f32>;
+@group(0) @binding(2) var<storage, read_write> dst: array<f32>;
+struct Params { count: u32, op: u32 }
+@group(0) @binding(3) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.count) { return; }
+    let x = a[i];
+    let y = b[i];
+    var v: f32;
+    switch (p.op) {
+        case 0u: { v = min(x + y, 255.0); }
+        case 1u: { v = max(x - y, 0.0); }
+        case 2u: { v = abs(x - y); }
+        case 3u: { v = min(x, y); }
+        default: { v = max(x, y); }
+    }
+    dst[i] = v;
+}
+";
+
+/// Turns by a multiple of 90 degrees clockwise (`rotate` 0 to 3), then mirrors (`flip` 1 is
+/// left to right, 2 is top to bottom). Moves whole pixels of any number of channels.
+const ORIENT: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { width: u32, height: u32, channels: u32, rotate: u32, flip: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    var out_w = p.width;
+    var out_h = p.height;
+    if (p.rotate == 1u || p.rotate == 3u) { out_w = p.height; out_h = p.width; }
+    if (i >= out_w * out_h) { return; }
+    let x = i % out_w;
+    let y = i / out_w;
+    var tx = x;
+    var ty = y;
+    if (p.flip == 1u) { tx = out_w - 1u - x; }
+    if (p.flip == 2u) { ty = out_h - 1u - y; }
+    var sx: u32;
+    var sy: u32;
+    switch (p.rotate) {
+        case 1u: { sx = ty; sy = p.height - 1u - tx; }
+        case 2u: { sx = p.width - 1u - tx; sy = p.height - 1u - ty; }
+        case 3u: { sx = p.width - 1u - ty; sy = tx; }
+        default: { sx = tx; sy = ty; }
+    }
+    for (var c = 0u; c < p.channels; c = c + 1u) {
+        dst[i * p.channels + c] = src[(sy * p.width + sx) * p.channels + c];
+    }
+}
+";
+
+/// A weighted sum of the neighborhood, with the border pixels repeated: the CPU convolve tool.
+const CONVOLVE: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read> weights: array<f32>;
+@group(0) @binding(2) var<storage, read_write> dst: array<f32>;
+struct Params { width: u32, height: u32, kw: u32, kh: u32, divisor: f32, offset: f32, absolute: u32 }
+@group(0) @binding(3) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.width * p.height) { return; }
+    let x = i32(i % p.width);
+    let y = i32(i / p.width);
+    var total = 0.0;
+    for (var ky = 0u; ky < p.kh; ky = ky + 1u) {
+        let sy = clamp(y + i32(ky) - i32(p.kh / 2u), 0, i32(p.height) - 1);
+        for (var kx = 0u; kx < p.kw; kx = kx + 1u) {
+            let sx = clamp(x + i32(kx) - i32(p.kw / 2u), 0, i32(p.width) - 1);
+            total = total + weights[ky * p.kw + kx] * src[u32(sy) * p.width + u32(sx)];
+        }
+    }
+    var v = total / p.divisor + p.offset;
+    if (p.absolute == 1u) { v = abs(v); }
+    dst[i] = clamp(floor(v + 0.5), 0.0, 255.0);
+}
+";
+
+/// Anything that is not zero becomes 255.
+const BINARIZE: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { count: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.count) { return; }
+    dst[i] = select(0.0, 255.0, src[i] != 0.0);
+}
+";
+
+/// The largest (`take_min` = 0) or smallest (1) value of a row, a column (`shape` 0, 1) or the
+/// cross of a pixel and its four neighbours (2), over `radius` pixels either way. Pixels outside
+/// the image are left out, so an object at the border is not eroded by the border.
+const MORPH: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { width: u32, height: u32, radius: u32, shape: u32, take_min: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.width * p.height) { return; }
+    let x = i32(i % p.width);
+    let y = i32(i / p.width);
+    var best = src[i];
+    if (p.shape == 2u) {
+        for (var k = 0u; k < 4u; k = k + 1u) {
+            var nx = x;
+            var ny = y;
+            if (k == 0u) { nx = x - 1; }
+            if (k == 1u) { nx = x + 1; }
+            if (k == 2u) { ny = y - 1; }
+            if (k == 3u) { ny = y + 1; }
+            if (nx < 0 || ny < 0 || nx >= i32(p.width) || ny >= i32(p.height)) { continue; }
+            let v = src[u32(ny) * p.width + u32(nx)];
+            if (p.take_min == 1u) { best = min(best, v); } else { best = max(best, v); }
+        }
+    } else {
+        let r = i32(p.radius);
+        for (var d = -r; d <= r; d = d + 1) {
+            var nx = x;
+            var ny = y;
+            if (p.shape == 0u) { nx = x + d; } else { ny = y + d; }
+            if (nx < 0 || ny < 0 || nx >= i32(p.width) || ny >= i32(p.height)) { continue; }
+            let v = src[u32(ny) * p.width + u32(nx)];
+            if (p.take_min == 1u) { best = min(best, v); } else { best = max(best, v); }
+        }
+    }
+    dst[i] = best;
+}
+";
+
 /// The taps of a Gaussian of standard deviation `sigma`, as `imageproc` builds them: a radius
 /// of twice the sigma rounded up, normalised to a sum of one.
 fn gaussian_taps(sigma: f32) -> Vec<f32> {
@@ -318,5 +479,216 @@ impl Gpu {
             u64::from(gray.width()) * u64::from(gray.height()),
         );
         Ok(out)
+    }
+
+    /// Maps every gray value through `table`: pixel value `v` becomes `table[v]`.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `gray` is not 8-bit mono.
+    pub fn apply_table(&self, gray: &GpuImage, table: &[u8; 256]) -> Result<GpuImage, GpuError> {
+        Self::require_mono8(gray)?;
+        let floats: Vec<f32> = table.iter().map(|v| f32::from(*v)).collect();
+        let table = self.storage_from(bytemuck::cast_slice(&floats));
+        let out = self.create_image(gray.width(), gray.height(), mono8())?;
+        let count = gray.width() * gray.height();
+        self.run(
+            "lut",
+            LUT,
+            &[&gray.buffer, &table, &out.buffer],
+            bytemuck::cast_slice(&[count]),
+            u64::from(count),
+        );
+        Ok(out)
+    }
+
+    /// Combines two 8-bit mono images of the same size, pixel by pixel. `operation` is
+    /// `add` or `subtract` (both stop at 0 and 255), `difference`, `min` or `max`.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when an image is not 8-bit mono, the sizes differ, or the
+    /// operation is unknown.
+    pub fn arithmetic(
+        &self,
+        a: &GpuImage,
+        b: &GpuImage,
+        operation: &str,
+    ) -> Result<GpuImage, GpuError> {
+        Self::require_mono8(a)?;
+        Self::require_mono8(b)?;
+        if (a.width(), a.height()) != (b.width(), b.height()) {
+            return Err(GpuError::Invalid(format!(
+                "the images differ in size: {}x{} and {}x{}",
+                a.width(),
+                a.height(),
+                b.width(),
+                b.height()
+            )));
+        }
+        let op = match operation {
+            "add" => 0_u32,
+            "subtract" => 1,
+            "difference" => 2,
+            "min" => 3,
+            "max" => 4,
+            other => return Err(GpuError::Invalid(format!("unknown operation '{other}'"))),
+        };
+        let out = self.create_image(a.width(), a.height(), mono8())?;
+        let count = a.width() * a.height();
+        self.run(
+            "arithmetic",
+            ARITHMETIC,
+            &[&a.buffer, &b.buffer, &out.buffer],
+            bytemuck::cast_slice(&[count, op]),
+            u64::from(count),
+        );
+        Ok(out)
+    }
+
+    /// Turns an 8-bit mono or RGB image clockwise by `degrees` (0, 90, 180 or 270), then mirrors
+    /// it: `flip` 1 left to right, 2 top to bottom, 0 not at all.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] for another pixel format or angle.
+    pub fn orient(&self, image: &GpuImage, degrees: u32, flip: u32) -> Result<GpuImage, GpuError> {
+        let format = image.format();
+        if format.sample() != SampleType::U8
+            || !matches!(format.layout(), Layout::Mono | Layout::Rgb)
+        {
+            return Err(GpuError::Invalid(format!(
+                "no GPU path for {format} images"
+            )));
+        }
+        let rotate = match degrees {
+            0 => 0_u32,
+            90 => 1,
+            180 => 2,
+            270 => 3,
+            other => return Err(GpuError::Invalid(format!("cannot turn by {other} degrees"))),
+        };
+        let (width, height) = if rotate % 2 == 1 {
+            (image.height(), image.width())
+        } else {
+            (image.width(), image.height())
+        };
+        let out = self.create_image(width, height, format)?;
+        self.run(
+            "orient",
+            ORIENT,
+            &[&image.buffer, &out.buffer],
+            bytemuck::cast_slice(&[
+                image.width(),
+                image.height(),
+                format.channels() as u32,
+                rotate,
+                flip,
+            ]),
+            u64::from(width) * u64::from(height),
+        );
+        Ok(out)
+    }
+
+    /// Convolves an 8-bit mono image with `kernel` (odd rows and columns, row by row): the
+    /// weighted sum, divided by `divisor`, plus `offset`, optionally made positive, rounded and
+    /// cut to 0 to 255. Border pixels repeat.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `gray` is not 8-bit mono or the kernel is empty or ragged.
+    pub fn convolve(
+        &self,
+        gray: &GpuImage,
+        kernel: &[Vec<f32>],
+        divisor: f32,
+        offset: f32,
+        absolute: bool,
+    ) -> Result<GpuImage, GpuError> {
+        Self::require_mono8(gray)?;
+        let columns = kernel.first().map_or(0, Vec::len);
+        if columns == 0 || kernel.iter().any(|row| row.len() != columns) {
+            return Err(GpuError::Invalid(
+                "the kernel is empty or ragged".to_owned(),
+            ));
+        }
+        let weights: Vec<f32> = kernel.iter().flatten().copied().collect();
+        let weights = self.storage_from(bytemuck::cast_slice(&weights));
+        let out = self.create_image(gray.width(), gray.height(), mono8())?;
+        self.run(
+            "convolve",
+            CONVOLVE,
+            &[&gray.buffer, &weights, &out.buffer],
+            bytemuck::cast_slice(&[
+                gray.width(),
+                gray.height(),
+                columns as u32,
+                kernel.len() as u32,
+                divisor.to_bits(),
+                offset.to_bits(),
+                u32::from(absolute),
+            ]),
+            u64::from(gray.width()) * u64::from(gray.height()),
+        );
+        Ok(out)
+    }
+
+    /// Binary morphology like the CPU tool: anything not zero is foreground. `operation` is
+    /// `erode`, `dilate`, `open` or `close`, with a `radius` in pixels and a square or
+    /// `diamond` neighborhood. Pixels outside the image do not count.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `gray` is not 8-bit mono or the operation is unknown.
+    pub fn morphology(
+        &self,
+        gray: &GpuImage,
+        operation: &str,
+        radius: u32,
+        diamond: bool,
+    ) -> Result<GpuImage, GpuError> {
+        Self::require_mono8(gray)?;
+        let steps: &[bool] = match operation {
+            "erode" => &[true],
+            "dilate" => &[false],
+            "open" => &[true, false],
+            "close" => &[false, true],
+            other => return Err(GpuError::Invalid(format!("unknown operation '{other}'"))),
+        };
+        let count = gray.width() * gray.height();
+        let mut current = self.create_image(gray.width(), gray.height(), mono8())?;
+        self.run(
+            "binarize",
+            BINARIZE,
+            &[&gray.buffer, &current.buffer],
+            bytemuck::cast_slice(&[count]),
+            u64::from(count),
+        );
+        for &take_min in steps {
+            // A square is a row pass and a column pass; a diamond is the cross, `radius` times.
+            let passes: Vec<(u32, u32)> = if diamond {
+                (0..radius).map(|_| (2, 1)).collect()
+            } else {
+                vec![(0, radius), (1, radius)]
+            };
+            for (shape, reach) in passes {
+                let next = self.create_image(gray.width(), gray.height(), mono8())?;
+                self.run(
+                    "morphology",
+                    MORPH,
+                    &[&current.buffer, &next.buffer],
+                    bytemuck::cast_slice(&[
+                        gray.width(),
+                        gray.height(),
+                        reach,
+                        shape,
+                        u32::from(take_min),
+                    ]),
+                    u64::from(count),
+                );
+                current = next;
+            }
+        }
+        Ok(current)
     }
 }

@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -126,15 +127,50 @@ fn convolve(
     })
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-    let gray = to_gray8(inputs.image("image")?)?;
-    let kernel = parse_kernel(params.text("kernel")?)?;
+/// The divisor the user asked for, or the sum of the kernel when it is zero.
+fn divisor_of(kernel: &[Vec<f32>], params: &Params) -> Result<f32, ToolError> {
     let sum: f32 = kernel.iter().flatten().sum();
-    let divisor = match params.number("divisor")? as f32 {
+    Ok(match params.number("divisor")? as f32 {
         0.0 if sum.abs() > f32::EPSILON => sum,
         0.0 => 1.0,
         other => other,
-    };
+    })
+}
+
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let kernel = parse_kernel(params.text("kernel")?)?;
+    let result = gpu.convolve(
+        &gray,
+        &kernel,
+        divisor_of(&kernel, params)?,
+        params.number("offset")? as f32,
+        params.flag("absolute")?,
+    )?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = to_gray8(inputs.image("image")?)?;
+    let kernel = parse_kernel(params.text("kernel")?)?;
+    let divisor = divisor_of(&kernel, params)?;
     let result = convolve(
         &gray,
         &kernel,
@@ -150,7 +186,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -247,6 +283,47 @@ mod tests {
             output.values.image("image")?,
             "convolve_laplacian_on_the_scene"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        let params_list: Vec<Params> = vec![
+            Params::new(),
+            Params::new()
+                .with(
+                    "kernel",
+                    ParamValue::Text("0 -1 0 ; -1 5 -1 ; 0 -1 0".to_owned()),
+                )
+                .with("divisor", ParamValue::Number(1.0)),
+            Params::new()
+                .with(
+                    "kernel",
+                    ParamValue::Text("-1 -1 -1 ; -1 8 -1 ; -1 -1 -1".to_owned()),
+                )
+                .with("divisor", ParamValue::Number(1.0))
+                .with("absolute", ParamValue::Bool(true)),
+            Params::new()
+                .with(
+                    "kernel",
+                    ParamValue::Text(
+                        "1 2 3 2 1 ; 2 4 6 4 2 ; 3 6 9 6 3 ; 2 4 6 4 2 ; 1 2 3 2 1".to_owned(),
+                    ),
+                )
+                .with("offset", ParamValue::Number(10.0)),
+        ];
+        for params in params_list {
+            for inputs in vision_gpu::testing::pictures(env.gpu(), "image", &testkit::scene())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst = vision_gpu::testing::largest_difference(
+                    cpu.values.image("image")?,
+                    gpu.values.image("image")?,
+                )?;
+                assert!(worst <= 1, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

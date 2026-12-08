@@ -454,6 +454,87 @@ fn posed(template: &GrayImage, angle: f64, scale: f64) -> Raw {
     }
 }
 
+/// A window whose pixels differ from their mean by less than this (mean square, in gray
+/// levels) is flat: it matches nothing. Exported so a GPU scorer applies the same rule.
+pub const FLAT_WINDOW: f64 = FLAT;
+
+/// A template at a pose, shrunken, as the numbers a scorer needs: the weighted, mean-removed
+/// pixels, the weights, how many pixels count and the template's energy.
+#[derive(Clone, Debug)]
+pub struct PosedTemplate {
+    /// Width of the box in pixels.
+    pub width: usize,
+    /// Height of the box in pixels.
+    pub height: usize,
+    /// Weight times (value minus the weighted mean), row by row.
+    pub centered: Vec<f32>,
+    /// How much each pixel counts, 0 outside the template and 1 inside it.
+    pub weight: Vec<f32>,
+    /// The sum of the weights.
+    pub count: f64,
+    /// The weighted sum of squares of the mean-removed values.
+    pub energy: f64,
+}
+
+/// The template turned by `angle` (radians, clockwise on screen) and sized by `scale`, then
+/// shrunken `level` times by halving.
+#[must_use]
+pub fn posed_template(template: &GrayImage, angle: f64, scale: f64, level: usize) -> PosedTemplate {
+    let mut raw = posed(template, angle, scale);
+    for _ in 0..level {
+        raw = raw.halved();
+    }
+    let prepared = Template::new(&raw);
+    let weight = raw
+        .weight
+        .unwrap_or_else(|| vec![1.0; prepared.width * prepared.height]);
+    PosedTemplate {
+        width: prepared.width,
+        height: prepared.height,
+        centered: prepared.centered,
+        weight,
+        count: prepared.count,
+        energy: prepared.energy,
+    }
+}
+
+/// The size of the box of [`posed_template`], without building it.
+#[must_use]
+pub fn posed_extent(size: (u32, u32), angle: f64, scale: f64, level: usize) -> (usize, usize) {
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let (width, height) = if angle == 0.0 && (scale - 1.0).abs() < 1e-12 {
+        (w as usize, h as usize)
+    } else {
+        let (sin, cos) = angle.sin_cos();
+        (
+            (scale * (w * cos.abs() + h * sin.abs())).ceil().max(1.0) as usize,
+            (scale * (w * sin.abs() + h * cos.abs())).ceil().max(1.0) as usize,
+        )
+    };
+    (width >> level, height >> level)
+}
+
+/// The pyramid level where the correlation search tries every pose: the deepest one where the
+/// template's short side is still at least 8 pixels, out of `levels` levels.
+#[must_use]
+pub fn correlation_top_level(template_size: (u32, u32), levels: usize) -> usize {
+    let short = template_size.0.min(template_size.1) as usize;
+    let mut top = 0;
+    while top + 1 < levels && (short >> (top + 1)) >= 8 {
+        top += 1;
+    }
+    top
+}
+
+/// Thresholds the correlation search uses.
+#[must_use]
+pub fn correlation_thresholds(min_score: f64, level: usize, top: usize) -> (f64, f64) {
+    (
+        min_score - if top == 0 { 0.1 } else { 0.3 },
+        min_score - if level == 0 { 0.1 } else { 0.25 },
+    )
+}
+
 /// The correlation matcher as the pose search sees it, on the CPU.
 struct Correlator {
     images: Vec<Plane>,
@@ -466,10 +547,7 @@ impl Correlator {
     fn new(image: &GrayImage, template: &GrayImage) -> Self {
         let images = pyramid(image);
         let (tw, th) = (template.width() as usize, template.height() as usize);
-        let mut top = 0;
-        while top + 1 < images.len() && (tw.min(th) >> (top + 1)) >= 8 {
-            top += 1;
-        }
+        let top = correlation_top_level(template.dimensions(), images.len());
         Self {
             images,
             template: template.clone(),
@@ -502,20 +580,7 @@ impl PoseScorer for Correlator {
     }
 
     fn extent(&self, angle: f64, scale: f64, level: usize) -> (usize, usize) {
-        let (w, h) = (
-            f64::from(self.template.width()),
-            f64::from(self.template.height()),
-        );
-        let (width, height) = if angle == 0.0 && (scale - 1.0).abs() < 1e-12 {
-            (w as usize, h as usize)
-        } else {
-            let (sin, cos) = angle.sin_cos();
-            (
-                (scale * (w * cos.abs() + h * sin.abs())).ceil().max(1.0) as usize,
-                (scale * (w * sin.abs() + h * cos.abs())).ceil().max(1.0) as usize,
-            )
-        };
-        (width >> level, height >> level)
+        posed_extent(self.template.dimensions(), angle, scale, level)
     }
 
     fn scan(&self, level: usize, poses: &[(f64, f64)], _threshold: f32) -> Vec<(f32, u32)> {
@@ -588,11 +653,11 @@ impl PoseScorer for Correlator {
     }
 
     fn coarse_threshold(&self, min_score: f64, top: usize) -> f64 {
-        min_score - if top == 0 { 0.1 } else { 0.3 }
+        correlation_thresholds(min_score, 0, top).0
     }
 
     fn refine_floor(&self, min_score: f64, level: usize) -> f64 {
-        min_score - if level == 0 { 0.1 } else { 0.25 }
+        correlation_thresholds(min_score, level, 1).1
     }
 }
 

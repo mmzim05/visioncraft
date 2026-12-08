@@ -10,10 +10,16 @@ publish = false
 
 [dependencies]
 bytemuck = "1"
+image = { version = "0.25", default-features = false }
 pollster = "0.4"
+rayon = "1"
 thiserror.workspace = true
 tool-api.workspace = true
+vision-ops.workspace = true
 wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl", "std"] }
+
+[dev-dependencies]
+testkit.workspace = true
 
 [lints]
 workspace = true

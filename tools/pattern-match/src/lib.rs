@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec,
-    ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
-    ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
+    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool,
+    ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{PoseMatch, PoseSearch, match_zncc_pose, to_gray8};
 
 /// The tool id.
@@ -118,31 +119,67 @@ fn descriptor() -> Descriptor {
 }
 
 /// The part of the image to search, as a pixel box (left, top, right, bottom).
-fn search_box(image: &GrayImage, region: Option<&Region>) -> (u32, u32, u32, u32) {
+fn search_box((width, height): (u32, u32), region: Option<&Region>) -> (u32, u32, u32, u32) {
     let Some(region) = region else {
-        return (0, 0, image.width(), image.height());
+        return (0, 0, width, height);
     };
     let (low, high) = region.bounds();
     let clamp = |value: f64, max: u32| value.clamp(0.0, f64::from(max)) as u32;
     (
-        clamp(low.x.floor(), image.width()),
-        clamp(low.y.floor(), image.height()),
-        clamp(high.x.ceil(), image.width()),
-        clamp(high.y.ceil(), image.height()),
+        clamp(low.x.floor(), width),
+        clamp(low.y.floor(), height),
+        clamp(high.x.ceil(), width),
+        clamp(high.y.ceil(), height),
     )
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+/// The search area of the image: its left and top edge and its size.
+type Area = (u32, u32, u32, u32);
+
+fn find_on_cpu(
+    inputs: &Values,
+    area: Area,
+    template: &GrayImage,
+    search: &PoseSearch,
+) -> Result<Vec<PoseMatch>, ToolError> {
     let image = to_gray8(inputs.image("image")?)?;
+    let (left, top, width, height) = area;
+    let part = image::imageops::crop_imm(&image, left, top, width, height).to_image();
+    Ok(match_zncc_pose(&part, template, search))
+}
+
+fn find_on_gpu(
+    gpu: &Gpu,
+    inputs: &Values,
+    area: Area,
+    template: &GrayImage,
+    search: &PoseSearch,
+) -> Result<Vec<PoseMatch>, ToolError> {
+    let image = gpu.input(inputs, "image")?;
+    let (left, top, width, height) = area;
+    let part = if (left, top, width, height) == (0, 0, image.width(), image.height()) {
+        image
+    } else {
+        gpu.crop(&image, left, top, width, height)?
+    };
+    Ok(vision_gpu::match_zncc_pose(gpu, &part, template, search)?)
+}
+
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
     let template = to_gray8(inputs.image("template")?)?;
-    let (left, top, right, bottom) = search_box(&image, inputs.opt_region("region")?);
+    let (left, top, right, bottom) =
+        search_box(inputs.image_size("image")?, inputs.opt_region("region")?);
     let (tw, th) = template.dimensions();
     if right.saturating_sub(left) < tw || bottom.saturating_sub(top) < th {
         return Err(ToolError::Failed(
             "the search area is smaller than the template".to_owned(),
         ));
     }
-    let area = image::imageops::crop_imm(&image, left, top, right - left, bottom - top).to_image();
+    let area = (left, top, right - left, bottom - top);
     let search = PoseSearch {
         min_score: params.number("min_score")?,
         max_matches: usize::try_from(params.integer("max_matches")?).unwrap_or(1),
@@ -150,7 +187,14 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
         angle_range: range(params, "angle_min", "angle_max")?,
         scale_range: range(params, "scale_min", "scale_max")?,
     };
-    let matches: Vec<PoseMatch> = match_zncc_pose(&area, &template, &search)
+    // The GPU first. A GPU that fails (a lost device, an image too big for it) falls back to
+    // the CPU, which gives the same answer.
+    let found = match Gpu::from_environment(environment) {
+        Some(gpu) => find_on_gpu(gpu, inputs, area, &template, &search)
+            .or_else(|_| find_on_cpu(inputs, area, &template, &search))?,
+        None => find_on_cpu(inputs, area, &template, &search)?,
+    };
+    let matches: Vec<PoseMatch> = found
         .into_iter()
         .map(|hit| PoseMatch {
             x: hit.x + f64::from(left),
@@ -199,7 +243,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -355,6 +399,77 @@ mod tests {
             execute(tool().as_ref(), &inputs, &backwards),
             Err(ToolError::InvalidParam { .. })
         ));
+        Ok(())
+    }
+
+    /// An environment that offers the software GPU to the tool.
+    struct OnGpu(Gpu);
+
+    impl Environment for OnGpu {
+        fn grab(&self, device: &str, _: &Params) -> Result<Image, ToolError> {
+            Err(ToolError::Failed(format!("no device '{device}'")))
+        }
+
+        fn accelerator(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn the_gpu_and_the_cpu_find_the_same_part() -> Result<(), Box<dyn std::error::Error>> {
+        let part = testkit::part();
+        let mut pixels = vec![100_u8; 160 * 120];
+        testkit::paste_posed(
+            &mut pixels,
+            160,
+            &part,
+            testkit::PART_SIZE.0,
+            (90.0, 60.0),
+            20.0,
+            1.2,
+        );
+        let image = Image::from_u8(160, 120, Layout::Mono, pixels)?;
+        let template = Image::from_u8(
+            testkit::PART_SIZE.0 as u32,
+            testkit::PART_SIZE.1 as u32,
+            Layout::Mono,
+            part,
+        )?;
+        let ranges = Params::new()
+            .with("min_score", ParamValue::Number(0.8))
+            .with("angle_min", ParamValue::Number(-30.0))
+            .with("angle_max", ParamValue::Number(30.0))
+            .with("scale_min", ParamValue::Number(0.9))
+            .with("scale_max", ParamValue::Number(1.4));
+        let gpu = OnGpu(Gpu::new(vision_gpu::Preference::Software)?);
+        let on_cpu = Values::new()
+            .with("image", Value::Image(image.clone()))
+            .with("template", Value::Image(template.clone()));
+        // The same image, already on the GPU as the output of another tool.
+        let on_gpu = Values::new()
+            .with("image", Gpu::value(gpu.0.upload(&image)?))
+            .with("template", Value::Image(template));
+        let cpu = tool_api::execute(tool().as_ref(), &on_cpu, &ranges)?;
+        let first = tool_api::execute_in(tool().as_ref(), &on_cpu, &ranges, &gpu)?;
+        let second = tool_api::execute_in(tool().as_ref(), &on_gpu, &ranges, &gpu)?;
+        for run in [&first, &second] {
+            assert_eq!(run.values.flag("found"), Ok(true));
+            let (a, b) = (run.values.point("position")?, cpu.values.point("position")?);
+            assert!(a.distance_to(b) < 0.7, "{a:?} {b:?}");
+            assert!((run.values.number("angle")? - cpu.values.number("angle")?).abs() < 2.0);
+            assert!((run.values.number("score")? - cpu.values.number("score")?).abs() < 0.03);
+        }
+        // A search area cuts the image on the GPU too.
+        let region = Region::Rect(Rect::axis_aligned(60.0, 20.0, 80.0, 80.0));
+        let inside = on_gpu.clone().with("region", Value::Region(region));
+        let limited = tool_api::execute_in(tool().as_ref(), &inside, &ranges, &gpu)?;
+        assert!(
+            limited
+                .values
+                .point("position")?
+                .distance_to(Point::new(90.0, 60.0))
+                < 1.5
+        );
         Ok(())
     }
 }

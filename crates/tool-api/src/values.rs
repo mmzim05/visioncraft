@@ -58,6 +58,16 @@ impl Values {
         }
     }
 
+    /// Width and height of the image stored under `name`, without reading it back from an
+    /// accelerator.
+    pub fn image_size(&self, name: &str) -> Result<(u32, u32), ToolError> {
+        match self.required(name)? {
+            Value::Image(image) => Ok((image.width(), image.height())),
+            Value::Device(device) => Ok((device.handle().width(), device.handle().height())),
+            other => Err(Self::wrong_type(name, PortType::Image, other)),
+        }
+    }
+
     /// The image stored under `name` when it lives on an accelerator.
     ///
     /// `None` for an image in host memory. A tool that runs on the accelerator asks this first,

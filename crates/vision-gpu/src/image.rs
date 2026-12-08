@@ -19,6 +19,23 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+const CROP: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params { src_width: u32, channels: u32, left: u32, top: u32, dst_width: u32, dst_height: u32 }
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    let row = p.dst_width * p.channels;
+    if (i >= row * p.dst_height) { return; }
+    let y = i / row;
+    let x = i % row;
+    dst[i] = src[((p.top + y) * p.src_width + p.left) * p.channels + x];
+}
+";
+
 const PACK_U8: &str = r"
 @group(0) @binding(0) var<storage, read> samples: array<f32>;
 @group(0) @binding(1) var<storage, read_write> packed: array<u32>;
@@ -112,7 +129,7 @@ impl Gpu {
         })
     }
 
-    fn check_size(&self, bytes: u64) -> Result<(), GpuError> {
+    pub(crate) fn check_size(&self, bytes: u64) -> Result<(), GpuError> {
         if bytes > self.max_buffer_bytes() {
             return Err(GpuError::TooLarge(format!(
                 "an image of {bytes} bytes does not fit in a GPU buffer of {} bytes",
@@ -122,7 +139,19 @@ impl Gpu {
         Ok(())
     }
 
-    fn storage(&self, bytes: u64) -> wgpu::Buffer {
+    /// A storage buffer holding `bytes`.
+    pub(crate) fn storage_from(&self, bytes: &[u8]) -> wgpu::Buffer {
+        let mut padded = bytes.to_vec();
+        padded.resize(padded.len().max(4).div_ceil(4) * 4, 0);
+        self.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("data"),
+                contents: &padded,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+    }
+
+    pub(crate) fn storage(&self, bytes: u64) -> wgpu::Buffer {
         self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("image"),
             size: bytes.max(4),
@@ -131,6 +160,49 @@ impl Gpu {
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
+    }
+
+    /// The part of `image` that starts at `(left, top)` and is `width` by `height` pixels.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when the part reaches outside the image.
+    pub fn crop(
+        &self,
+        image: &GpuImage,
+        left: u32,
+        top: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<GpuImage, GpuError> {
+        if width == 0
+            || height == 0
+            || u64::from(left) + u64::from(width) > u64::from(image.width)
+            || u64::from(top) + u64::from(height) > u64::from(image.height)
+        {
+            return Err(GpuError::Invalid(format!(
+                "the part {width}x{height} at ({left}, {top}) is not inside the {}x{} image",
+                image.width, image.height
+            )));
+        }
+        let target = self.create_image(width, height, image.format)?;
+        let samples = u32::try_from(target.sample_count())
+            .map_err(|_| GpuError::TooLarge("the image has too many samples".to_owned()))?;
+        self.run(
+            "crop",
+            CROP,
+            &[&image.buffer, &target.buffer],
+            bytemuck::cast_slice(&[
+                image.width,
+                image.format.channels() as u32,
+                left,
+                top,
+                width,
+                height,
+            ]),
+            u64::from(samples),
+        );
+        Ok(target)
     }
 
     /// Copies an image to the GPU.
@@ -217,7 +289,11 @@ impl Gpu {
             .map_err(|error| GpuError::Invalid(error.to_string()))
     }
 
-    fn read_floats(&self, buffer: &wgpu::Buffer, count: u64) -> Result<Vec<f32>, GpuError> {
+    pub(crate) fn read_floats(
+        &self,
+        buffer: &wgpu::Buffer,
+        count: u64,
+    ) -> Result<Vec<f32>, GpuError> {
         let bytes = self.read(buffer, count * 4)?;
         Ok(bytemuck::cast_slice::<u8, f32>(&bytes).to_vec())
     }
@@ -247,6 +323,7 @@ impl Gpu {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| GpuError::Readback(error.to_string()))?;
+        self.take_errors()?;
         receiver
             .recv()
             .map_err(|error| GpuError::Readback(error.to_string()))?

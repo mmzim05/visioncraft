@@ -114,3 +114,31 @@ fn a_device_value_reads_back_once_and_is_used_in_place() -> TestResult {
     assert_eq!(gpu.download(&gpu.input(&host, "image")?)?, image);
     Ok(())
 }
+
+#[test]
+fn a_broken_kernel_is_an_error_not_a_panic() -> TestResult {
+    let gpu = gpu()?;
+    let image = Image::from_u8(4, 4, Layout::Mono, bytes(16))?;
+    let on_gpu = gpu.upload(&image)?;
+    gpu.run_for_test("broken", "this is not wgsl", &[&on_gpu]);
+    assert!(gpu.download(&on_gpu).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_crop_is_the_same_part_of_the_picture() -> TestResult {
+    let gpu = gpu()?;
+    let data = bytes(10 * 8 * 3);
+    let image = Image::from_u8(10, 8, Layout::Rgb, data.clone())?;
+    let part = gpu.crop(&gpu.upload(&image)?, 3, 2, 4, 5)?;
+    let back = gpu.download(&part)?;
+    let mut expected = Vec::new();
+    for y in 2..7 {
+        for x in 3..7 {
+            expected.extend_from_slice(&data[(y * 10 + x) * 3..(y * 10 + x) * 3 + 3]);
+        }
+    }
+    assert_eq!(back, Image::from_u8(4, 5, Layout::Rgb, expected)?);
+    assert!(gpu.crop(&gpu.upload(&image)?, 8, 0, 4, 4).is_err());
+    Ok(())
+}

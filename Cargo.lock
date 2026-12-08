@@ -1611,6 +1611,7 @@ dependencies = [
  "image",
  "testkit",
  "tool-api",
+ "vision-gpu",
  "vision-ops",
 ]
 
@@ -1753,9 +1754,13 @@ name = "vision-gpu"
 version = "0.0.1"
 dependencies = [
  "bytemuck",
+ "image",
  "pollster",
+ "rayon",
+ "testkit",
  "thiserror",
  "tool-api",
+ "vision-ops",
  "wgpu",
 ]
 

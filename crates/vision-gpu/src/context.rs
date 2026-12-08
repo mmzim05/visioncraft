@@ -23,6 +23,7 @@ pub struct Gpu {
     pub(crate) queue: wgpu::Queue,
     info: Arc<wgpu::AdapterInfo>,
     pipelines: Arc<Mutex<HashMap<&'static str, wgpu::ComputePipeline>>>,
+    errors: Arc<Mutex<Vec<String>>>,
 }
 
 /// Invocations per workgroup in every one-dimensional kernel.
@@ -59,11 +60,21 @@ impl Gpu {
             })
             .await
             .map_err(|error| GpuError::Device(error.to_string()))?;
+        // wgpu would panic on a validation error. Keep it instead, and report it as an error
+        // the next time the result is read back.
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&errors);
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            sink.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(error.to_string());
+        }));
         Ok(Self {
             device,
             queue,
             info: Arc::new(info),
             pipelines: Arc::new(Mutex::new(HashMap::new())),
+            errors,
         })
     }
 
@@ -99,6 +110,31 @@ impl Gpu {
             }
         }
         Ok(self.upload(inputs.image(name)?)?)
+    }
+
+    /// Runs a kernel on the buffers of images, for a test of error handling.
+    #[doc(hidden)]
+    pub fn run_for_test(&self, name: &'static str, source: &str, images: &[&crate::GpuImage]) {
+        let buffers: Vec<&wgpu::Buffer> = images.iter().map(|image| &*image.buffer).collect();
+        self.run(name, source, &buffers, &[], 1);
+    }
+
+    /// Takes the errors the GPU reported since the last check.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Device`] with the messages, when there were any.
+    pub(crate) fn take_errors(&self) -> Result<(), GpuError> {
+        let mut errors = self
+            .errors
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if errors.is_empty() {
+            return Ok(());
+        }
+        let message = errors.join("; ");
+        errors.clear();
+        Err(GpuError::Device(message))
     }
 
     /// Whether `other` is a clone of this GPU: the same device, so buffers can be shared.

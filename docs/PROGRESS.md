@@ -300,6 +300,18 @@ non-commercial datasets). Nothing is fetched yet.
   +-180 deg 47 ms, with scale 0.8 to 1.2 191 ms; edge-based +-180 deg 255 ms, with scale 1.95 s.
   These are the numbers the GPU versions must beat.
 
+- Pattern match (correlation) on the GPU: `vision_gpu::match_zncc_pose` (`vision-gpu/src/correlate.rs`)
+  implements `PoseScorer` with WGSL kernels (`zncc_scan`: one thread per cell loops the poses;
+  `zncc_score`: one thread per request), a gray pyramid built on the GPU (`pyramid.rs`) and
+  templates rendered on the CPU with `vision_ops::posed_template`. The tool
+  (`vision.pattern-match`) is `FnTool::with_accelerator`: it uses the GPU from the environment,
+  uses an image already on the GPU in place, crops there with `Gpu::crop`, and falls back to the
+  CPU if the GPU path fails. GPU and CPU agree (tests on lavapipe). Measured on this machine's
+  RTX 4080 SUPER, release, 1280 x 960 image, 40 x 50 part, warm: +-180 deg 8 ms, with scale 0.8
+  to 1.2 16 ms (CPU, 24 threads: 47 ms and 191 ms; CPU, one thread: 432 ms and 1.8 s). The
+  first call also compiles the kernels (44 ms): a runtime should warm them up at start.
+  wgpu validation errors are kept and returned as `GpuError` on the next read-back.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

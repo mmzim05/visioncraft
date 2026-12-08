@@ -178,6 +178,7 @@ type DeviceFn = fn(&Values, &Params, &dyn Environment) -> Result<ToolOutput, Too
 enum Body {
     Pure(PureFn),
     WithDevices(DeviceFn),
+    WithAccelerator(DeviceFn),
 }
 
 /// A tool made from a descriptor and a plain function, for tools that need no state.
@@ -192,6 +193,16 @@ impl FnTool {
         Self {
             descriptor,
             body: Body::Pure(run),
+        }
+    }
+
+    /// Builds a tool whose run function also gets the environment to find the accelerator
+    /// (see [`Environment::accelerator`]). Unlike [`FnTool::with_devices`] the tool is still
+    /// a pure function of its inputs, so the executor may cache it.
+    pub const fn with_accelerator(descriptor: Descriptor, run: DeviceFn) -> Self {
+        Self {
+            descriptor,
+            body: Body::WithAccelerator(run),
         }
     }
 
@@ -211,7 +222,7 @@ impl Tool for FnTool {
     }
 
     fn cacheable(&self) -> bool {
-        matches!(self.body, Body::Pure(_))
+        !matches!(self.body, Body::WithDevices(_))
     }
 
     fn run(
@@ -222,7 +233,7 @@ impl Tool for FnTool {
     ) -> Result<ToolOutput, ToolError> {
         match self.body {
             Body::Pure(run) => run(inputs, params),
-            Body::WithDevices(run) => run(inputs, params, environment),
+            Body::WithDevices(run) | Body::WithAccelerator(run) => run(inputs, params, environment),
         }
     }
 }

@@ -18,6 +18,7 @@ uuid = { version = "1", default-features = false, features = ["v4"] }
 visioncore = { path = "crates/visioncore" }
 testkit = { path = "crates/testkit" }
 tool-api = { path = "crates/tool-api" }
+vision-gpu = { path = "crates/vision-gpu" }
 vision-ops = { path = "crates/vision-ops" }
 
 [workspace.lints.rust]

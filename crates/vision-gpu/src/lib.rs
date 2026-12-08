@@ -10,9 +10,12 @@
 //! subgroup operations. See DESIGN.md, GPU-first execution.
 
 mod context;
+mod correlate;
 mod error;
 mod image;
+mod pyramid;
 
 pub use context::{Gpu, Preference};
+pub use correlate::match_zncc_pose;
 pub use error::GpuError;
 pub use image::GpuImage;

@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use imageproc::gradients::sobel_gradients;
 use tool_api::{
-    Descriptor, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput,
+    Value, Values,
 };
 use tool_api::{Image, Layout};
+use vision_gpu::Gpu;
 use vision_ops::to_gray8;
 
 /// The tool id.
@@ -31,7 +33,29 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another sample type, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(gpu.sobel_magnitude(&gray)?)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let gradients = sobel_gradients(&gray);
     let (width, height) = gradients.dimensions();
@@ -44,7 +68,7 @@ fn run(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -83,6 +107,54 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &Params::new())?;
         testkit::assert_golden!(output.values.image("image")?, "sobel_on_the_scene");
+        Ok(())
+    }
+
+    /// Largest difference between two images, sample by sample.
+    fn largest_difference(a: &Image, b: &Image) -> Result<u32, ToolError> {
+        let (x, y) = (to_u32(a)?, to_u32(b)?);
+        assert_eq!((a.width(), a.height()), (b.width(), b.height()));
+        Ok(x.iter()
+            .zip(&y)
+            .map(|(p, q)| p.abs_diff(*q))
+            .max()
+            .unwrap_or(0))
+    }
+
+    fn to_u32(image: &Image) -> Result<Vec<u32>, ToolError> {
+        Ok(match image.samples() {
+            tool_api::Samples::U8(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::U16(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::F32(_) => return Err(ToolError::Failed("float".to_owned())),
+        })
+    }
+
+    /// The same picture three ways: mono, RGB, and already on the GPU.
+    fn pictures(gpu: &vision_gpu::Gpu) -> Result<Vec<Values>, Box<dyn std::error::Error>> {
+        let mono = testkit::scene();
+        let rgb: Vec<u8> = mono
+            .data_u8()
+            .ok_or("scene is 8-bit")?
+            .iter()
+            .flat_map(|v| [*v, v.saturating_add(20), v.saturating_sub(15)])
+            .collect();
+        let color = Image::from_u8(mono.width(), mono.height(), Layout::Rgb, rgb)?;
+        Ok(vec![
+            Values::new().with("image", Value::Image(mono.clone())),
+            Values::new().with("image", Value::Image(color)),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&mono)?)),
+        ])
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        for inputs in pictures(env.gpu())? {
+            let cpu = tool_api::execute(tool().as_ref(), &inputs, &Params::new())?;
+            let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &Params::new(), &env)?;
+            let worst = largest_difference(cpu.values.image("image")?, gpu.values.image("image")?)?;
+            assert!(worst <= 1, "{worst}");
+        }
         Ok(())
     }
 }

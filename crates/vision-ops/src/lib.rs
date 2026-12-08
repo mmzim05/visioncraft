@@ -8,6 +8,7 @@ mod correlate;
 mod edges;
 mod geometry;
 mod mask;
+mod otsu;
 mod pose;
 mod shape;
 
@@ -22,6 +23,7 @@ pub use edges::{
 };
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use mask::Mask;
+pub use otsu::otsu_from_histogram;
 pub use pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
 pub use shape::{
     ModelPoint, Sense, ShapeMatch, ShapeSearch, match_shape, model_radius, place_model,

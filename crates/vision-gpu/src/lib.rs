@@ -11,13 +11,16 @@
 
 mod context;
 mod correlate;
+mod environment;
 mod error;
+mod filters;
 mod image;
 mod pyramid;
 mod shape;
 
 pub use context::{Gpu, Preference};
 pub use correlate::match_zncc_pose;
+pub use environment::GpuOnly;
 pub use error::GpuError;
 pub use image::GpuImage;
 pub use shape::match_shape;

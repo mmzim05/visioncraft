@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 imageproc = { version = "0.27", default-features = false }
 tool-api.workspace = true
+vision-gpu.workspace = true
 vision-ops.workspace = true
 
 [dev-dependencies]

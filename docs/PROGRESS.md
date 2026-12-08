@@ -319,6 +319,14 @@ non-commercial datasets). Nothing is fetched yet.
   1280 x 960, warm: +-180 deg 12 ms (CPU 24 threads 255 ms), with scale 0.8 to 1.2 64 ms (CPU
   1.95 s). Both pattern matches are done on the GPU; the other tools are not.
 
+- GPU image filters (`vision-gpu/src/filters.rs`): `to_gray` (8-bit sources only; others run on the
+  CPU), `threshold`, `histogram` (atomics) with `vision_ops::otsu_from_histogram`, `gaussian_blur`,
+  `sharpen`, `sobel_magnitude`. They cut values to whole gray levels the same way `imageproc`
+  does (truncation, not rounding), so results match the CPU tools to within one gray level
+  (threshold and Otsu exactly). Tools: `FnTool::with_accelerator`, GPU first, CPU if the GPU
+  path errors. `vision_gpu::GpuOnly` is an environment with a GPU and no devices (tests, CLI).
+  Done on the GPU so far: both pattern matches, threshold, blur and sharpen, Sobel.
+
 ## Next steps, in order
 
 When a spike or feature ends, write the result in `docs/spikes/` or DESIGN.md, push, and

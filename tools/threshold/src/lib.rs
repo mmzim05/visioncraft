@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use imageproc::contrast::{ThresholdType, otsu_level, threshold};
 use tool_api::{
-    Descriptor, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
+    PortType, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
-use vision_ops::{from_gray8, to_gray8};
+use vision_gpu::Gpu;
+use vision_ops::{from_gray8, otsu_from_histogram, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.threshold";
@@ -60,7 +61,38 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another sample type, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let level = if params.text("mode")? == "otsu" {
+        otsu_from_histogram(&gpu.histogram(&gray)?)
+    } else {
+        u8::try_from(params.integer("level")?)
+            .map_err(|_| ToolError::Failed("level out of range".to_owned()))?
+    };
+    let binary = gpu.threshold(&gray, level, params.flag("invert")?)?;
+    Ok(ToolOutput {
+        values: Values::new()
+            .with("image", Gpu::value(binary))
+            .with("level", Value::integer(IntKind::USInt, i128::from(level))?),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let level = if params.text("mode")? == "otsu" {
         otsu_level(&gray)
@@ -84,7 +116,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -150,6 +182,70 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &params)?;
         testkit::assert_golden!(output.values.image("image")?, "threshold_otsu_on_the_scene");
+        Ok(())
+    }
+
+    /// Largest difference between two images, sample by sample.
+    fn largest_difference(a: &Image, b: &Image) -> Result<u32, ToolError> {
+        let (x, y) = (to_u32(a)?, to_u32(b)?);
+        assert_eq!((a.width(), a.height()), (b.width(), b.height()));
+        Ok(x.iter()
+            .zip(&y)
+            .map(|(p, q)| p.abs_diff(*q))
+            .max()
+            .unwrap_or(0))
+    }
+
+    fn to_u32(image: &Image) -> Result<Vec<u32>, ToolError> {
+        Ok(match image.samples() {
+            tool_api::Samples::U8(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::U16(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::F32(_) => return Err(ToolError::Failed("float".to_owned())),
+        })
+    }
+
+    /// The same picture three ways: mono, RGB, and already on the GPU.
+    fn pictures(gpu: &vision_gpu::Gpu) -> Result<Vec<Values>, Box<dyn std::error::Error>> {
+        let mono = testkit::scene();
+        let rgb: Vec<u8> = mono
+            .data_u8()
+            .ok_or("scene is 8-bit")?
+            .iter()
+            .flat_map(|v| [*v, v.saturating_add(20), v.saturating_sub(15)])
+            .collect();
+        let color = Image::from_u8(mono.width(), mono.height(), Layout::Rgb, rgb)?;
+        Ok(vec![
+            Values::new().with("image", Value::Image(mono.clone())),
+            Values::new().with("image", Value::Image(color)),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&mono)?)),
+        ])
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        for params in [
+            Params::new().with("level", ParamValue::Integer(110)),
+            Params::new()
+                .with("level", ParamValue::Integer(90))
+                .with("invert", ParamValue::Bool(true)),
+            Params::new().with("mode", ParamValue::Choice("otsu".to_owned())),
+        ] {
+            for inputs in pictures(env.gpu())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                assert_eq!(
+                    cpu.values.integer("level")?,
+                    gpu.values.integer("level")?,
+                    "{params:?}"
+                );
+                assert_eq!(
+                    largest_difference(cpu.values.image("image")?, gpu.values.image("image")?)?,
+                    0,
+                    "{params:?}"
+                );
+            }
+        }
         Ok(())
     }
 }

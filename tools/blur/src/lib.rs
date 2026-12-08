@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use imageproc::filter::{gaussian_blur_f32, sharpen_gaussian};
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -57,7 +58,35 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+fn run(
+    inputs: &Values,
+    params: &Params,
+    environment: &dyn Environment,
+) -> Result<ToolOutput, ToolError> {
+    // The GPU first; anything it cannot do (another sample type, a lost device) runs on the CPU.
+    if let Some(gpu) = Gpu::from_environment(environment) {
+        if let Ok(output) = run_on_gpu(gpu, inputs, params) {
+            return Ok(output);
+        }
+    }
+    run_on_cpu(inputs, params)
+}
+
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
+    let sigma = params.number("sigma")? as f32;
+    let result = if params.text("mode")? == "sharpen" {
+        gpu.sharpen(&gray, sigma, params.number("amount")? as f32)?
+    } else {
+        gpu.gaussian_blur(&gray, sigma)?
+    };
+    Ok(ToolOutput {
+        values: Values::new().with("image", Gpu::value(result)),
+        overlay: Vec::new(),
+    })
+}
+
+fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let sigma = params.number("sigma")? as f32;
     let result = if params.text("mode")? == "sharpen" {
@@ -73,7 +102,7 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
 
 /// The tool, ready to register.
 pub fn tool() -> Arc<dyn Tool> {
-    Arc::new(FnTool::new(descriptor(), run))
+    Arc::new(FnTool::with_accelerator(descriptor(), run))
 }
 
 #[cfg(test)]
@@ -136,6 +165,64 @@ mod tests {
         let inputs = Values::new().with("image", Value::Image(testkit::scene()));
         let output = execute(tool().as_ref(), &inputs, &params)?;
         testkit::assert_golden!(output.values.image("image")?, "blur_sigma_two_on_the_scene");
+        Ok(())
+    }
+
+    /// Largest difference between two images, sample by sample.
+    fn largest_difference(a: &Image, b: &Image) -> Result<u32, ToolError> {
+        let (x, y) = (to_u32(a)?, to_u32(b)?);
+        assert_eq!((a.width(), a.height()), (b.width(), b.height()));
+        Ok(x.iter()
+            .zip(&y)
+            .map(|(p, q)| p.abs_diff(*q))
+            .max()
+            .unwrap_or(0))
+    }
+
+    fn to_u32(image: &Image) -> Result<Vec<u32>, ToolError> {
+        Ok(match image.samples() {
+            tool_api::Samples::U8(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::U16(data) => data.iter().map(|v| u32::from(*v)).collect(),
+            tool_api::Samples::F32(_) => return Err(ToolError::Failed("float".to_owned())),
+        })
+    }
+
+    /// The same picture three ways: mono, RGB, and already on the GPU.
+    fn pictures(gpu: &vision_gpu::Gpu) -> Result<Vec<Values>, Box<dyn std::error::Error>> {
+        let mono = testkit::scene();
+        let rgb: Vec<u8> = mono
+            .data_u8()
+            .ok_or("scene is 8-bit")?
+            .iter()
+            .flat_map(|v| [*v, v.saturating_add(20), v.saturating_sub(15)])
+            .collect();
+        let color = Image::from_u8(mono.width(), mono.height(), Layout::Rgb, rgb)?;
+        Ok(vec![
+            Values::new().with("image", Value::Image(mono.clone())),
+            Values::new().with("image", Value::Image(color)),
+            Values::new().with("image", vision_gpu::Gpu::value(gpu.upload(&mono)?)),
+        ])
+    }
+
+    #[test]
+    fn the_gpu_gives_the_cpu_result() -> Result<(), Box<dyn std::error::Error>> {
+        let env = vision_gpu::GpuOnly::software()?;
+        for params in [
+            Params::new().with("sigma", ParamValue::Number(1.5)),
+            Params::new().with("sigma", ParamValue::Number(4.0)),
+            Params::new()
+                .with("mode", ParamValue::Choice("sharpen".to_owned()))
+                .with("sigma", ParamValue::Number(2.0))
+                .with("amount", ParamValue::Number(1.5)),
+        ] {
+            for inputs in pictures(env.gpu())? {
+                let cpu = tool_api::execute(tool().as_ref(), &inputs, &params)?;
+                let gpu = tool_api::execute_in(tool().as_ref(), &inputs, &params, &env)?;
+                let worst =
+                    largest_difference(cpu.values.image("image")?, gpu.values.image("image")?)?;
+                assert!(worst <= 1, "{params:?}: {worst}");
+            }
+        }
         Ok(())
     }
 }

@@ -156,12 +156,23 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
 - Done with unit tests: threshold, blur and sharpen, morphology, Sobel, equalize, crop,
   resize, rotate and flip, convert, image arithmetic, blob, region statistics, math, compare,
   logic, fit (line, circle and ellipse), point calibration, transform, fixture, caliper, edge points,
-  find line, find circle, pattern match (correlation), ID (barcodes and 2D codes, `rxing`), convolve, pixel map,
+  find line, find circle, pattern match (correlation), pattern match (edge-based), ID (barcodes and 2D codes, `rxing`), convolve, pixel map,
   golden-template compare, region. Statuses
   are in `docs/TOOLS.md` ("Testing": golden-image tests are still to do).
-- Still to build: acquire (needs the drivers, #13), pattern match (edge-based, and rotation and
-  scale search for the correlation one), golden-image tests for tools
-  that return pictures and are not covered yet (golden-template compare), native 16-bit and float processing.
+- Still to build: rotation and scale search for the correlation tool (the edge-based tool
+  already does both, so this may stay shift-only: decide with the user), golden-image tests
+  for tools that return pictures and are not covered yet (golden-template compare), native
+  16-bit and float processing, and a check of the edge-based match on real images.
+- Pattern match (edge-based): `vision-ops::match_shape` (`shape.rs`) and `tools/pattern-match-edge`.
+  The model is the template's edge points with unit gradient directions (at most 400 points).
+  A pose scores the mean dot product with the image's gradient directions under it, so
+  brightness, contrast and hidden parts matter little. Search: every angle and scale on the
+  top pyramid level (up to 4 levels), best candidates tracked down, a polish pass at full size,
+  then a parabola for the sub-pixel position. Angles are degrees, positive clockwise on
+  screen. Tests use `testkit::part()` and `testkit::paste_posed()` (a rotated, scaled copy of
+  an asymmetric letter F). Not measured: speed on large images with a full +-180 degree range,
+  and accuracy on real images. A whole-pixel grid for the center means odd-sized templates are
+  off by up to half a pixel before the sub-pixel step.
 - `crates/testkit`: golden-image helper. `testkit::assert_golden!(&image, "name")` compares
   with `tests/golden/name.png` of the calling crate; `UPDATE_GOLDEN=1` writes or replaces the
   file (look at the picture before committing it). `testkit::scene()` and `binary_scene()` are
@@ -291,3 +302,5 @@ close the issue.
   `visiontools` registry crate.
 - 2026-12-07: #32 started. The user made the signing keys; public keys embedded. `updater` crate,
   `scripts/sign-release.sh` and the release workflow added.
+- 2026-12-07: user decisions: nodes write tags themselves (`writes` map), `driver-api` is
+  Apache-2.0, the runtime uses `axum` on `tokio` with `rustls`. Edge-based pattern match added.

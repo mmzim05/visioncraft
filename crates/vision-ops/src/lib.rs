@@ -8,6 +8,7 @@ mod correlate;
 mod edges;
 mod geometry;
 mod mask;
+mod shape;
 
 pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
 pub use correlate::{Match, match_zncc};
@@ -17,3 +18,4 @@ pub use edges::{
 };
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use mask::Mask;
+pub use shape::{Sense, ShapeMatch, ShapeSearch, match_shape};

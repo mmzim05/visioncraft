@@ -13,5 +13,8 @@ image = { version = "0.25", default-features = false }
 imageproc = { version = "0.27", default-features = false }
 tool-api.workspace = true
 
+[dev-dependencies]
+testkit.workspace = true
+
 [lints]
 workspace = true

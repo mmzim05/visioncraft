@@ -31,6 +31,7 @@ tool-logic = { path = "../../tools/logic" }
 tool-math = { path = "../../tools/math" }
 tool-morphology = { path = "../../tools/morphology" }
 tool-pattern-match = { path = "../../tools/pattern-match" }
+tool-pattern-match-edge = { path = "../../tools/pattern-match-edge" }
 tool-pixel-map = { path = "../../tools/pixel-map" }
 tool-region = { path = "../../tools/region" }
 tool-region-stats = { path = "../../tools/region-stats" }

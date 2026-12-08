@@ -1193,6 +1193,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-pattern-match-edge"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "testkit",
+ "tool-api",
+ "vision-ops",
+]
+
+[[package]]
 name = "tool-pixel-map"
 version = "0.0.1"
 dependencies = [
@@ -1316,6 +1326,7 @@ version = "0.0.1"
 dependencies = [
  "image",
  "imageproc",
+ "testkit",
  "tool-api",
 ]
 
@@ -1357,6 +1368,7 @@ dependencies = [
  "tool-math",
  "tool-morphology",
  "tool-pattern-match",
+ "tool-pattern-match-edge",
  "tool-pixel-map",
  "tool-region",
  "tool-region-stats",

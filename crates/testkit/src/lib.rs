@@ -51,6 +51,72 @@ pub fn binary_scene() -> Image {
     Image::from_u8(64, 48, Layout::Mono, pixels).unwrap_or_else(|error| panic!("{error}"))
 }
 
+/// Width and height of [`part`].
+pub const PART_SIZE: (usize, usize) = (40, 50);
+
+/// A 40 x 50 gray-value picture of an asymmetric part (a letter F, light on dark), for
+/// matching tests: no rotation or flip of it looks like itself.
+pub fn part() -> Vec<u8> {
+    let (width, height) = PART_SIZE;
+    let bars = [(8..18, 5..45), (8..34, 5..15), (8..28, 22..30)];
+    (0..width * height)
+        .map(|index| {
+            let (x, y) = (index % width, index / width);
+            if bars
+                .iter()
+                .any(|(xs, ys)| xs.contains(&x) && ys.contains(&y))
+            {
+                200
+            } else {
+                60
+            }
+        })
+        .collect()
+}
+
+/// Draws `template` (`template_width` pixels wide, row by row) onto `canvas` (`canvas_width`
+/// pixels wide): its center lands on `center`, turned by `angle_deg` (positive is clockwise on
+/// screen) and scaled by `scale`. Samples bilinearly; pixels outside the template stay as they
+/// were.
+pub fn paste_posed(
+    canvas: &mut [u8],
+    canvas_width: usize,
+    template: &[u8],
+    template_width: usize,
+    center: (f64, f64),
+    angle_deg: f64,
+    scale: f64,
+) {
+    let template_height = template.len() / template_width;
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let canvas_height = canvas.len() / canvas_width;
+    let at = |x: i64, y: i64| -> f64 {
+        let x = x.clamp(0, template_width as i64 - 1) as usize;
+        let y = y.clamp(0, template_height as i64 - 1) as usize;
+        f64::from(template[y * template_width + x])
+    };
+    for y in 0..canvas_height {
+        for x in 0..canvas_width {
+            let (dx, dy) = (x as f64 + 0.5 - center.0, y as f64 + 0.5 - center.1);
+            // Undo the turn and the scale to find the template pixel under this canvas pixel.
+            let u = (dx * cos + dy * sin) / scale + template_width as f64 / 2.0 - 0.5;
+            let v = (-dx * sin + dy * cos) / scale + template_height as f64 / 2.0 - 0.5;
+            if u < -0.5
+                || v < -0.5
+                || u > template_width as f64 - 0.5
+                || v > template_height as f64 - 0.5
+            {
+                continue;
+            }
+            let (x0, y0) = (u.floor() as i64, v.floor() as i64);
+            let (fx, fy) = (u - x0 as f64, v - y0 as f64);
+            let top = at(x0, y0) * (1.0 - fx) + at(x0 + 1, y0) * fx;
+            let bottom = at(x0, y0 + 1) * (1.0 - fx) + at(x0 + 1, y0 + 1) * fx;
+            canvas[y * canvas_width + x] = (top * (1.0 - fy) + bottom * fy).round() as u8;
+        }
+    }
+}
+
 /// Checks `image` against the golden file `name` in `manifest_dir/tests/golden`.
 pub fn check(manifest_dir: &str, name: &str, image: &Image) -> Result<(), String> {
     let folder = Path::new(manifest_dir).join("tests").join("golden");

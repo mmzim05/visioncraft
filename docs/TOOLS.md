@@ -44,14 +44,14 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Sobel | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Regions and geometry | Testing | Region tool: define, move with a transform, measure. Unit tests |
 | Fixture | Testing | Unit tests with synthetic images. Golden-image tests still to do |
-| Pattern match (correlation) | Testing | Zero-mean NCC with a pyramid search, angle and scale ranges (default: shift only), sub-pixel position. Tested on synthetic scenes only |
-| Pattern match (edge-based) | Testing | Edge-direction matching with angle and scale search, pyramid, sub-pixel position, occlusion tolerant, optional polarity change. Synthetic-scene tests only: not yet checked on real images, so PatMax quality is unproven |
+| Pattern match (correlation) | Testing | Zero-mean NCC with a pyramid search, angle and scale ranges (default: shift only), sub-pixel position. Tested on synthetic scenes and on a real coin pasted turned (25 degrees) and resized (1.2) onto a real photo: found within 2 px, 3 degrees and 0.07 scale, and the coin finds itself in its own photo and not the other coins |
+| Pattern match (edge-based) | Testing | Edge-direction matching with angle and scale search, pyramid, sub-pixel position, occlusion tolerant, optional polarity change. Tested on synthetic scenes and on a real coin pasted turned and resized onto a real photo (found to 3 px, 3 degrees, 0.08 scale; still found with part of it covered; not found when absent). The edge contrast limit is absolute: a scene at half contrast needs a lower limit (#35) |
 | Caliper | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Edge points | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Find line | Testing | Unit tests with synthetic images; finds the bottom edge of the real circuit-board photograph to within 3 degrees and 8 pixels (truth read off an enlarged crop). Golden-image tests still to do |
 | Find circle | Testing | Unit tests with synthetic images; finds the big coin of the real coins photograph to within 6 pixels (center and radius read off the picture). Golden-image tests still to do |
 | Fit line, circle and ellipse | Testing | Line, circle and ellipse. Unit tests with synthetic images |
-| Blob | Testing | Unit tests with synthetic images. Golden-image tests still to do |
+| Blob | Testing | Unit tests with synthetic images, and a real photo test: five metal pieces on graph paper found at the right places with the right areas. Golden-image tests still to do |
 | Region statistics | Testing | Unit tests with synthetic images. Golden-image tests still to do |
 | Golden-template compare | Testing | Needs aligned images, edge tolerance. Alignment is the job of fixture or pattern match. Unit tests |
 | Point calibration | Testing | Affine from point pairs. The transform tool applies it. Unit tests |

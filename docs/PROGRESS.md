@@ -777,7 +777,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    must back up `~/vc-keys/*.key` offline.
 7. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, stepping inside
    folders, a native folder picker, a live view of a running runtime.
-8. **Tools (#10):** more real-image tests (find circle and find line have one each), golden-image
+8. **Tools (#10):** more real-image tests (find circle, find line, blob, both pattern matches have one; the matches paste a real coin crop at a known pose onto a real photo), golden-image
    tests for the tools that return numbers, packed pixel formats, native 16-bit paths on the GPU
    (done for most tools), Tier 2 tools.
 9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, tool signing and the tool editor

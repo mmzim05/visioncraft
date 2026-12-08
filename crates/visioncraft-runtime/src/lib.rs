@@ -17,6 +17,9 @@ pub enum StartError {
     /// The configuration is not valid.
     #[error("configuration: {0}")]
     Config(#[from] toml::de::Error),
+    /// A setting has a value that cannot work.
+    #[error("configuration: {0}")]
+    Invalid(String),
     /// A driver or tool could not be registered.
     #[error("registry: {0}")]
     Registry(String),
@@ -52,6 +55,11 @@ pub struct Settings {
     /// `"fastest"` (the default), `"software"` or `"off"`.
     #[serde(default)]
     pub gpu: Gpu,
+    /// How many megabytes of images a scan may keep on the GPU between nodes (default 512). Beyond
+    /// it the oldest images are dropped and made again when needed, so a small number saves GPU
+    /// memory at the cost of time. Between 16 and 65536.
+    #[serde(default = "default_gpu_cache_mb")]
+    pub gpu_cache_mb: u64,
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
@@ -92,6 +100,10 @@ fn default_names() -> Vec<String> {
     vec!["localhost".to_owned(), "127.0.0.1".to_owned()]
 }
 
+fn default_gpu_cache_mb() -> u64 {
+    RuntimeConfig::new(PathBuf::new()).device_budget / (1024 * 1024)
+}
+
 const fn yes() -> bool {
     true
 }
@@ -103,7 +115,14 @@ impl Settings {
     ///
     /// [`StartError::Config`] when the text is not valid settings.
     pub fn parse(text: &str) -> Result<Self, StartError> {
-        Ok(toml::from_str(text)?)
+        let settings: Self = toml::from_str(text)?;
+        if !(16..=65536).contains(&settings.gpu_cache_mb) {
+            return Err(StartError::Invalid(format!(
+                "gpu_cache_mb is {}: it must be between 16 and 65536",
+                settings.gpu_cache_mb
+            )));
+        }
+        Ok(settings)
     }
 
     /// Reads a settings file.
@@ -131,6 +150,7 @@ impl Settings {
             Gpu::Software => GpuChoice::Software,
             Gpu::Off => GpuChoice::Off,
         };
+        config.device_budget = self.gpu_cache_mb * 1024 * 1024;
         config.cameras = self.cameras.clone();
         config.protocols = self.protocols.clone();
         config

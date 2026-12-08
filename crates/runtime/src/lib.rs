@@ -60,6 +60,9 @@ pub struct RuntimeConfig {
     pub manual_scans_while_deactivated: bool,
     /// Which GPU to use.
     pub gpu: GpuChoice,
+    /// How many bytes of images a scan may keep on the GPU between nodes. Beyond this the images
+    /// of the nodes that ran longest ago are dropped and made again when needed.
+    pub device_budget: u64,
     /// The cameras, by the name programs use.
     pub cameras: BTreeMap<String, CameraConfig>,
     /// The protocol links that share tags with the outside world (PLCs, for example).
@@ -75,6 +78,7 @@ impl RuntimeConfig {
             boot_state: State::Deactivated,
             manual_scans_while_deactivated: true,
             gpu: GpuChoice::Fastest,
+            device_budget: visioncore::DEFAULT_DEVICE_BUDGET,
             cameras: BTreeMap::new(),
             protocols: Vec::new(),
         }
@@ -270,18 +274,15 @@ impl Runtime {
             let (shared, tools) = (Arc::clone(&shared), Arc::clone(&tools));
             let (links, devices) = (Arc::clone(&links), Arc::clone(&devices));
             let debugger = Arc::clone(&debugger);
-            let retentive_path = config.data_dir.join("retentive.json");
+            let settings = ScanSettings {
+                retentive_path: config.data_dir.join("retentive.json"),
+                device_budget: config.device_budget,
+            };
             std::thread::Builder::new()
                 .name("scan".to_owned())
                 .spawn(move || {
                     scan_thread(
-                        &inbox,
-                        &tools,
-                        &devices,
-                        &links,
-                        &debugger,
-                        &shared,
-                        &retentive_path,
+                        &inbox, &tools, &devices, &links, &debugger, &shared, &settings,
                     );
                 })
                 .map_err(|error| RuntimeError::Program(error.to_string()))?
@@ -624,8 +625,9 @@ fn scan_thread(
     links: &Arc<Mutex<Links>>,
     debugger: &Arc<Debugger>,
     shared: &Arc<Mutex<Shared>>,
-    retentive_path: &std::path::Path,
+    settings: &ScanSettings,
 ) {
+    let retentive_path = settings.retentive_path.as_path();
     // Until a program arrives, the only things that matter are loading one and shutting down.
     let mut next: Option<(Box<Program>, Sender<()>)> = None;
     let mut kept: Option<(Job, BTreeMap<TagId, Value>)> = None;
@@ -688,7 +690,7 @@ fn scan_thread(
                     debugger,
                     inbox,
                     shared,
-                    retentive_path,
+                    settings,
                 },
             );
             match exit {
@@ -741,7 +743,15 @@ struct World<'a> {
     debugger: &'a Arc<Debugger>,
     inbox: &'a Receiver<Command>,
     shared: &'a Arc<Mutex<Shared>>,
-    retentive_path: &'a std::path::Path,
+    settings: &'a ScanSettings,
+}
+
+/// What the scan thread needs from the runtime's configuration.
+struct ScanSettings {
+    /// Where the retentive tag values are saved.
+    retentive_path: std::path::PathBuf,
+    /// The byte budget of the images a scan keeps on the GPU.
+    device_budget: u64,
 }
 
 /// Runs one program: scans on request, and back to back while continuous scanning is on and the
@@ -754,9 +764,12 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
         debugger,
         inbox,
         shared,
-        retentive_path,
+        settings,
     } = world;
-    let mut executor = Executor::new(job, tools).with_environment(devices);
+    let retentive_path = settings.retentive_path.as_path();
+    let mut executor = Executor::new(job, tools)
+        .with_environment(devices)
+        .with_device_budget(settings.device_budget);
     // The protocol links learn which of their mapped tags this program has, and with which types.
     let names: BTreeMap<String, TagId> = job
         .tags

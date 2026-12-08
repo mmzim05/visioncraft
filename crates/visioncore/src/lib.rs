@@ -13,7 +13,8 @@ mod types;
 mod validate;
 
 pub use executor::{
-    Event, Executor, NodePath, NodeReport, NodeStatus, ScanOptions, ScanSummary, TagSnapshot,
+    DEFAULT_DEVICE_BUDGET, Event, Executor, NodePath, NodeReport, NodeStatus, ScanOptions,
+    ScanSummary, TagSnapshot,
 };
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,

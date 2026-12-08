@@ -12,6 +12,7 @@ fn a_minimal_file_gets_the_defaults() -> Result<(), Box<dyn std::error::Error>> 
     assert_eq!(config.gpu, GpuChoice::Fastest);
     assert!(config.manual_scans_while_deactivated);
     assert!(config.cameras.is_empty());
+    assert_eq!(config.device_budget, 512 * 1024 * 1024);
     Ok(())
 }
 
@@ -80,5 +81,20 @@ fn the_sample_file_in_packaging_is_valid() -> Result<(), Box<dyn std::error::Err
         settings.data_dir,
         std::path::PathBuf::from("/var/lib/visioncraft")
     );
+    Ok(())
+}
+
+#[test]
+fn the_gpu_cache_size_is_set_in_megabytes_and_must_make_sense()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = Settings::parse("data_dir = \"/x\"\ngpu_cache_mb = 128")?;
+    assert_eq!(settings.runtime_config().device_budget, 128 * 1024 * 1024);
+    for bad in ["0", "15", "65537"] {
+        let text = format!("data_dir = \"/x\"\ngpu_cache_mb = {bad}");
+        assert!(
+            Settings::parse(&text).is_err(),
+            "gpu_cache_mb = {bad} must be refused"
+        );
+    }
     Ok(())
 }

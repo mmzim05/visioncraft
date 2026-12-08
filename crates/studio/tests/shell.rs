@@ -38,13 +38,41 @@ fn every_pane_has_a_tab_or_a_title() {
         "Log",
         "Tags",
         "The Image pane",
-        "The Properties pane",
+        "Select a node",
         "Threshold",
         "Blob",
     ] {
         assert!(
             harness.query_all_by_label_contains(text).next().is_some(),
             "no '{text}' on screen"
+        );
+    }
+}
+
+#[test]
+fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
+    let mut harness = harness(Studio::new());
+    harness.run();
+    assert!(
+        harness
+            .query_all_by_label_contains("Select a node")
+            .next()
+            .is_some()
+    );
+    // Click the body of the threshold node, where the snapshot shows it.
+    let title = eframe::egui::pos2(791.0, 324.0);
+    harness.hover_at(title);
+    harness.run();
+    harness.drag_at(title);
+    harness.run();
+    harness.drop_at(title);
+    harness.run();
+    harness.snapshot("shell_threshold_selected");
+    // The parameters of the threshold tool, from its descriptor.
+    for label in ["Mode", "Level", "Invert"] {
+        assert!(
+            harness.query_all_by_label_contains(label).next().is_some(),
+            "no '{label}' in the properties"
         );
     }
 }

@@ -106,6 +106,9 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     });
                 }
                 Pane::NodeEditor => self.graph.show(ui, &mut self.project),
+                Pane::Properties => {
+                    crate::properties::show(ui, &mut self.project, self.graph.selected);
+                }
                 other => {
                     ui.weak(format!("The {} pane is not built yet.", other.title()));
                 }

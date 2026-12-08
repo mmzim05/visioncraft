@@ -19,6 +19,8 @@ pub struct GraphEditor {
     snarl: Snarl<NodeId>,
     /// The last thing that went wrong, such as a wire between two types that do not match.
     pub message: Option<String>,
+    /// The node the user selected last.
+    pub selected: Option<NodeId>,
 }
 
 impl GraphEditor {
@@ -28,6 +30,7 @@ impl GraphEditor {
         Self {
             snarl: Snarl::new(),
             message: None,
+            selected: None,
         }
     }
 
@@ -100,13 +103,26 @@ impl GraphEditor {
 
     /// Draws the editor.
     pub fn show(&mut self, ui: &mut Ui, project: &mut Project) {
+        let mut clicked: Option<NodeId> = None;
         let mut viewer = Viewer {
             project,
             message: &mut self.message,
+            clicked: &mut clicked,
         };
-        SnarlWidget::new()
-            .id_salt("studio-node-editor")
-            .show(&mut self.snarl, &mut viewer, ui);
+        let widget = || SnarlWidget::new().id_salt("studio-node-editor");
+        widget().show(&mut self.snarl, &mut viewer, ui);
+        // The properties pane follows a click on a node's title, or a selection by rectangle.
+        if clicked.is_some() {
+            self.selected = clicked;
+        } else if let Some(first) = widget().get_selected_nodes(ui).first() {
+            self.selected = self.snarl.get_node(*first).copied();
+        }
+        if self
+            .selected
+            .is_some_and(|id| !project.job.graph.nodes.contains_key(&id))
+        {
+            self.selected = None;
+        }
         if let Some(message) = &self.message {
             ui.colored_label(Color32::from_rgb(0xff, 0xb4, 0xa8), message);
         }
@@ -137,6 +153,8 @@ pub fn type_color(port: &PortType) -> Color32 {
 struct Viewer<'a> {
     project: &'a mut Project,
     message: &'a mut Option<String>,
+    /// The node whose title was clicked in this frame.
+    clicked: &'a mut Option<NodeId>,
 }
 
 impl Viewer<'_> {
@@ -181,6 +199,26 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             .nodes
             .get(node)
             .map_or_else(|| "?".to_owned(), |node| node.name.clone())
+    }
+
+    fn show_header(
+        &mut self,
+        node: SnarlId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        ui: &mut Ui,
+        snarl: &mut Snarl<NodeId>,
+    ) {
+        let Some(id) = self.job_node(snarl, node) else {
+            return;
+        };
+        let title = self.title(&id);
+        let label = egui::Label::new(title)
+            .selectable(false)
+            .sense(egui::Sense::click());
+        if ui.add(label).clicked() {
+            *self.clicked = Some(id);
+        }
     }
 
     fn inputs(&mut self, node: &NodeId) -> usize {

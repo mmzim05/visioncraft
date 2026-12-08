@@ -7,6 +7,7 @@
 mod graph_editor;
 mod panes;
 mod project;
+mod properties;
 mod theme;
 
 pub use graph_editor::{GraphEditor, type_color};

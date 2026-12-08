@@ -455,7 +455,12 @@ job (`Project`, `project.rs`: `add_tool`, `connect` with a type check, `disconne
 `example`), pin colors by type, right-click on the canvas to add a tool by category, right-click a
 node to delete it, drag from a pin to wire, and a new wire replaces the old one. The job is the truth:
 every change goes through `Project` first. Tested in `tests/project.rs`.
-Not done: the convert-node popup for lossy wires, undo, selection, node renaming, positions saved to
+The Properties pane (`properties.rs`) is built only from the descriptor: sliders for numbers and
+integers, check boxes, text boxes and drop-down lists, each labelled for accessibility; an edit
+writes a literal binding into the node. It follows a click on a node's title (egui-snarl 0.13 only
+selects on shift-click or a rectangle). Points, lines, circles, regions and device settings still
+show as text until the on-image editors and settings panels exist.
+Not done: the convert-node popup for lossy wires, undo, selection by plain click on a node's body, node renaming, positions saved to
 `NodeLayout`, the searchable palette, wire dragging filtering the palette; everything else (project folder, properties
 from descriptors, image viewer with overlays and on-image editing, tag table, runtimes pane, deploy
 dialog, workspaces saved per user, Omarchy `colors.toml` themes, the `--screenshot` option).

@@ -1,0 +1,30 @@
+# Contributing
+
+Read `docs/DESIGN.md` (the decisions), `docs/PLAN.md` (the order of work) and
+`docs/PROGRESS.md` (where the work stands) first. Track work as GitHub issues and reference the
+issue in each commit.
+
+## Test
+
+    cargo test --workspace
+
+Before a commit the project also runs `cargo fmt --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo deny check`. The studio's window
+tests use `egui_kittest`, so they run without a display.
+
+## Layout
+
+- `crates/studio`: the studio. `crates/runtime` and `crates/service`: the runtime and its HTTPS API.
+  `crates/visioncore`: the program model and the executor. `crates/scripting`: the Python engine.
+  `crates/tool-api` and `crates/driver-api`: the interfaces for tools and drivers.
+- `tools/*`: the vision tools. `drivers/*`: cameras and protocols.
+- `docs/`: design, plan, progress, the tool list and the scripting guide.
+
+## Rules
+
+- Rust: `rustfmt`, clippy without warnings, no `unsafe`, no `unwrap()` or `expect()`, a doc comment
+  on every public item.
+- Shared crates (`tool-api`, `visioncore`, tools, drivers) do not depend on egui, windowing or
+  training code.
+- Test images must be CC0 or public domain, never a non-commercial dataset.
+- Commits use the GitHub noreply address, never a personal email.

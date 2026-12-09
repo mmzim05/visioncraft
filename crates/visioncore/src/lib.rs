@@ -8,6 +8,7 @@ mod graph;
 mod id;
 mod job;
 mod layout;
+mod sheet;
 mod tags;
 mod types;
 mod validate;
@@ -26,6 +27,7 @@ pub use id::{
 };
 pub use job::{JobError, SCHEMA_VERSION};
 pub use layout::{LAYOUT_SCHEMA_VERSION, NodeLayout, NodePosition};
+pub use sheet::{CellPos, Readout, SHEET_SCHEMA_VERSION, Sheet, column_name};
 pub use tags::{StoreError, Tag, TagFolder, TagStore, TagTable, carry_over, system};
 pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};
 pub use validate::{Problem, validate};

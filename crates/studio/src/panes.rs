@@ -28,6 +28,8 @@ pub enum Pane {
     Devices,
     /// The runtimes the studio can deploy to.
     Runtimes,
+    /// The program as a spreadsheet.
+    Sheet,
 }
 
 impl Pane {
@@ -45,6 +47,7 @@ impl Pane {
             Self::Timings => "Timings",
             Self::Devices => "Devices",
             Self::Runtimes => "Runtimes",
+            Self::Sheet => "Sheet",
         }
     }
 }
@@ -417,6 +420,17 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     egui::ScrollArea::both().show(ui, |ui| {
                         self.runtimes.show_devices(ui, &tags);
                     });
+                }
+                Pane::Sheet => {
+                    let mut selected = self.graph.selected;
+                    crate::sheet::show(
+                        ui,
+                        &mut self.project,
+                        &self.timings,
+                        &mut selected,
+                        &self.palette,
+                    );
+                    self.graph.selected = selected;
                 }
                 Pane::Runtimes => {
                     egui::ScrollArea::vertical().show(ui, |ui| {

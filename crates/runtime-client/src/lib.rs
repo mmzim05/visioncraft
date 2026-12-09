@@ -237,6 +237,9 @@ pub struct NodeAnswer {
     pub duration_ms: f64,
     /// Whether the result came from the cache.
     pub cached: bool,
+    /// The outputs as short text by output name (not images).
+    #[serde(default)]
+    pub shown: BTreeMap<String, String>,
 }
 
 /// The package ids a runtime keeps.

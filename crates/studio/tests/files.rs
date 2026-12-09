@@ -126,3 +126,32 @@ fn a_function_block_is_exported_from_one_studio_and_imported_into_another()
     assert!(error.to_string().contains("smooth.block.json"), "{error}");
     Ok(())
 }
+
+#[test]
+fn the_sheet_is_saved_next_to_the_job_and_comes_back() -> Result<(), Box<dyn Error>> {
+    let dir = folder("sheet");
+    let (mut project, placed) = Project::example();
+    project.sheet_place_missing();
+    // Move the last function: the saved sheet remembers where the user put it.
+    let last = placed[2].0;
+    project.sheet_move(last, visioncore::CellPos::new(3, 6))?;
+    project.save(&dir, &placed.into_iter().collect())?;
+    let job = std::fs::read_to_string(dir.join("job.json"))?;
+    let sheet = std::fs::read_to_string(dir.join("job.sheet.json"))?;
+    assert!(sheet.contains("\"col\""), "the cells are in their own file");
+    assert!(!job.contains("\"col\""), "and not in the job");
+
+    let (opened, _) = Project::open(&dir)?;
+    assert_eq!(opened.sheet, project.sheet);
+    assert_eq!(
+        opened.sheet.cells.get(&last),
+        Some(&visioncore::CellPos::new(3, 6))
+    );
+    // Without the file, or with a broken one, the project still opens and the cells are placed.
+    std::fs::write(dir.join("job.sheet.json"), "{ nonsense")?;
+    let (mut again, _) = Project::open(&dir)?;
+    assert!(again.sheet.cells.is_empty());
+    again.sheet_place_missing();
+    assert_eq!(again.sheet.cells.len(), 3);
+    Ok(())
+}

@@ -81,6 +81,7 @@ impl Timings {
                     status,
                     duration: std::time::Duration::from_secs_f64(node.duration_ms / 1000.0),
                     cached: node.cached,
+                    shown: node.shown.clone(),
                 })
             })
             .collect();

@@ -13,6 +13,7 @@ use crate::project::Project;
 
 const JOB_FILE: &str = "job.json";
 const LAYOUT_FILE: &str = "job.layout.json";
+const SHEET_FILE: &str = "job.sheet.json";
 
 /// Why a project could not be saved or opened.
 #[derive(Debug, thiserror::Error)]
@@ -63,7 +64,14 @@ impl Project {
         let text = layout
             .to_json()
             .map_err(|error| FileError::Job(layout_path.clone(), error))?;
-        write_atomic(&layout_path, &text)
+        write_atomic(&layout_path, &text)?;
+        let mut sheet = self.sheet.clone();
+        sheet.prune(&self.job);
+        let sheet_path = folder.join(SHEET_FILE);
+        let text = sheet
+            .to_json()
+            .map_err(|error| FileError::Job(sheet_path.clone(), error))?;
+        write_atomic(&sheet_path, &text)
     }
 
     /// Opens the project in `folder`: the program and where its nodes were drawn. A missing layout
@@ -91,6 +99,12 @@ impl Project {
             .unwrap_or_default();
         let mut project = Self::new();
         project.job = job;
+        // A missing or broken sheet is not an error: the cells are placed again.
+        project.sheet = std::fs::read_to_string(folder.join(SHEET_FILE))
+            .ok()
+            .and_then(|text| visioncore::Sheet::from_json(&text).ok())
+            .unwrap_or_default();
+        project.sheet.prune(&project.job);
         Ok((project, positions))
     }
 }

@@ -324,6 +324,8 @@ struct NodeAnswer {
     message: Option<String>,
     duration_ms: f64,
     cached: bool,
+    /// The outputs as short text by output name (not images).
+    shown: BTreeMap<String, String>,
 }
 
 impl From<ScanReport> for ScanAnswer {
@@ -350,6 +352,7 @@ impl From<ScanReport> for ScanAnswer {
                         message,
                         duration_ms: node.duration.as_secs_f64() * 1000.0,
                         cached: node.cached,
+                        shown: node.shown,
                     }
                 })
                 .collect(),

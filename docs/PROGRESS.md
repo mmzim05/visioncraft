@@ -808,6 +808,31 @@ type). Lessons for kittest: a combo box list scrolls inside 200 points, so `scro
 before clicking it; a combo box and a drag value need accessible names. Not done: default values of
 members, editing the value of an array or user type tag by hand.
 
+## Spreadsheet in the studio (#19)
+
+A new pane "Sheet" (tab next to Timings in the default workspace; the snapshots of the default
+layout were updated for the extra tab). It is another view of the top level of the program:
+a grid with column letters and row numbers; a function cell is a node (its name, tinted by how it
+did in the last scan), a result cell shows one output of a node ("label: value", the value as text
+from the last scan), an empty cell is where something can go. Click a cell and the bar above the grid
+offers what fits: for an empty cell "Add a tool here" (by category), "Add a calculation here" (a
+math node) and "Show a result here" (a result cell of any output that is not an image); for a function
+cell "Input <name>" (wire it from an output of the right type of another function, or disconnect),
+"Move" (then click the target cell; result cells move with it) and "Delete the function"; for a
+result cell "Remove the result cell". Clicking a function or result cell selects its node for the
+properties pane. A node that has no cell is placed in column A in the order the wires need, with the
+result cells its tool descriptor asks for (`sheet` cells, relative places); a result cell whose place
+is taken is left out. The model is `visioncore::Sheet` (`CellPos`, `Readout`, `column_name`), saved in
+`job.sheet.json` next to the job and the node layout, never in the job; a missing or broken file means
+the cells are placed again. `Project` has `sheet_place_missing`, `sheet_add_tool`, `sheet_add_readout`,
+`sheet_remove_readout`, `sheet_move`, `sheet_sources`, `add_top_tool`. Result cells need node outputs:
+`runtime::NodeTiming.shown` (output name to short text, images left out, `Value::summary`) is filled by
+the scan, sent in the scan answer (`NodeAnswer.shown`) and kept by the studio's `Timings`.
+Tests: `tests/sheet.rs` (placement and snapshot, a run fills the result cell, adding a tool, wiring,
+result cells, moving, deleting) and `tests/files.rs` (the sheet file). Not done: dragging cells with
+the mouse, cell references typed into parameters, folders and blocks in the sheet (only the top
+level shows), a sheet cell for the node editor's selection, copy and paste of cells.
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -827,8 +852,8 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
 2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
-3. **Spreadsheet editor (#19).** Folders, function blocks, grouping, sharing blocks as files and the
-   data type editor are done (see the sections on them).
+3. **Spreadsheet editor (#19), second part.** The first part is done (see Spreadsheet in the studio).
+   Folders, function blocks, grouping, sharing blocks and the data type editor are done too.
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for

@@ -56,6 +56,8 @@ pub struct Project {
     /// The folders being edited, outermost first. Empty: the top level of the program, or of the
     /// open function block.
     scope: Vec<NodeId>,
+    /// The spreadsheet view: where each function cell and result cell is. Kept next to the job.
+    pub sheet: visioncore::Sheet,
     /// Where an edit lands if the open folder is gone, which the scope checks make impossible.
     spare: Graph,
 }
@@ -302,6 +304,7 @@ impl Project {
         Self {
             job: Job::new("Untitled"),
             tools,
+            sheet: visioncore::Sheet::default(),
             block: None,
             scope: Vec::new(),
             spare: Graph::new(),
@@ -1057,20 +1060,36 @@ impl Project {
     ///
     /// [`EditError::Unknown`] when there is no such tool.
     pub fn add_tool(&mut self, tool_id: &str) -> Result<NodeId, EditError> {
+        let node = self.tool_node(tool_id)?;
+        Ok(self.graph_mut().add(node))
+    }
+
+    /// Adds a node for the latest version of a tool to the top level of the program, whichever
+    /// folder is open in the node editor.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when there is no such tool.
+    pub fn add_top_tool(&mut self, tool_id: &str) -> Result<NodeId, EditError> {
+        let node = self.tool_node(tool_id)?;
+        Ok(self.job.graph.add(node))
+    }
+
+    /// A new node for the latest version of a tool.
+    fn tool_node(&self, tool_id: &str) -> Result<Node, EditError> {
         let found = self
             .tools
             .latest(tool_id)
             .map_err(|_| EditError::Unknown(tool_id.to_owned()))?;
         let descriptor = found.descriptor();
-        let node = Node::new(
+        Ok(Node::new(
             &descriptor.name,
             NodeKind::Tool(ToolNode {
                 tool: tool_id.to_owned(),
                 version: descriptor.version,
                 ..ToolNode::default()
             }),
-        );
-        Ok(self.graph_mut().add(node))
+        ))
     }
 
     /// The type of an output of a node of the graph being edited.
@@ -1244,6 +1263,8 @@ impl Project {
 
     /// Removes a node and every wire that leaves it.
     pub fn remove_node(&mut self, id: NodeId) {
+        self.sheet.cells.remove(&id);
+        self.sheet.readouts.retain(|readout| readout.node != id);
         self.graph_mut().nodes.remove(&id);
         for node in self.graph_mut().nodes.values_mut() {
             if let Some(inputs) = Self::inputs_of_mut(node) {

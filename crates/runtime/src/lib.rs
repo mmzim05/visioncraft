@@ -139,6 +139,9 @@ pub struct NodeTiming {
     pub duration: Duration,
     /// Whether the result came from the cache because the inputs did not change.
     pub cached: bool,
+    /// The outputs as short text by output name, for the spreadsheet's result cells. Images have
+    /// no short form and are left out.
+    pub shown: BTreeMap<String, String>,
 }
 
 /// What the last scan showed: its last image and the overlay of every node.
@@ -821,6 +824,19 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
                         status: report.status.clone(),
                         duration: report.duration,
                         cached: report.cached,
+                        shown: report
+                            .outputs
+                            .as_ref()
+                            .map(|outputs| {
+                                outputs
+                                    .iter()
+                                    .filter(|(_, value)| {
+                                        !matches!(value, Value::Image(_) | Value::Device(_))
+                                    })
+                                    .map(|(name, value)| (name.to_owned(), value.summary()))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
                     });
                     if let Some(found) = report
                         .outputs

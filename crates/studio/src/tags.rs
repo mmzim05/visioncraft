@@ -45,16 +45,7 @@ pub(crate) fn pin_types() -> Vec<PortType> {
 /// A value as one line of text.
 #[must_use]
 pub fn value_text(value: &Value) -> String {
-    match value {
-        Value::Integer(integer) => integer.value().to_string(),
-        Value::Real(number) => format!("{number:.4}"),
-        Value::LReal(number) => format!("{number:.6}"),
-        Value::Bool(flag) => flag.to_string().to_uppercase(),
-        Value::Text(text) => format!("'{text}'"),
-        Value::Point(point) => format!("({:.2}, {:.2})", point.x, point.y),
-        Value::List { items, .. } => format!("{} item(s)", items.len()),
-        other => other.port_type().to_string(),
-    }
+    value.summary()
 }
 
 /// Draws the table. `values` are the tag values of the last run.

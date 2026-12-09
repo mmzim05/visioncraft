@@ -644,6 +644,26 @@ pub enum Value {
 }
 
 impl Value {
+    /// The value as one short line of text, for a table or a cell. A list shows how many items it
+    /// holds, and a value without a short form shows its type.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Integer(integer) => integer.value().to_string(),
+            Self::Real(number) => format!("{number:.4}"),
+            Self::LReal(number) => format!("{number:.6}"),
+            Self::Bool(flag) => flag.to_string().to_uppercase(),
+            Self::Text(text) => format!("'{text}'"),
+            Self::Point(point) => format!("({:.2}, {:.2})", point.x, point.y),
+            Self::Circle(circle) => format!(
+                "centre ({:.1}, {:.1}) radius {:.1}",
+                circle.center.x, circle.center.y, circle.radius
+            ),
+            Self::List { items, .. } => format!("{} item(s)", items.len()),
+            other => other.port_type().to_string(),
+        }
+    }
+
     /// Adds the accelerator images inside this value to `found`, as (id, bytes) pairs. Looks
     /// inside lists and records.
     pub fn device_images(&self, found: &mut Vec<(usize, u64)>) {

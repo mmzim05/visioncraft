@@ -18,6 +18,7 @@ mod project;
 mod properties;
 mod review;
 mod runtimes;
+mod sheet;
 mod tags;
 mod theme;
 mod timings;
@@ -1094,7 +1095,8 @@ pub fn default_workspace() -> Tree<Pane> {
     let runtimes = tiles.insert_pane(Pane::Runtimes);
     let timings = tiles.insert_pane(Pane::Timings);
     let devices = tiles.insert_pane(Pane::Devices);
-    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes, devices]);
+    let sheet = tiles.insert_pane(Pane::Sheet);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, sheet, runtimes, devices]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);

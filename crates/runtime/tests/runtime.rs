@@ -183,6 +183,19 @@ fn a_deployed_program_runs_scan_by_scan_and_writes_its_tag() -> TestResult {
                 .all(|node| node.status == visioncore::NodeStatus::Ok)
         );
         assert!(report.nodes.iter().all(|node| node.path.len() == 1));
+        // The count node shows its outputs as text for a result cell; the images are left out.
+        let shown = |name: &str| {
+            report
+                .nodes
+                .iter()
+                .find(|node| node.name == name)
+                .map(|node| node.shown.clone())
+                .unwrap_or_default()
+        };
+        let tag_text = runtime.tag(&tag).map(|value| value.summary());
+        assert_eq!(shown("count").get("count").cloned(), tag_text);
+        assert!(shown("count").contains_key("count"), "{:?}", shown("count"));
+        assert!(!shown("grab").contains_key("image"));
     }
     // One square, two squares, one again: the folder camera starts over.
     let count = |n: i128| Value::integer(IntKind::DInt, n).ok();

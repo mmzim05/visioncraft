@@ -50,7 +50,8 @@ pub fn review(
     let mut warnings = Vec::new();
     if status.version != studio_version {
         warnings.push(format!(
-            "The runtime is version {} and this studio is version {studio_version}: a program built by one may not run on the other.",
+            "The runtime is version {} and this studio is version {studio_version}: a program \
+             built by one may not run on the other.",
             status.version
         ));
     }
@@ -61,7 +62,8 @@ pub fn review(
         for name in cameras_used(job) {
             match devices.camera_status.get(&name) {
                 None => warnings.push(format!(
-                    "The program grabs from a camera named '{name}', and the runtime has no camera with that name."
+                    "The program grabs from a camera named '{name}', and the runtime has no \
+                     camera with that name."
                 )),
                 Some(state) if !state.connected => warnings.push(format!(
                     "The camera '{name}' does not work on the runtime: {}.",

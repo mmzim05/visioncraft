@@ -104,7 +104,8 @@ impl KernelBundle {
             .map_err(|error| GpuError::Invalid(format!("not a kernel bundle: {error}")))?;
         if bundle.format != FORMAT || bundle.naga != NAGA_VERSION {
             return Err(GpuError::Invalid(format!(
-                "the kernel bundle is format {} for naga {}, this program needs format {FORMAT} for naga {NAGA_VERSION}",
+                "the kernel bundle is format {} for naga {}, this program needs format {FORMAT} \
+                 for naga {NAGA_VERSION}",
                 bundle.format, bundle.naga
             )));
         }

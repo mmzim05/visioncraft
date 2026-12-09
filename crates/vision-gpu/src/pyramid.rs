@@ -37,7 +37,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     let x = i % p.dst_width;
     let y = i / p.dst_width;
     let a = p.src_offset + (2u * y) * p.src_width + 2u * x;
-    data[p.dst_offset + i] = (data[a] + data[a + 1u] + data[a + p.src_width] + data[a + p.src_width + 1u]) * 0.25;
+    let sum = data[a] + data[a + 1u] + data[a + p.src_width] + data[a + p.src_width + 1u];
+    data[p.dst_offset + i] = sum * 0.25;
 }
 ";
 

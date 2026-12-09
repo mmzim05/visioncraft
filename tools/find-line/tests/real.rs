@@ -1,6 +1,7 @@
 //! Find line on a real photograph: the long bottom edge of the circuit board in
 //! `testdata/pcb.jpg` (CC0, see the README there). The edge runs from about (117, 552) to about
-//! (480, 637) in the 1280-pixel-wide picture (read off an enlarged crop with the line drawn over it),
+//! (480, 637) in the 1280-pixel-wide picture (read off an enlarged crop with the line drawn over
+//! it),
 //! which is an angle of about 13 degrees.
 
 use std::error::Error;

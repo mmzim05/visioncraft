@@ -111,7 +111,7 @@ fn the_view_menu_saves_the_layout_and_offers_it_again_and_the_last_layout_return
     harness.run();
     assert_eq!(harness.state().layout(), mine);
     // The layout of the last session is what a new studio starts with.
-    harness.state().save_last_workspace();
+    harness.state().save_last_workspace()?;
     let next = Studio::new().with_workspaces_dir(dir.clone());
     assert_eq!(next.layout(), mine);
     // A workspace can be deleted from the menu; the layout of the last session stays.

@@ -245,8 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn color_pictures_stay_color_unless_gray_is_asked_for() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn color_pictures_stay_color_unless_gray_is_asked() -> Result<(), Box<dyn std::error::Error>> {
         let path =
             std::env::temp_dir().join(format!("file-camera-color-{}.png", std::process::id()));
         RgbImage::from_pixel(2, 2, image::Rgb([200, 100, 50])).save(&path)?;

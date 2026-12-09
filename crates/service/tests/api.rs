@@ -667,8 +667,7 @@ async fn crash_reports_are_listed_and_acknowledged_with_the_activate_permission(
 }
 
 #[tokio::test]
-async fn asking_for_another_program_needs_the_rollback_permission_not_only_tag_writes() -> TestResult
-{
+async fn another_program_needs_the_rollback_permission_not_only_tag_writes() -> TestResult {
     let rig = rig("request")?;
     let first = json!({ "name": "admin", "password": "correct horse" });
     call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;

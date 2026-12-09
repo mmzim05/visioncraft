@@ -235,6 +235,7 @@ impl Runtimes {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let outcome = work().unwrap_or_else(|error| Outcome::Failed(error.to_string()));
+            // The pane may be gone by the time the call ends, and nobody then waits for the answer.
             let _ = send.send(outcome);
             ctx.request_repaint();
         });
@@ -647,7 +648,8 @@ impl Runtimes {
             if self.accounts_failed {
                 ui.colored_label(
                     egui::Color32::LIGHT_RED,
-                    "The accounts could not be read: see the log. This role may not manage accounts.",
+                    "The accounts could not be read: see the log. This role may not manage \
+                     accounts.",
                 );
                 if ui.button("Try again").clicked() {
                     self.accounts_failed = false;

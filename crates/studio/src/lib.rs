@@ -396,6 +396,8 @@ impl Studio {
             let (send, done) = std::sync::mpsc::channel();
             let (job, ctx) = (self.behavior.project.job.clone(), ctx.clone());
             std::thread::spawn(move || {
+                // The window may be closed by the time the scan ends, and nobody then waits for
+                // the answer.
                 let _ = send.send(local.run_once(&job));
                 ctx.request_repaint();
             });
@@ -496,9 +498,14 @@ impl Studio {
     }
 
     /// Saves the current layout as the one the next session starts with.
-    pub fn save_last_workspace(&self) {
-        if let Some(workspaces) = &self.workspaces {
-            let _ = workspaces.save(workspace::LAST, &self.tree);
+    ///
+    /// # Errors
+    ///
+    /// The layout cannot be written.
+    pub fn save_last_workspace(&self) -> std::io::Result<()> {
+        match &self.workspaces {
+            Some(workspaces) => workspaces.save(workspace::LAST, &self.tree),
+            None => Ok(()),
         }
     }
 
@@ -513,7 +520,8 @@ impl Studio {
     }
 
     /// Where the choice of theme is remembered. The saved choice is applied now: `dark`, `light` or
-    /// `omarchy`. With no saved choice the studio follows the Omarchy theme when the system has one,
+    /// `omarchy`. With no saved choice the studio follows the Omarchy theme when the system has
+    /// one,
     /// and is dark otherwise. A choice made in the View menu is saved again.
     #[must_use]
     pub fn with_theme_file(mut self, file: std::path::PathBuf) -> Self {
@@ -537,15 +545,22 @@ impl Studio {
         self
     }
 
-    /// Saves the theme the user chose, when a file for it is set.
-    fn remember_theme(&self, choice: &str) {
-        let Some(file) = &self.theme_file else {
+    /// Saves the theme the user chose, when a file for it is set. A failure goes to the log: the
+    /// choice then holds for this session only.
+    fn remember_theme(&mut self, choice: &str) {
+        let Some(file) = self.theme_file.clone() else {
             return;
         };
-        if let Some(folder) = file.parent() {
-            let _ = std::fs::create_dir_all(folder);
+        let saved = file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&file, choice));
+        if let Err(error) = saved {
+            self.behavior.log.push(format!(
+                "Cannot remember the theme in {}: {error}",
+                file.display()
+            ));
         }
-        let _ = std::fs::write(file, choice);
     }
 
     /// Stops following the Omarchy theme.
@@ -1075,7 +1090,9 @@ impl eframe::App for Studio {
     }
 
     fn on_exit(&mut self) {
-        self.save_last_workspace();
+        if let Err(error) = self.save_last_workspace() {
+            eprintln!("visioncraft-studio: cannot save the layout: {error}");
+        }
     }
 }
 

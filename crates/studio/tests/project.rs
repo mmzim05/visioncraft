@@ -426,8 +426,7 @@ fn project_with_a_folder() -> Result<(Project, visioncore::NodeId, visioncore::N
 }
 
 #[test]
-fn the_editor_shows_the_inside_of_a_folder_with_its_pins_and_goes_back_out() -> Result<(), EditError>
-{
+fn the_editor_shows_a_folders_inside_with_its_pins_and_goes_back_out() -> Result<(), EditError> {
     let (mut project, folder, _) = project_with_a_folder()?;
     let mut editor = GraphEditor::new();
     editor.rebuild(&project, &std::collections::BTreeMap::new());

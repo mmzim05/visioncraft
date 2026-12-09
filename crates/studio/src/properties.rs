@@ -109,6 +109,27 @@ pub fn show(
     writes_section(ui, project, id, &outputs);
 }
 
+/// Remembers why the last edit of a pane was refused, or forgets it after one that worked, so
+/// [`show_note`] can say it where the user is looking.
+pub(crate) fn note<T>(ui: &Ui, key: &str, result: Result<T, crate::EditError>) {
+    let id = ui.make_persistent_id(("edit-note", key));
+    let text = result.err().map(|error| error.to_string());
+    ui.data_mut(|data| match text {
+        Some(text) => {
+            data.insert_temp(id, text);
+        }
+        None => data.remove::<String>(id),
+    });
+}
+
+/// Shows the reason the last edit of a pane was refused, if there is one.
+pub(crate) fn show_note(ui: &mut Ui, key: &str) {
+    let id = ui.make_persistent_id(("edit-note", key));
+    if let Some(text) = ui.data(|data| data.get_temp::<String>(id)) {
+        ui.colored_label(egui::Color32::LIGHT_RED, text);
+    }
+}
+
 /// Whose pins a pin editor changes.
 #[derive(Clone, Copy)]
 enum PinOwner {
@@ -153,7 +174,10 @@ fn show_block_instance(ui: &mut Ui, project: &mut Project, id: NodeId, block: vi
         .get(&block)
         .map_or_else(|| "?".to_owned(), |found| found.name.clone());
     ui.heading(format!("Function block {name}"));
-    ui.weak("An instance of a function block. Open it to change the definition, which every instance shares.");
+    ui.weak(
+        "An instance of a function block. Open it to change the definition, which every \
+         instance shares.",
+    );
     node_settings(ui, project, id);
     ui.separator();
     if let Some(ports) = project
@@ -225,12 +249,14 @@ fn pins_section(
         ui.weak("No pins yet.");
     }
     if let Some((input, name)) = remove {
-        let _ = match owner {
+        let result = match owner {
             PinOwner::Folder(id) => project.remove_pin(id, input, &name),
             PinOwner::Block(id) => project.remove_block_pin(id, input, &name),
             PinOwner::Script(id) => project.remove_script_pin(id, input, &name),
         };
+        note(ui, "pins", result);
     }
+    show_note(ui, "pins");
     new_pin(ui, project, owner);
 }
 
@@ -316,7 +342,10 @@ fn new_pin(ui: &mut Ui, project: &mut Project, owner: PinOwner) {
 /// The properties of a script node: its name, the script, its pins and where its outputs go.
 fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::Timings) {
     ui.heading("Script");
-    ui.weak("Python. Each input pin is a variable. End with a dictionary with a value for each output pin.");
+    ui.weak(
+        "Python. Each input pin is a variable. End with a dictionary with a value for each \
+         output pin.",
+    );
     node_settings(ui, project, id);
     if let Some(timing) = timings.at(project.scope(), project.open_block().is_some(), &id)
         && let visioncore::NodeStatus::Failed(message) = &timing.status
@@ -358,8 +387,9 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
         .labelled_by(label)
         .changed();
     if edited {
-        let _ = project.set_script_code(id, &code);
+        note(ui, "script", project.set_script_code(id, &code));
     }
+    show_note(ui, "script");
     // Whether it compiles, checked again when the text or the input names change.
     let key = ui.make_persistent_id(("script-check", id));
     let wanted = (code.clone(), names.clone());
@@ -461,8 +491,9 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
         }
     });
     if let Some((output, tag)) = change {
-        let _ = project.set_write(id, &output, tag);
+        note(ui, "writes", project.set_write(id, &output, tag));
     }
+    show_note(ui, "writes");
 }
 
 /// Draws the editor for one parameter. Returns the new value when the user changed it.

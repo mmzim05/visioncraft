@@ -40,7 +40,8 @@ pub struct GraphEditor {
     pub paused: Option<Vec<NodeId>>,
     /// Where nodes of other folders sit, so a layout keeps them while one folder is open.
     remembered: BTreeMap<NodeId, Pos2>,
-    /// What the pins of the open graph looked like when the view was built. The view numbers a wire's
+    /// What the pins of the open graph looked like when the view was built. The view numbers a
+    /// wire's
     /// ends by pin position, so when pins come or go (in the properties pane) it is built again.
     pins_seen: u64,
 }
@@ -520,7 +521,8 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
                 egui::Stroke::NONE,
             ));
         }
-        // A dot in the color of the node's status in the last scan; the time is in the hover text and
+        // A dot in the color of the node's status in the last scan; the time is in the hover text
+        // and
         // the Timings pane, so the header does not grow.
         if let Some(timing) = self.timings.at(
             self.project.scope(),

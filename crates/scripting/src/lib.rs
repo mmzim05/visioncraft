@@ -125,7 +125,8 @@ impl ScriptEngine for MontyEngine {
         })?;
         let pairs = result.as_ref().pairs().ok_or_else(|| {
             format!(
-                "the script must end with a dictionary of its outputs, for example {{'name': value}}, and it ended with a {}",
+                "the script must end with a dictionary of its outputs, for example \
+                 {{'name': value}}, and it ended with a {}",
                 result.type_name()
             )
         })?;

@@ -81,7 +81,8 @@ pub fn script_pin_problems(inputs: &[Pin], outputs: &[Pin]) -> Vec<String> {
                 && !pin.name.starts_with(|c: char| c.is_ascii_digit());
             if !valid {
                 problems.push(format!(
-                    "the {side} pin '{}' is not a name a script can use: letters, digits and _, not starting with a digit",
+                    "the {side} pin '{}' is not a name a script can use: letters, digits and _, \
+                     not starting with a digit",
                     pin.name
                 ));
             }

@@ -186,7 +186,12 @@ fn drop_wires_from(
         .filter(|node| is_source(node))
         .map(|node| node.id)
         .collect();
-    let dead = |binding: &Binding<tool_api::Value>| matches!(binding, Binding::Wire { node, output: name } if sources.contains(node) && name == output);
+    let dead = |binding: &Binding<tool_api::Value>| {
+        matches!(
+            binding,
+            Binding::Wire { node, output: name } if sources.contains(node) && name == output
+        )
+    };
     for node in graph.nodes.values_mut() {
         node_inputs_mut(node).retain(|_, binding| !dead(binding));
     }
@@ -284,6 +289,11 @@ fn rewrite_node(
     }
 }
 
+/// Whether a node is an instance of the function block.
+fn is_instance_of(node: &Node, block: BlockId) -> bool {
+    matches!(&node.kind, NodeKind::Block(instance) if instance.block == block)
+}
+
 /// A name for a new pin that no pin of the list has.
 fn free_pin_name(base: &str, taken: &[Pin]) -> String {
     let base = if base.trim().is_empty() {
@@ -305,7 +315,8 @@ impl Project {
     #[must_use]
     pub fn new() -> Self {
         let mut tools = Registry::new();
-        // The built-in tools are known to register: a failure here is a bug in the build.
+        // The built-in tools are known to register: a failure here is a bug in the build, and the
+        // tool list is then empty, which the first test that adds a tool shows.
         let _ = visiontools::register_all(&mut tools);
         Self {
             job: Job::new("Untitled"),
@@ -579,7 +590,10 @@ impl Project {
         let node = Node::new(
             name,
             NodeKind::Script(visioncore::ScriptNode {
-                code: "# Each input pin is a variable. End with a dictionary that has a value for\n# each output pin, for example {'total': a + b}.\n{}\n".to_owned(),
+                code:
+                    "# Each input pin is a variable. End with a dictionary that has a value for\n\
+                       # each output pin, for example {'total': a + b}.\n{}\n"
+                        .to_owned(),
                 ..visioncore::ScriptNode::default()
             }),
         );
@@ -906,7 +920,7 @@ impl Project {
             .get_mut(&block)
             .ok_or_else(|| EditError::Unknown("the function block".to_owned()))?;
         drop_pin_inside(&mut found.body, input, name);
-        let is_instance = |node: &Node| matches!(&node.kind, NodeKind::Block(instance) if instance.block == block);
+        let is_instance = |node: &Node| is_instance_of(node, block);
         if input {
             each_node_of_job_mut(&mut self.job, &mut |node| {
                 if is_instance(node) {
@@ -1428,7 +1442,8 @@ impl Project {
                 .tags
                 .get(&tag)
                 .ok_or_else(|| EditError::Unknown("the tag".to_owned()))?;
-            // An array tag takes a list and a tag of a user data type takes a record, as wires see them.
+            // An array tag takes a list and a tag of a user data type takes a record, as wires
+            // see them.
             if found.data_type.port_type(&self.job.types).as_ref() != Ok(&output_type) {
                 return Err(EditError::TagType {
                     tag: type_name_in(&found.data_type, &self.job.types),
@@ -1476,6 +1491,8 @@ impl Project {
                 if tool == "vision.acquire" {
                     project.set_param(id, "device", tool_api::ParamValue::Text("cam".to_owned()));
                 }
+                // The tools and ports named here exist and have the same types, so the wire and
+                // the write cannot be refused.
                 if let Some(before) = previous {
                     let _ = project.connect(before, "image", id, "image");
                 }

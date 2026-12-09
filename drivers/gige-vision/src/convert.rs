@@ -7,7 +7,8 @@ use viva_genicam::pfnc::PixelFormat as Pfnc;
 
 fn unsupported(format: Pfnc) -> DriverError {
     DriverError::Device(format!(
-        "the camera sends pixel format {} which VisionCraft cannot read yet (use Mono8, Mono10 to Mono16, RGB8, BGR8 or Bayer 8 or 16 bit)",
+        "the camera sends pixel format {} which VisionCraft cannot read yet (use Mono8, \
+         Mono10 to Mono16, RGB8, BGR8 or Bayer 8 or 16 bit)",
         format
             .name()
             .map_or_else(|| format!("code {:#x}", format.code()), str::to_owned)

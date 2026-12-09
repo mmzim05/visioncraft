@@ -69,6 +69,8 @@ struct Shared {
     values: Mutex<BTreeMap<String, Value>>,
     /// What the outside wrote and the runtime has not taken yet.
     pending: Mutex<BTreeMap<String, Value>>,
+    /// Why the last publish of values failed, if it did.
+    publish_error: Mutex<Option<String>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -203,6 +205,7 @@ impl OpcUaServer {
                 {
                     Ok(runtime) => runtime,
                     Err(error) => {
+                        // The starter has given up waiting for the server, so nobody reads this answer.
                         let _ = ready.send(Err(DriverError::Device(error.to_string())));
                         return;
                     }
@@ -214,6 +217,7 @@ impl OpcUaServer {
                 let (server, handle) = match built {
                     Ok(pair) => pair,
                     Err(error) => {
+                        // The starter has given up waiting for the server, so nobody reads this answer.
                         let _ = ready.send(Err(error));
                         return;
                     }
@@ -223,16 +227,20 @@ impl OpcUaServer {
                     handle.get_namespace_index(NAMESPACE),
                 );
                 let (Some(manager), Some(namespace)) = found else {
+                    // The starter has given up waiting for the server, so nobody reads this answer.
                     let _ = ready.send(Err(DriverError::Device(
                         "the node manager or its namespace is missing".to_owned(),
                     )));
                     return;
                 };
+                // The starter has given up waiting for the server, so nobody reads this answer.
                 let _ = ready.send(Ok((handle, manager, namespace)));
                 runtime.block_on(async move {
                     let Ok(listener) = tokio::net::TcpListener::from_std(socket) else {
                         return;
                     };
+                    // How it ended shows in the status: the finished thread reads as a stopped
+                    // server.
                     let _ = server.run_with(listener).await;
                 });
             })
@@ -244,6 +252,7 @@ impl OpcUaServer {
             shared: Arc::new(Shared {
                 values: Mutex::new(BTreeMap::new()),
                 pending: Mutex::new(BTreeMap::new()),
+                publish_error: Mutex::new(None),
             }),
             manager,
             handle,
@@ -272,6 +281,7 @@ impl Drop for OpcUaServer {
     fn drop(&mut self) {
         self.handle.cancel();
         if let Some(thread) = self.thread.take() {
+            // A server thread that panicked has nothing left to clean up.
             let _ = thread.join();
         }
     }
@@ -389,12 +399,15 @@ impl Link for OpcUaServer {
                     .map(|value| (self.node_of(path), values::to_variant(value)))
             })
             .collect();
-        let _ = self.manager.set_values(
+        let published = self.manager.set_values(
             self.handle.subscriptions(),
             nodes
                 .iter()
                 .map(|(id, variant)| (id, None, DataValue::new_now(variant.clone()))),
         );
+        *locked(&self.shared.publish_error) = published
+            .err()
+            .map(|code| format!("cannot publish the values: {code}"));
     }
 
     fn take_writes(&mut self) -> Vec<(String, Value)> {
@@ -404,6 +417,9 @@ impl Link for OpcUaServer {
     }
 
     fn status(&self) -> DeviceStatus {
+        if let Some(problem) = locked(&self.shared.publish_error).clone() {
+            return DeviceStatus::Disconnected(problem);
+        }
         match &self.thread {
             Some(thread) if !thread.is_finished() => DeviceStatus::Connected,
             _ => DeviceStatus::Disconnected("the server stopped".to_owned()),

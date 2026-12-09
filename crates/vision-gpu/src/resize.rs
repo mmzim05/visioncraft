@@ -11,7 +11,10 @@ const RESAMPLE: &str = r"
 @group(0) @binding(1) var<storage, read> spans: array<u32>;
 @group(0) @binding(2) var<storage, read> weights: array<f32>;
 @group(0) @binding(3) var<storage, read_write> dst: array<f32>;
-struct Params { src_width: u32, src_height: u32, dst_width: u32, dst_height: u32, channels: u32, vertical: u32, round: u32 }
+struct Params {
+    src_width: u32, src_height: u32, dst_width: u32, dst_height: u32,
+    channels: u32, vertical: u32, round: u32,
+}
 @group(0) @binding(4) var<uniform> p: Params;
 
 @compute @workgroup_size(64)

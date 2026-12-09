@@ -320,6 +320,8 @@ enum Action {
 struct State {
     cursor: Option<CellPos>,
     moving: Option<NodeId>,
+    /// Why the last change was refused.
+    message: Option<String>,
 }
 
 fn cell_rect(origin: Pos2, at: CellPos) -> Rect {
@@ -343,6 +345,9 @@ pub fn show(
     let mut state: State = ui.data_mut(|data| data.get_temp(key)).unwrap_or_default();
     let mut action = None;
     bar(ui, project, &state, &mut action);
+    if let Some(message) = &state.message {
+        ui.colored_label(Color32::LIGHT_RED, message);
+    }
     ui.separator();
 
     let extent = project.sheet.extent().unwrap_or(CellPos::new(0, 0));
@@ -612,21 +617,25 @@ fn apply(project: &mut Project, state: &mut State, selected: &mut Option<NodeId>
         return;
     };
     match action {
-        Action::AddTool(tool) => {
-            if let Ok(id) = project.sheet_add_tool(&tool, at) {
-                *selected = Some(id);
-            }
-        }
-        Action::AddCalculation => {
-            if let Ok(id) = project.sheet_add_tool("vision.math", at) {
-                *selected = Some(id);
-            }
-        }
+        Action::AddTool(tool) => match project.sheet_add_tool(&tool, at) {
+            Ok(id) => *selected = Some(id),
+            Err(error) => state.message = Some(error.to_string()),
+        },
+        Action::AddCalculation => match project.sheet_add_tool("vision.math", at) {
+            Ok(id) => *selected = Some(id),
+            Err(error) => state.message = Some(error.to_string()),
+        },
         Action::AddReadout(node, output) => {
-            let _ = project.sheet_add_readout(node, &output, at);
+            state.message = project
+                .sheet_add_readout(node, &output, at)
+                .err()
+                .map(|error| error.to_string());
         }
         Action::Wire(from, output, to, input) => {
-            let _ = project.connect(from, &output, to, &input);
+            state.message = project
+                .connect(from, &output, to, &input)
+                .err()
+                .map(|error| error.to_string());
         }
         Action::Unwire(node, input) => project.disconnect(node, &input),
         Action::RemoveNode(node) => {

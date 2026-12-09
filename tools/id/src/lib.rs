@@ -35,9 +35,17 @@ fn descriptor() -> Descriptor {
         version: 1,
         name: "ID (barcodes and 2D codes)".to_owned(),
         category: "Locate".to_owned(),
-        keywords: ["barcode", "qr", "data matrix", "datamatrix", "code 128", "read code", "scan"]
-            .map(str::to_owned)
-            .to_vec(),
+        keywords: [
+            "barcode",
+            "qr",
+            "data matrix",
+            "datamatrix",
+            "code 128",
+            "read code",
+            "scan",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![
             PortSpec::required("found", PortType::Bool),
@@ -51,7 +59,9 @@ fn descriptor() -> Descriptor {
             ParamSpec {
                 name: "format".to_owned(),
                 label: "Code type".to_owned(),
-                kind: ParamKind::Choice { options: FORMATS.iter().map(|(name, _)| (*name).to_owned()).collect() },
+                kind: ParamKind::Choice {
+                    options: FORMATS.iter().map(|(name, _)| (*name).to_owned()).collect(),
+                },
                 default: ParamValue::Choice("any".to_owned()),
             },
             ParamSpec {
@@ -62,11 +72,21 @@ fn descriptor() -> Descriptor {
             },
         ],
         sheet: vec![
-            SheetCell { output: "found".to_owned(), label: "Found".to_owned(), dx: 1, dy: 0 },
-            SheetCell { output: "text".to_owned(), label: "Text".to_owned(), dx: 1, dy: 1 },
+            SheetCell {
+                output: "found".to_owned(),
+                label: "Found".to_owned(),
+                dx: 1,
+                dy: 0,
+            },
+            SheetCell {
+                output: "text".to_owned(),
+                label: "Text".to_owned(),
+                dx: 1,
+                dy: 1,
+            },
         ],
-        changelog: "First version, built on rxing. text, format and position describe the first \\
-                    code; texts lists all of them when 'read every code' is on. Finding no code is \\
+        changelog: "First version, built on rxing. text, format and position describe the first \
+                    code; texts lists all of them when 'read every code' is on. Finding no code is \
                     a result (found is false), not a failure."
             .to_owned(),
     }

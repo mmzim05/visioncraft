@@ -76,7 +76,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
     let i = gid.y * (groups.x * 64u) + gid.x;
     if (i >= p.count) { return; }
     let above = src[i] > p.level;
-    if (p.invert == 1u) { dst[i] = select(255.0, 0.0, above); } else { dst[i] = select(0.0, 255.0, above); }
+    if (p.invert == 1u) {
+        dst[i] = select(255.0, 0.0, above);
+    } else {
+        dst[i] = select(0.0, 255.0, above);
+    }
 }
 ";
 
@@ -260,7 +264,9 @@ const CONVOLVE: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read> weights: array<f32>;
 @group(0) @binding(2) var<storage, read_write> dst: array<f32>;
-struct Params { width: u32, height: u32, kw: u32, kh: u32, divisor: f32, offset: f32, absolute: u32 }
+struct Params {
+    width: u32, height: u32, kw: u32, kh: u32, divisor: f32, offset: f32, absolute: u32,
+}
 @group(0) @binding(3) var<uniform> p: Params;
 
 @compute @workgroup_size(64)
@@ -349,7 +355,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 const CONVERT: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
-struct Params { pixels: u32, in_channels: u32, in_divisor: f32, in_clamp: u32, out_channels: u32, out_scale: f32, out_cut: u32 }
+struct Params {
+    pixels: u32, in_channels: u32, in_divisor: f32, in_clamp: u32,
+    out_channels: u32, out_scale: f32, out_cut: u32,
+}
 @group(0) @binding(2) var<uniform> p: Params;
 
 fn unit(v: f32) -> f32 {

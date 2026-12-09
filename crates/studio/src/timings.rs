@@ -44,7 +44,8 @@ fn maximum(window: &VecDeque<f64>) -> f64 {
 
 impl Timings {
     /// Takes the report of a scan. A node is known by its path: the folders and function block
-    /// instances it is inside, then the node, so each instance of a function block has its own times.
+    /// instances it is inside, then the node, so each instance of a function block has its own
+    /// times.
     pub fn record(&mut self, report: &ScanReport) {
         push(&mut self.scan_ms, milliseconds(report.duration));
         for node in &report.nodes {
@@ -138,7 +139,8 @@ impl Timings {
         let mean = average(&self.scan_ms);
         let rate = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
         ui.label(format!(
-            "Scan: {mean:.1} ms on average, {:.1} ms at most over the last {} scan(s), {rate:.0} scans a second",
+            "Scan: {mean:.1} ms on average, {:.1} ms at most over the last {} scan(s), \
+             {rate:.0} scans a second",
             maximum(&self.scan_ms),
             self.scan_ms.len()
         ));

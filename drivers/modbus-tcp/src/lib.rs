@@ -1,7 +1,8 @@
 //! The Modbus TCP server driver: shares tags with a PLC.
 //!
 //! The runtime is the server (the "slave"): the PLC reads the results from registers and coils and
-//! can write the tags the user marked writable, for example a bit that starts a scan. Which tag sits
+//! can write the tags the user marked writable, for example a bit that starts a scan. Which tag
+//! sits
 //! at which address is part of the runtime's configuration, so the same program runs on systems
 //! with other addresses. Modbus has no login, so the server listens on the loopback address
 //! unless the user chooses another one.
@@ -207,6 +208,8 @@ impl ModbusServer {
                             Ok(Some(Session::new(&served)))
                         }))
                     };
+                    // How the server ended shows in the status: the finished thread reads as a
+                    // stopped server.
                     let _ = Server::new(listener)
                         .serve_until(&on_connected, |_| {}, async move {
                             let _ = stopped.await;
@@ -238,9 +241,11 @@ impl ModbusServer {
 impl Drop for ModbusServer {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
+            // The server may have stopped by itself, and then nobody hears the stop.
             let _ = stop.send(());
         }
         if let Some(thread) = self.thread.take() {
+            // A server thread that panicked has nothing left to clean up.
             let _ = thread.join();
         }
     }

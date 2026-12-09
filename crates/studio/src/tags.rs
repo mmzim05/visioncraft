@@ -56,7 +56,10 @@ pub fn show(ui: &mut Ui, project: &mut Project, values: &BTreeMap<TagId, Value>)
         project.add_tag(&name, PortType::Integer(IntKind::DInt));
     }
     if project.job.tags.tags.is_empty() {
-        ui.weak("No tags yet. A tool writes its outputs to tags, and tags are how the outside world sees the results.");
+        ui.weak(
+            "No tags yet. A tool writes its outputs to tags, and tags are how the outside \
+             world sees the results.",
+        );
         return;
     }
     let mut remove = None;

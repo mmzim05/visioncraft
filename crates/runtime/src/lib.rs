@@ -259,7 +259,8 @@ impl Runtime {
             (
                 State::Deactivated,
                 Some(format!(
-                    "the runtime crashed ({} report(s) in {}): it started deactivated; acknowledge the reports to let the boot state apply again",
+                    "the runtime crashed ({} report(s) in {}): it started deactivated; \
+                     acknowledge the reports to let the boot state apply again",
                     crashes.len(),
                     config.data_dir.join("crashes").display()
                 )),
@@ -581,8 +582,10 @@ impl Runtime {
 
 impl Drop for Runtime {
     fn drop(&mut self) {
+        // The scan thread may have ended already, and then there is nothing to tell.
         let _ = self.commands.send(Command::Shutdown);
         if let Some(thread) = self.thread.take() {
+            // A scan thread that panicked has left a crash report: nothing more to do here.
             let _ = thread.join();
         }
     }
@@ -628,6 +631,30 @@ fn save_devices(data_dir: &std::path::Path, devices: &DevicesConfig) -> std::io:
     std::fs::rename(&temporary, path)
 }
 
+/// Saves the retentive tag values. A failure is lost data after a restart, so it goes to standard
+/// error, which the service manager collects, once for each different reason: `last_error` keeps
+/// the reason, and a save that works clears it.
+fn save_retentive(
+    path: &std::path::Path,
+    job: &Job,
+    values: &visioncore::TagSnapshot,
+    last_error: &mut Option<String>,
+) {
+    match retentive::save(path, job, values) {
+        Ok(_) => *last_error = None,
+        Err(error) => {
+            let text = error.to_string();
+            if last_error.as_deref() != Some(text.as_str()) {
+                eprintln!(
+                    "visioncraft-runtime: cannot save the retentive values to {}: {text}",
+                    path.display()
+                );
+                *last_error = Some(text);
+            }
+        }
+    }
+}
+
 /// The scan thread: waits for a program, then serves it until another program or a shutdown.
 fn scan_thread(
     inbox: &Receiver<Command>,
@@ -648,14 +675,17 @@ fn scan_thread(
             None => match inbox.recv() {
                 Ok(Command::Load(program, done)) => (program, done),
                 Ok(Command::Scan(reply)) => {
+                    // A caller that gave up waiting is no longer there to read the answer.
                     let _ = reply.send(Err(RuntimeError::NoProgram));
                     continue;
                 }
                 Ok(Command::SetTag(_, _, reply)) => {
+                    // A caller that gave up waiting is no longer there to read the answer.
                     let _ = reply.send(Err(RuntimeError::NoProgram));
                     continue;
                 }
                 Ok(Command::Reconfigured(done)) => {
+                    // A caller that gave up waiting is no longer there to read the answer.
                     let _ = done.send(());
                     continue;
                 }
@@ -687,6 +717,7 @@ fn scan_thread(
                 .collect();
             shared.frame = None;
         }
+        // A caller that gave up waiting is no longer there to read the answer.
         let _ = done.send(());
         // A change of devices restarts the program with them, keeping its tag values.
         let exit = loop {
@@ -706,18 +737,20 @@ fn scan_thread(
             );
             match exit {
                 Exit::Reconfigured(done) => {
+                    // A caller that gave up waiting is no longer there to read the answer.
                     let _ = done.send(());
                 }
                 other => break other,
             }
         };
         // Whatever ends this program (a new one, a shutdown), its retentive values are kept.
-        let _ = retentive::save(retentive_path, &job, tags.snapshot());
+        save_retentive(retentive_path, &job, tags.snapshot(), &mut None);
         kept = Some((job, tags.snapshot().clone()));
         match exit {
             Exit::Reload(program, done) => next = Some((program, done)),
             // The loop above handles a reconfiguration, so it never ends the program.
             Exit::Reconfigured(done) => {
+                // A caller that gave up waiting is no longer there to read the answer.
                 let _ = done.send(());
             }
             Exit::Shutdown => return,
@@ -807,6 +840,8 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
     let has_links = !locked(links).is_empty();
     let mut scans = 0_u64;
     let mut last_saved = std::time::Instant::now();
+    // The last reason saving the retentive values failed, so a failing disk is said once.
+    let mut save_error: Option<String> = None;
     let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
@@ -884,7 +919,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
         let now = std::time::Instant::now();
         // Retentive values reach the disk at least once a second while scans change them.
         if last_saved.elapsed() >= std::time::Duration::from_secs(1) {
-            let _ = retentive::save(retentive_path, job, tags.snapshot());
+            save_retentive(retentive_path, job, tags.snapshot(), &mut save_error);
             last_saved = now;
         }
         // The heartbeat has a timer of its own: it must tick when scans are far apart.
@@ -965,6 +1000,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
             Command::Load(program, done) => return Exit::Reload(program, done),
             Command::Reconfigured(done) => return Exit::Reconfigured(done),
             Command::Scan(reply) => {
+                // A caller that gave up waiting is no longer there to read the answer.
                 let _ = reply.send(Ok(run_scan(tags, &mut scans)));
             }
             Command::SetTag(id, value, reply) => {

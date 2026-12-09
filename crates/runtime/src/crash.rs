@@ -60,7 +60,8 @@ pub fn write_report(data_dir: &Path, info: &CrashInfo) -> std::io::Result<PathBu
     std::fs::create_dir_all(&folder)?;
     let path = folder.join(format!("crash-{}.txt", info.when));
     let text = format!(
-        "VisionCraft runtime {} crashed\nwhen (Unix seconds): {}\nthread: {}\nmessage: {}\nlocation: {}\nwhile: {}\n\nbacktrace:\n{}\n",
+        "VisionCraft runtime {} crashed\nwhen (Unix seconds): {}\nthread: {}\nmessage: {}\n\
+         location: {}\nwhile: {}\n\nbacktrace:\n{}\n",
         info.version,
         info.when,
         info.thread,

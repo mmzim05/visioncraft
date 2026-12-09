@@ -44,10 +44,10 @@ fn descriptor() -> Descriptor {
             dx: 1,
             dy: 0,
         }],
-        changelog: "First version. Least squares line (any direction), circle and ellipse. Only the output \
-                    for the chosen shape is set. The ellipse needs five points. rms is the root \
-                    mean square distance of the points from the shape (first-order distance for \
-                    the ellipse)."
+        changelog: "First version. Least squares line (any direction), circle and ellipse. Only \
+                    the output for the chosen shape is set. The ellipse needs five points. rms is \
+                    the root mean square distance of the points from the shape (first-order \
+                    distance for the ellipse)."
             .to_owned(),
     }
 }

@@ -24,7 +24,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 const CROP: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<f32>;
-struct Params { src_width: u32, channels: u32, left: u32, top: u32, dst_width: u32, dst_height: u32 }
+struct Params {
+    src_width: u32, channels: u32, left: u32, top: u32, dst_width: u32, dst_height: u32,
+}
 @group(0) @binding(2) var<uniform> p: Params;
 
 @compute @workgroup_size(64)

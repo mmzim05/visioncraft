@@ -173,8 +173,9 @@ pub fn check(manifest_dir: &str, name: &str, image: &Image) -> Result<(), String
         .filter(|(a, b)| a != b)
         .count();
     Err(format!(
-        "{name}: the image differs from {} ({width}x{height} against {stored_width}x{stored_height}, {differing} bytes differ). \
-         The new image is in {}. If the change is right, run again with UPDATE_GOLDEN=1.",
+        "{name}: the image differs from {} ({width}x{height} against \
+         {stored_width}x{stored_height}, {differing} bytes differ). The new image is in {}. \
+         If the change is right, run again with UPDATE_GOLDEN=1.",
         golden.display(),
         actual.display()
     ))
@@ -205,7 +206,8 @@ fn to_png_parts(image: &Image) -> Result<(u32, u32, ColorType, Vec<u8>), String>
             data.iter().flat_map(|v| v.to_ne_bytes()).collect(),
         )),
         _ => Err(format!(
-            "golden images support 8-bit mono, RGB and RGBA and 16-bit mono, not {} samples with {:?}",
+            "golden images support 8-bit mono, RGB and RGBA and 16-bit mono, not {} samples \
+             with {:?}",
             match image.format().sample() {
                 SampleType::U8 => "8-bit",
                 SampleType::U16 => "16-bit",

@@ -128,6 +128,7 @@ enum Action {
 /// Draws the section: a button to add a data type, and each type with its members.
 pub fn show(ui: &mut Ui, project: &mut Project) {
     let mut action = None;
+    crate::properties::show_note(ui, "data-types");
     let problems = project.data_type_problems();
     egui::CollapsingHeader::new("Data types")
         .id_salt("data-types")
@@ -246,10 +247,10 @@ pub fn show(ui: &mut Ui, project: &mut Project) {
             project.add_data_type(&name);
         }
         Some(Action::Remove(id)) => {
-            let _ = project.remove_data_type(id);
+            crate::properties::note(ui, "data-types", project.remove_data_type(id));
         }
         Some(Action::AddMember(id)) => {
-            let _ = project.add_member(id);
+            crate::properties::note(ui, "data-types", project.add_member(id));
         }
         Some(Action::RemoveMember(id, index)) => {
             if let Some(definition) = project.job.types.get_mut(&id)

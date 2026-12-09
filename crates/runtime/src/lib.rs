@@ -280,6 +280,7 @@ impl Runtime {
             let settings = ScanSettings {
                 retentive_path: config.data_dir.join("retentive.json"),
                 device_budget: config.device_budget,
+                scripts: scripting::MontyEngine::new(),
             };
             std::thread::Builder::new()
                 .name("scan".to_owned())
@@ -762,6 +763,8 @@ struct ScanSettings {
     retentive_path: std::path::PathBuf,
     /// The byte budget of the images a scan keeps on the GPU.
     device_budget: u64,
+    /// Runs the scripts of script nodes.
+    scripts: scripting::MontyEngine,
 }
 
 /// Runs one program: scans on request, and back to back while continuous scanning is on and the
@@ -779,6 +782,7 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
     let retentive_path = settings.retentive_path.as_path();
     let mut executor = Executor::new(job, tools)
         .with_environment(devices)
+        .with_script_engine(&settings.scripts)
         .with_device_budget(settings.device_budget);
     // The protocol links learn which of their mapped tags this program has, and with which types.
     let names: BTreeMap<String, TagId> = job

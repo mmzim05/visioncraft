@@ -19,6 +19,22 @@ impl Project {
     /// The readouts a tool's descriptor asks for: output, label and place relative to the function
     /// cell.
     fn default_readouts(&self, node: &visioncore::Node) -> Vec<(String, String, i32, i32)> {
+        if let NodeKind::Script(script) = &node.kind {
+            return script
+                .output_pins
+                .iter()
+                .filter(|pin| pin.port_type != PortType::Image)
+                .enumerate()
+                .map(|(row, pin)| {
+                    (
+                        pin.name.clone(),
+                        pin.name.clone(),
+                        1,
+                        i32::try_from(row).unwrap_or(0),
+                    )
+                })
+                .collect();
+        }
         let NodeKind::Tool(_) = &node.kind else {
             return Vec::new();
         };
@@ -554,6 +570,7 @@ fn function_actions(ui: &mut Ui, project: &Project, id: NodeId, action: &mut Opt
                     NodeKind::Tool(tool) => tool.inputs.get(&input),
                     NodeKind::Folder(folder) => folder.inputs.get(&input),
                     NodeKind::Block(block) => block.inputs.get(&input),
+                    NodeKind::Script(script) => script.inputs.get(&input),
                 };
                 if let Some(Binding::Wire { node: from, output }) = wired {
                     let source = project

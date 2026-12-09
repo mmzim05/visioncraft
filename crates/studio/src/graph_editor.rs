@@ -119,6 +119,7 @@ impl GraphEditor {
                 NodeKind::Tool(tool) => &tool.inputs,
                 NodeKind::Folder(folder) => &folder.inputs,
                 NodeKind::Block(block) => &block.inputs,
+                NodeKind::Script(script) => &script.inputs,
             };
             for (input, binding) in inputs {
                 match binding {
@@ -674,6 +675,11 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
     }
 
     fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, snarl: &mut Snarl<NodeId>) {
+        if ui.button("Add a script").clicked() {
+            let node = self.project.add_script("Script");
+            snarl.insert_node(pos, node);
+            ui.close();
+        }
         if ui.button("Add a folder").clicked() {
             let node = self.project.add_folder("Folder");
             snarl.insert_node(pos, node);

@@ -100,6 +100,11 @@ fn output_pins<'a>(
             .iter()
             .map(|pin| (pin.name.as_str(), pin.port_type.clone()))
             .collect(),
+        NodeKind::Script(script) => script
+            .output_pins
+            .iter()
+            .map(|pin| (pin.name.as_str(), pin.port_type.clone()))
+            .collect(),
     }
 }
 
@@ -259,6 +264,14 @@ impl Checker<'_> {
             NodeKind::Folder(folder) => {
                 self.pin_inputs(node, graph, pins, &folder.inputs, &folder.body.inputs);
                 self.subgraph(&folder.body, id);
+            }
+            NodeKind::Script(script) => {
+                for problem in
+                    crate::script::script_pin_problems(&script.input_pins, &script.output_pins)
+                {
+                    self.problem(id, format!("'{}': {problem}", node.name));
+                }
+                self.pin_inputs(node, graph, pins, &script.inputs, &script.input_pins);
             }
         }
     }
@@ -524,7 +537,7 @@ impl Checker<'_> {
                 match &node.kind {
                     NodeKind::Block(instance) => found.push(instance.block),
                     NodeKind::Folder(folder) => collect(&folder.body.graph, found),
-                    NodeKind::Tool(_) => {}
+                    NodeKind::Tool(_) | NodeKind::Script(_) => {}
                 }
             }
         }

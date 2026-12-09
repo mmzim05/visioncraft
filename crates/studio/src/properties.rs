@@ -31,6 +31,10 @@ pub fn show(
         show_folder(ui, project, id, timings);
         return;
     }
+    if matches!(node.kind, NodeKind::Script(_)) {
+        show_script(ui, project, id, timings);
+        return;
+    }
     if let NodeKind::Block(instance) = &node.kind {
         let block = instance.block;
         show_block_instance(ui, project, id, block);
@@ -110,6 +114,7 @@ pub fn show(
 enum PinOwner {
     Folder(NodeId),
     Block(visioncore::BlockId),
+    Script(NodeId),
 }
 
 /// The properties of a folder: its name, its pins and where its outputs are written.
@@ -223,6 +228,7 @@ fn pins_section(
         let _ = match owner {
             PinOwner::Folder(id) => project.remove_pin(id, input, &name),
             PinOwner::Block(id) => project.remove_block_pin(id, input, &name),
+            PinOwner::Script(id) => project.remove_script_pin(id, input, &name),
         };
     }
     new_pin(ui, project, owner);
@@ -235,17 +241,31 @@ fn new_pin(ui: &mut Ui, project: &mut Project, owner: PinOwner) {
         name: String,
         input: bool,
         type_index: usize,
+        /// Why the last pin was refused.
+        problem: Option<String>,
     }
     let salt = match owner {
         PinOwner::Folder(id) => format!("folder-{id}"),
         PinOwner::Block(id) => format!("block-{id}"),
+        PinOwner::Script(id) => format!("script-{id}"),
     };
     let key = ui.make_persistent_id(("new-pin", &salt));
     let mut form: Form = ui.data_mut(|data| data.get_temp(key)).unwrap_or(Form {
         input: true,
         ..Form::default()
     });
-    let types = crate::tags::pin_types();
+    let mut types = crate::tags::pin_types();
+    if matches!(owner, PinOwner::Script(_)) {
+        // A script cannot take an image, but it reads lists of what the tools find.
+        types.retain(visioncore::script_pin_type_ok);
+        types.extend([
+            PortType::Blob,
+            PortType::List(Box::new(PortType::Blob)),
+            PortType::List(Box::new(PortType::Point)),
+            PortType::List(Box::new(PortType::LReal)),
+            PortType::List(Box::new(PortType::Integer(tool_api::IntKind::DInt))),
+        ]);
+    }
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         let label = ui.label("New pin name").id;
@@ -274,13 +294,106 @@ fn new_pin(ui: &mut Ui, project: &mut Project, owner: PinOwner) {
             let added = match owner {
                 PinOwner::Folder(id) => project.add_pin(id, form.input, &form.name, port_type),
                 PinOwner::Block(id) => project.add_block_pin(id, form.input, &form.name, port_type),
+                PinOwner::Script(id) => {
+                    project.add_script_pin(id, form.input, &form.name, port_type)
+                }
             };
-            if added.is_ok() {
-                form.name.clear();
+            match added {
+                Ok(()) => {
+                    form.name.clear();
+                    form.problem = None;
+                }
+                Err(error) => form.problem = Some(error.to_string()),
             }
         }
     });
+    if let Some(problem) = &form.problem {
+        ui.colored_label(egui::Color32::LIGHT_RED, problem);
+    }
     ui.data_mut(|data| data.insert_temp(key, form));
+}
+
+/// The properties of a script node: its name, the script, its pins and where its outputs go.
+fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::Timings) {
+    ui.heading("Script");
+    ui.weak("Python. Each input pin is a variable. End with a dictionary with a value for each output pin.");
+    node_settings(ui, project, id);
+    if let Some(timing) = timings.at(project.scope(), project.open_block().is_some(), &id)
+        && let visioncore::NodeStatus::Failed(message) = &timing.status
+    {
+        ui.colored_label(
+            crate::timings::status_color(&timing.status),
+            format!("Failed in the last run: {message}"),
+        );
+    }
+    ui.separator();
+    ui.strong("Script");
+    let Some((mut code, names)) =
+        project
+            .graph()
+            .nodes
+            .get(&id)
+            .and_then(|node| match &node.kind {
+                NodeKind::Script(script) => Some((
+                    script.code.clone(),
+                    script
+                        .input_pins
+                        .iter()
+                        .map(|pin| pin.name.clone())
+                        .collect::<Vec<_>>(),
+                )),
+                _ => None,
+            })
+    else {
+        return;
+    };
+    let label = ui.label("Script text").id;
+    let edited = ui
+        .add(
+            egui::TextEdit::multiline(&mut code)
+                .code_editor()
+                .desired_rows(10)
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label)
+        .changed();
+    if edited {
+        let _ = project.set_script_code(id, &code);
+    }
+    // Whether it compiles, checked again when the text or the input names change.
+    let key = ui.make_persistent_id(("script-check", id));
+    let wanted = (code.clone(), names.clone());
+    /// A script and its input names, with whether it compiled.
+    type Checked = ((String, Vec<String>), Result<(), String>);
+    let mut checked: Option<Checked> = ui.data_mut(|data| data.get_temp(key));
+    if checked.as_ref().map(|(seen, _)| seen) != Some(&wanted) {
+        let result = visioncore::ScriptEngine::check(&scripting::MontyEngine::new(), &code, &names);
+        checked = Some((wanted, result));
+    }
+    match checked.as_ref().map(|(_, result)| result) {
+        Some(Err(problem)) => {
+            ui.colored_label(egui::Color32::LIGHT_RED, problem);
+        }
+        _ => {
+            ui.colored_label(
+                egui::Color32::from_rgb(0x4c, 0xd9, 0x64),
+                "The script compiles.",
+            );
+        }
+    }
+    ui.data_mut(|data| data.insert_temp(key, checked));
+    ui.separator();
+    ui.strong("Pins");
+    let Some(ports) = project
+        .graph()
+        .nodes
+        .get(&id)
+        .and_then(|node| project.ports_of(node))
+    else {
+        return;
+    };
+    pins_section(ui, project, PinOwner::Script(id), &ports);
+    writes_section(ui, project, id, &ports.outputs);
 }
 
 /// The name of the node and whether it runs. A disabled node does not run and holds its last

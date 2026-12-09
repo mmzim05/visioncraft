@@ -8,6 +8,7 @@ mod graph;
 mod id;
 mod job;
 mod layout;
+mod script;
 mod sheet;
 mod tags;
 mod types;
@@ -19,7 +20,7 @@ pub use executor::{
 };
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,
-    NodeKind, ParamBinding, Pin, Subgraph, ToolNode, Trigger,
+    NodeKind, ParamBinding, Pin, ScriptNode, Subgraph, ToolNode, Trigger,
 };
 pub use id::{
     BlockId, BlockMark, DataTypeId, DataTypeMark, FolderId, FolderMark, Id, IdError, NodeId,
@@ -27,6 +28,7 @@ pub use id::{
 };
 pub use job::{JobError, SCHEMA_VERSION};
 pub use layout::{LAYOUT_SCHEMA_VERSION, NodeLayout, NodePosition};
+pub use script::{ScriptEngine, ScriptRequest, script_pin_problems, script_pin_type_ok};
 pub use sheet::{CellPos, Readout, SHEET_SCHEMA_VERSION, Sheet, column_name};
 pub use tags::{StoreError, Tag, TagFolder, TagStore, TagTable, carry_over, system};
 pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};

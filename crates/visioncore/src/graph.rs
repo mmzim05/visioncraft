@@ -132,6 +132,20 @@ pub struct FolderNode {
     pub body: Subgraph,
 }
 
+/// A node that runs a Python script. Each input pin is a variable of the script, which ends
+/// with a dictionary that has a value for each output pin.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScriptNode {
+    /// The input pins. Their names are the variables the script sees.
+    pub input_pins: Vec<Pin>,
+    /// The output pins the script fills.
+    pub output_pins: Vec<Pin>,
+    /// Input bindings by pin name.
+    pub inputs: BTreeMap<String, InputBinding>,
+    /// The script.
+    pub code: String,
+}
+
 /// What a node does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum NodeKind {
@@ -141,6 +155,8 @@ pub enum NodeKind {
     Block(BlockNode),
     /// A folder of nodes.
     Folder(FolderNode),
+    /// A script.
+    Script(ScriptNode),
 }
 
 /// One node of a graph.
@@ -179,6 +195,7 @@ impl Node {
             }
             NodeKind::Block(instance) => sources.extend(instance.inputs.values().filter_map(wire)),
             NodeKind::Folder(folder) => sources.extend(folder.inputs.values().filter_map(wire)),
+            NodeKind::Script(script) => sources.extend(script.inputs.values().filter_map(wire)),
         }
         sources
     }

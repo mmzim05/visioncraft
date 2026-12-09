@@ -833,6 +833,18 @@ result cells, moving, deleting) and `tests/files.rs` (the sheet file). Not done:
 the mouse, cell references typed into parameters, folders and blocks in the sheet (only the top
 level shows), a sheet cell for the node editor's selection, copy and paste of cells.
 
+## Script nodes (#20)
+
+Done as described in [SCRIPTING.md](SCRIPTING.md): `visioncore::NodeKind::Script` with its pins,
+the `ScriptEngine` trait and validation; the executor runs a script node (inputs read like a tool's,
+the result cached for the same inputs, failures as failed nodes); `crates/scripting` runs them on
+Monty 1.7.0 (pinned with `=`) with a 50 ms limit, no files, network or system access, and the value
+conversion; the runtime links it; the studio edits it (script text, compile check, pins, canvas menu).
+`deny.toml` allows `Python-2.0.1`, `Apache-2.0 WITH LLVM-exception`, `BlueOak-1.0.0` and
+`Unicode-DFS-2016` for Monty and its dependencies. The aarch64 build of Monty needs the C
+compiler CI already installs for `ring`: not yet seen to pass in CI. Not done: see SCRIPTING.md
+(static state, worker processes, per-node limits).
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -854,8 +866,7 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
 3. **Spreadsheet editor (#19), second part.** The first part is done (see Spreadsheet in the studio).
    Folders, function blocks, grouping, sharing blocks and the data type editor are done too.
-4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
-   `visioncore`, the executor, validation and a code editor in the properties pane.
+4. **Script node follow-ups** (#20): static state, worker processes (`monty-pool`), per-node limits.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for
    aborts, packages (the systemd unit and the GPU cache setting are done), log output, operator page checked in a
    browser (never tried: the self-signed certificate blocks the automation browser).

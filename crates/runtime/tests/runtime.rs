@@ -755,3 +755,66 @@ fn a_manual_scan_stops_at_breakpoints_and_steps_and_an_activated_runtime_never_w
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestResult {
+    let folder = recording("script")?;
+    let runtime = runtime(&folder, "script", GpuChoice::Off)?;
+    let mut job = Job::new("script");
+    let tag = Tag {
+        id: TagId::new(),
+        name: "Sum".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::LReal),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let tag_id = tag.id;
+    job.tags.tags.insert(tag.id, tag);
+    let pin = |name: &str| visioncore::Pin {
+        name: name.to_owned(),
+        port_type: PortType::LReal,
+    };
+    let mut script = Node::new(
+        "Add up",
+        NodeKind::Script(visioncore::ScriptNode {
+            input_pins: vec![pin("a"), pin("b")],
+            output_pins: vec![pin("sum")],
+            inputs: BTreeMap::from([
+                ("a".to_owned(), Binding::Literal(Value::LReal(3.0))),
+                ("b".to_owned(), Binding::Literal(Value::LReal(4.5))),
+            ]),
+            code: "{'sum': a + b}".to_owned(),
+        }),
+    );
+    script.writes.insert("sum".to_owned(), tag_id);
+    job.graph.add(script);
+    deploy(&runtime, &job, true)?;
+    let report = runtime.scan_now()?;
+    assert_eq!(report.failed_nodes, 0, "{:?}", report.first_failure);
+    assert_eq!(runtime.tag(&tag_id), Some(Value::LReal(7.5)));
+    // The result cell shows it as text.
+    assert_eq!(
+        report.nodes[0].shown.get("sum").map(String::as_str),
+        Some("7.500000")
+    );
+
+    // A script that fails fails its node with the reason, and the runtime goes on.
+    let mut broken = job.clone();
+    if let Some(node) = broken.graph.nodes.values_mut().next()
+        && let NodeKind::Script(script) = &mut node.kind
+    {
+        script.code = "{'sum': 1 / 0}".to_owned();
+    }
+    deploy(&runtime, &broken, true)?;
+    let report = runtime.scan_now()?;
+    assert_eq!(report.failed_nodes, 1);
+    assert!(
+        report
+            .first_failure
+            .is_some_and(|(_, message)| message.contains("ZeroDivisionError")),
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

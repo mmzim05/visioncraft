@@ -27,6 +27,7 @@ driver-file-camera = { path = "../../drivers/file-camera" }
 package.workspace = true
 runtime.workspace = true
 runtime-client = { path = "../runtime-client" }
+scripting = { path = "../scripting" }
 serde.workspace = true
 thiserror.workspace = true
 visioncore.workspace = true

@@ -1034,3 +1034,81 @@ fn route_tag(project: &Project, name: &str) -> Result<visioncore::TagId, EditErr
         .map(|tag| tag.id)
         .ok_or_else(|| EditError::Unknown(name.to_owned()))
 }
+
+/// Runs the program once with the script engine and gives what it wrote to `tag`.
+fn written_with_scripts(project: &Project, tag: visioncore::TagId) -> Option<tool_api::Value> {
+    let engine = scripting::MontyEngine::new();
+    let mut executor =
+        visioncore::Executor::new(&project.job, &project.tools).with_script_engine(&engine);
+    let summary = executor.scan(
+        &visioncore::TagSnapshot::new(),
+        visioncore::ScanOptions::default(),
+        &mut |_| {},
+    );
+    assert_eq!(summary.failed_nodes, 0, "{:?}", summary.first_failure);
+    summary.writes.get(&tag).cloned()
+}
+
+#[test]
+fn a_script_node_has_pins_a_script_and_wires_like_any_node() -> Result<(), EditError> {
+    use tool_api::PortType;
+    let mut project = Project::new();
+    let seven = project.add_tool("vision.math")?;
+    literal(&mut project, seven, "a", 3.0);
+    literal(&mut project, seven, "b", 4.0);
+    let script = project.add_script("Triple");
+    project.add_script_pin(script, true, "x", PortType::LReal)?;
+    project.add_script_pin(script, false, "y", PortType::LReal)?;
+    project.set_script_code(script, "{'y': x * 3}")?;
+    project.connect(seven, "result", script, "x")?;
+    let tag = project.add_tag("Out", PortType::LReal);
+    project.set_write(script, "y", Some(tag))?;
+    assert!(
+        visioncore::validate(&project.job, &project.tools).is_empty(),
+        "{:?}",
+        visioncore::validate(&project.job, &project.tools)
+    );
+    assert_eq!(
+        written_with_scripts(&project, tag),
+        Some(tool_api::Value::LReal(21.0))
+    );
+
+    // Pins a script cannot use are refused with the reason.
+    for (input, name, port_type) in [
+        (true, "x", PortType::LReal),
+        (false, "x", PortType::LReal),
+        (true, "2fast", PortType::LReal),
+        (true, "", PortType::LReal),
+        (true, "picture", PortType::Image),
+        (false, "blob", PortType::Blob),
+    ] {
+        assert!(
+            matches!(
+                project.add_script_pin(script, input, name, port_type),
+                Err(EditError::Invalid(_))
+            ),
+            "{name} should be refused"
+        );
+    }
+    // A list of blobs may be read.
+    project.add_script_pin(
+        script,
+        true,
+        "blobs",
+        PortType::List(Box::new(PortType::Blob)),
+    )?;
+
+    // The output feeds another node; taking the pin away takes the wire away.
+    let after = project.add_tool("vision.math")?;
+    project.connect(script, "y", after, "a")?;
+    assert!(wire_of(&project, after, "a").is_some());
+    project.remove_script_pin(script, false, "y")?;
+    assert_eq!(wire_of(&project, after, "a"), None);
+    project.remove_script_pin(script, true, "x")?;
+    let NodeKind::Script(found) = &project.graph().nodes[&script].kind else {
+        return Err(EditError::Unknown("a script".to_owned()));
+    };
+    assert!(found.inputs.is_empty(), "the wire into x went with the pin");
+    assert_eq!(found.input_pins.len(), 1, "blobs is left");
+    Ok(())
+}

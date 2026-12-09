@@ -123,6 +123,7 @@ pub struct Executor<'a> {
     job: &'a Job,
     registry: &'a Registry,
     environment: &'a dyn Environment,
+    scripts: Option<&'a dyn crate::script::ScriptEngine>,
     state: BTreeMap<NodePath, NodeState>,
     scans: u64,
     device_budget: u64,
@@ -146,6 +147,7 @@ impl<'a> Executor<'a> {
             job,
             registry,
             environment: &NoEnvironment,
+            scripts: None,
             state: BTreeMap::new(),
             scans: 0,
             device_budget: DEFAULT_DEVICE_BUDGET,
@@ -157,6 +159,13 @@ impl<'a> Executor<'a> {
     #[must_use]
     pub fn with_environment(mut self, environment: &'a dyn Environment) -> Self {
         self.environment = environment;
+        self
+    }
+
+    /// Gives script nodes an engine to run their scripts. Without one a script node fails.
+    #[must_use]
+    pub fn with_script_engine(mut self, engine: &'a dyn crate::script::ScriptEngine) -> Self {
+        self.scripts = Some(engine);
         self
     }
 
@@ -288,6 +297,7 @@ impl<'a> Executor<'a> {
             NodeKind::Folder(folder) => {
                 self.subgraph(&folder.body, &folder.inputs, &path, &reader, scan)
             }
+            NodeKind::Script(script) => self.script_node(script, &path, &reader, scan),
         };
         let (status, outputs, overlay, duration, cached) = match result {
             Ok(done) => (
@@ -426,6 +436,90 @@ impl<'a> Executor<'a> {
         })
     }
 
+    /// Runs a script node: its inputs are read like those of a tool, and a script that was run
+    /// with the same inputs before gives the same outputs without running again.
+    fn script_node(
+        &mut self,
+        script: &crate::graph::ScriptNode,
+        path: &NodePath,
+        reader: &Reader,
+        scan: &mut Scan,
+    ) -> Result<Done, Stop> {
+        let Some(engine) = self.scripts else {
+            return Err(Stop::Failed(
+                "this program cannot run scripts: it has no script engine".to_owned(),
+            ));
+        };
+        let mut given = BTreeMap::new();
+        let mut inputs = Values::new();
+        for pin in &script.input_pins {
+            let Some(binding) = script.inputs.get(&pin.name) else {
+                return Err(Stop::Failed(format!(
+                    "input pin '{}' is not connected",
+                    pin.name
+                )));
+            };
+            let value = match reader.read(binding) {
+                Read::Literal(value) => value.clone(),
+                Read::Value(value) => value,
+                Read::Missing => return Err(Stop::Skipped),
+            };
+            inputs.insert(&pin.name, value.clone());
+            given.insert(pin.name.clone(), value);
+        }
+        let params = Params::new();
+        let now = self.scans;
+        let state = self.state.entry(path.clone()).or_default();
+        state.used = now;
+        if let Some((old_inputs, old_params, output)) = &state.cache
+            && *old_inputs == inputs
+            && *old_params == params
+        {
+            return Ok(Done {
+                outputs: Some(output.values.clone()),
+                overlay: Vec::new(),
+                duration: Duration::ZERO,
+                cached: true,
+            });
+        }
+        (scan.sink)(&Event::NodeStarted(path.clone()));
+        let started = Instant::now();
+        let produced = engine
+            .run(&crate::script::ScriptRequest {
+                code: &script.code,
+                inputs: &given,
+                outputs: &script.output_pins,
+            })
+            .map_err(Stop::Failed)?;
+        let duration = started.elapsed();
+        let mut values = Values::new();
+        for pin in &script.output_pins {
+            match produced.get(&pin.name) {
+                Some(value) => values.insert(&pin.name, value.clone()),
+                None => {
+                    return Err(Stop::Failed(format!(
+                        "the script gave no value for the output pin '{}'",
+                        pin.name
+                    )));
+                }
+            }
+        }
+        state.cache = Some((
+            inputs,
+            params,
+            tool_api::ToolOutput {
+                values: values.clone(),
+                overlay: Vec::new(),
+            },
+        ));
+        Ok(Done {
+            outputs: Some(values),
+            overlay: Vec::new(),
+            duration,
+            cached: false,
+        })
+    }
+
     /// Runs the body of a function block instance or a folder.
     fn subgraph(
         &mut self,
@@ -501,6 +595,7 @@ impl<'a> Executor<'a> {
                 .map(|block| block.body.outputs.clone())
                 .unwrap_or_default(),
             NodeKind::Folder(folder) => folder.body.outputs.clone(),
+            NodeKind::Script(script) => script.output_pins.clone(),
         };
         let mut values = Values::new();
         for pin in ports {

@@ -17,6 +17,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tool-api.workspace = true
 vision-gpu.workspace = true
+scripting = { path = "../scripting" }
 visioncore.workspace = true
 
 [dev-dependencies]

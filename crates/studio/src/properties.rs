@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, Ui};
 use tool_api::{ParamKind, ParamSpec, ParamValue, PortType, Region};
-use visioncore::{Binding, DataType, NodeId, NodeKind};
+use visioncore::{Binding, NodeId, NodeKind};
 
 use crate::project::Project;
 
@@ -334,7 +334,7 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
                         change = Some((port_name.clone(), None));
                     }
                     for tag in project.job.tags.tags.values() {
-                        if tag.data_type == DataType::Scalar(port_type.clone())
+                        if tag.data_type.port_type(&project.job.types).as_ref() == Ok(port_type)
                             && ui
                                 .selectable_label(current == Some(tag.id), &tag.name)
                                 .clicked()

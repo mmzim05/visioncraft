@@ -952,3 +952,85 @@ fn a_function_block_goes_to_a_file_and_into_another_program()
     assert!(error.to_string().contains("vision.not-a-tool"), "{error}");
     Ok(())
 }
+
+#[test]
+fn data_types_hold_members_and_tags_can_be_arrays_or_user_types() -> Result<(), EditError> {
+    use tool_api::{IntKind, PortType};
+    use visioncore::{DataType, Member};
+    let mut project = Project::new();
+    let point = project.add_data_type("Position");
+    project.add_member(point)?;
+    project.add_member(point)?;
+    assert_eq!(project.job.types[&point].members.len(), 2);
+    assert_ne!(
+        project.job.types[&point].members[0].name, project.job.types[&point].members[1].name,
+        "members get different names"
+    );
+    // A second type holds the first in an array, and a tag has the second.
+    let path = project.add_data_type("Path");
+    if let Some(definition) = project.job.types.get_mut(&path) {
+        definition.members.push(Member {
+            name: "Points".to_owned(),
+            data_type: DataType::array(DataType::Udt(point), 0, 4),
+            default: None,
+            comment: String::new(),
+        });
+    }
+    assert!(project.data_type_problems().is_empty());
+    let tag = project.add_tag("Route", PortType::Bool);
+    if let Some(found) = project.job.tags.tags.get_mut(&tag) {
+        found.data_type = DataType::Udt(path);
+    }
+    assert!(project.data_type_in_use(point), "Path uses Position");
+    assert!(project.data_type_in_use(path), "the tag Route has it");
+    assert!(project.remove_data_type(point).is_err());
+    assert!(project.remove_data_type(path).is_err());
+    assert!(visioncore::validate(&project.job, &project.tools).is_empty());
+
+    // A type that holds itself is a problem the section shows.
+    if let Some(definition) = project.job.types.get_mut(&point) {
+        definition.members[0].data_type = DataType::Udt(point);
+    }
+    assert!(
+        project
+            .data_type_problems()
+            .iter()
+            .any(|text| text.contains("contains itself")),
+        "{:?}",
+        project.data_type_problems()
+    );
+    if let Some(definition) = project.job.types.get_mut(&point) {
+        definition.members[0].data_type = DataType::Scalar(PortType::LReal);
+    }
+
+    // A tag that is an array of blobs takes the blob list a tool writes, and a scalar tag does not.
+    let blobs = project.add_tool("vision.blob")?;
+    let list = project.add_tag("Blobs", PortType::Bool);
+    if let Some(found) = project.job.tags.tags.get_mut(&list) {
+        found.data_type = DataType::array(DataType::Scalar(PortType::Blob), 0, 99);
+    }
+    project.set_write(blobs, "blobs", Some(list))?;
+    let scalar = project.add_tag("Count", PortType::Integer(IntKind::DInt));
+    assert!(project.set_write(blobs, "blobs", Some(scalar)).is_err());
+    assert!(matches!(
+        project.set_write(blobs, "blobs", Some(route_tag(&project, "Route")?)),
+        Err(EditError::TagType { .. })
+    ));
+    // Once nothing uses them, the types can go, the one that holds the other first.
+    project.remove_tag(tag);
+    project.remove_data_type(path)?;
+    project.remove_data_type(point)?;
+    assert!(project.job.types.is_empty());
+    Ok(())
+}
+
+fn route_tag(project: &Project, name: &str) -> Result<visioncore::TagId, EditError> {
+    project
+        .job
+        .tags
+        .tags
+        .values()
+        .find(|tag| tag.name == name)
+        .map(|tag| tag.id)
+        .ok_or_else(|| EditError::Unknown(name.to_owned()))
+}

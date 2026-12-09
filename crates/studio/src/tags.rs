@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 
 use eframe::egui::{self, Ui};
 use tool_api::{IntKind, PortType, Value};
-use visioncore::{DataType, TagId};
+use visioncore::TagId;
 
-use crate::project::{Project, type_name};
+use crate::project::Project;
 
-/// The types a tag can have in the table.
+/// The types a pin of a folder can have besides an image: the elementary types.
 fn offered() -> Vec<PortType> {
     let mut types = vec![PortType::Bool];
     types.extend(
@@ -59,6 +59,7 @@ pub fn value_text(value: &Value) -> String {
 
 /// Draws the table. `values` are the tag values of the last run.
 pub fn show(ui: &mut Ui, project: &mut Project, values: &BTreeMap<TagId, Value>) {
+    crate::data_types::show(ui, project);
     if ui.button("Add tag").clicked() {
         let name = format!("Tag {}", project.job.tags.tags.len() + 1);
         project.add_tag(&name, PortType::Integer(IntKind::DInt));
@@ -68,7 +69,7 @@ pub fn show(ui: &mut Ui, project: &mut Project, values: &BTreeMap<TagId, Value>)
         return;
     }
     let mut remove = None;
-    let types = offered();
+    let types_in_use = &project.job.types.clone();
     egui::ScrollArea::both().show(ui, |ui| {
         egui::Grid::new("tags")
             .num_columns(6)
@@ -85,23 +86,22 @@ pub fn show(ui: &mut Ui, project: &mut Project, values: &BTreeMap<TagId, Value>)
                     name.widget_info(|| {
                         egui::WidgetInfo::text_edit(true, "", &tag.name, named("Name"))
                     });
-                    let shown = type_name(&tag.data_type);
-                    let combo = egui::ComboBox::from_id_salt(("type", tag.id))
-                        .selected_text(shown)
-                        .show_ui(ui, |ui| {
-                            for option in &types {
-                                let current = tag.data_type == DataType::Scalar(option.clone());
-                                if ui.selectable_label(current, option.to_string()).clicked()
-                                    && !current
-                                {
-                                    tag.data_type = DataType::Scalar(option.clone());
-                                    tag.initial = None;
-                                }
-                            }
-                        });
-                    combo.response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::ComboBox, true, named("Type"))
-                    });
+                    let before = tag.data_type.clone();
+                    let edited = ui
+                        .vertical(|ui| {
+                            crate::data_types::type_editor(
+                                ui,
+                                ui.make_persistent_id(("type", tag.id)),
+                                &mut tag.data_type,
+                                types_in_use,
+                                None,
+                                &named("Type"),
+                            )
+                        })
+                        .inner;
+                    if edited && tag.data_type != before {
+                        tag.initial = None;
+                    }
                     let retentive = ui.checkbox(&mut tag.retentive, "");
                     retentive.widget_info(|| {
                         egui::WidgetInfo::selected(

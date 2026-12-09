@@ -5,6 +5,7 @@
 //! render it to a picture.
 
 mod accounts_pane;
+mod data_types;
 mod deploy;
 mod devices_pane;
 mod files;
@@ -26,7 +27,7 @@ mod workspace;
 pub use files::FileError;
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
-pub use project::{EditError, Project};
+pub use project::{EditError, Project, type_name_in};
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
 pub use tags::value_text;

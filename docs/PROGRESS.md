@@ -791,6 +791,23 @@ added to a name already used, tags let go (writes dropped, tag inputs unwired), 
 names tools this studio does not have. Not done: a library folder the studio lists, and updating
 the copies of a block in several jobs when the file changes.
 
+## Data types in the studio (#17)
+
+The Tags pane starts with a collapsing "Data types" section (`data_types.rs`): add a data type, name
+it, add and remove members (name, type, comment), remove the type when nothing uses it (the button is
+disabled with the reason otherwise), and the problems the runtime would refuse (a type that holds
+itself, a member name used twice, an unknown type) in red. The type of a tag or member is edited
+with one editor (`data_types::type_editor`): the elementary types, ARRAY (first and last index and the
+element type, which may itself be an array or a data type) and the user data types (not the one
+being edited). `Project` has `add_data_type`, `remove_data_type`, `add_member`,
+`data_type_in_use`, `data_type_problems`, `type_name_in`; `set_write` and the "Write outputs to
+tags" list compare port types, so an array tag takes a list output and a user data type tag a record.
+Tests: `tests/project.rs` (members, use, self-holding type, array tag with the blob list) and
+`tests/datatypes.rs` (the UI: define a type, add and remove members, make a tag an array, then a user
+type). Lessons for kittest: a combo box list scrolls inside 200 points, so `scroll_to_me` the item
+before clicking it; a combo box and a drag value need accessible names. Not done: default values of
+members, editing the value of an array or user type tag by hand.
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -810,9 +827,8 @@ close the issue. (Rewritten 2026-12-08; the earlier list was done.)
    (`viva-u3v`, fallback `cameleon`). V4L2 for webcams (needs a device to test).
 2. **OPC UA follow-ups:** the server link is done (see Drivers and devices); try it with a real PLC or
    UaExpert, and re-check the RSA advisory (RUSTSEC-2023-0071, decided: keep and wait, issue #34).
-3. **Data types in the studio.** Folders, function blocks, grouping and sharing blocks as files are
-   done (see Folders and function blocks in the studio). Left: the data type editor (#17) and the
-   spreadsheet editor (#19).
+3. **Spreadsheet editor (#19).** Folders, function blocks, grouping, sharing blocks as files and the
+   data type editor are done (see the sections on them).
 4. **Python scripting node** (#20, Monty 1.7, spike done): needs a node kind with user-defined pins in
    `visioncore`, the executor, validation and a code editor in the properties pane.
 5. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for

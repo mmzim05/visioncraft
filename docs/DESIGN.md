@@ -94,9 +94,14 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 
 ## Execution model
 
-- The executor is synchronous and single-threaded, with a per-node result cache.
-  It schedules from a ready set and tools are `Send + Sync`, so parallel branches
-  can be added later.
+- The executor is multithreaded (decided 2026-12-10, replacing "single-threaded, parallel
+  later"). A scan is still one call that returns when every node is done, with a per-node
+  result cache. Nodes are grouped in levels: a node reads only from earlier levels, and the
+  nodes of one level run at the same time on rayon threads (all cores, or `with_threads(n)`).
+  Tools are `Send + Sync`. The listener hears each level's events after the level ran, in wire
+  order, so a run reports the same whatever the threads did; tag writes of a level are taken
+  over in the same order. A scan that may stop at a breakpoint or a step
+  (`ScanOptions::serial`) runs one node at a time and reports a node before it runs.
 - A trigger starts the whole job. Run modes: continuous, triggered (hardware
   input, tag edge, network command or timer) and manual one-shot. There is no
   built-in handshake: users build one from tags, function blocks or scripts.

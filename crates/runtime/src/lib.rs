@@ -875,9 +875,14 @@ fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
         let mut nodes: Vec<NodeTiming> = Vec::new();
+        // Breakpoints and steps stop before a node, so a scan that may stop runs one node at a time.
+        let debugging = debugger.armed() && locked(shared).state != Some(State::Activated);
         let summary = executor.scan(
             tags.snapshot(),
-            ScanOptions { overlays: true },
+            ScanOptions {
+                overlays: true,
+                serial: debugging,
+            },
             &mut |event| {
                 if let Event::NodeStarted(path) = event {
                     crash::note(format!("scan {}, node {path:?}", *scans + 1));

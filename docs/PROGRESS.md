@@ -102,7 +102,9 @@ function blocks (#9), the spreadsheet sidecar (#19), enable-mode runtime behavio
 `Executor::new(&job, &registry)`, then `scan(&tags, options, &mut sink)` per scan. In
 `crates/visioncore/src/executor.rs`, 8 tests.
 
-- Runs nodes in wire order (wire loops leave the nodes skipped). Single-threaded.
+- Runs nodes in levels of wires (wire loops leave the nodes skipped); the nodes of a level run in
+  parallel on rayon threads (2026-12-10, #86). `with_threads(n)` sets the count, `ScanOptions::serial`
+  runs one at a time for breakpoints and steps.
 - Per-node result cache keyed by node path (so each function block instance and folder
   has its own): unchanged inputs and parameters reuse the result, `cached` is reported.
 - Tags are a snapshot passed to `scan`. Writing tags at the end of a scan is not done:

@@ -63,6 +63,14 @@ impl Debugger {
         self.changed.notify_all();
     }
 
+    /// Whether a scan might stop: a breakpoint is set or a step is asked for. Such a scan must run
+    /// its nodes one at a time, or it would stop after a node instead of before it.
+    #[must_use]
+    pub fn armed(&self) -> bool {
+        let state = locked(&self.state);
+        state.step || !state.breakpoints.is_empty()
+    }
+
     /// Asks the scan thread to stop before the next node, as a step does.
     pub fn step_next(&self) {
         locked(&self.state).step = true;

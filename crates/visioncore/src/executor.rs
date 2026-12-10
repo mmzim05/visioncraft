@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+use rayon::prelude::*;
 
 use tool_api::{
     Environment, NoEnvironment, OverlayItem, ParamKind, ParamSpec, ParamValue, Params, PortType,
@@ -77,6 +80,10 @@ pub enum Event {
 pub struct ScanOptions {
     /// Collect overlay items. They are built only when someone is watching.
     pub overlays: bool,
+    /// Run the nodes one at a time in wire order, and tell the listener that a node starts
+    /// before it runs. A person stepping through a scan needs this: with several threads the
+    /// listener hears of a level of nodes after it ran.
+    pub serial: bool,
 }
 
 /// The tag values a scan reads. They are a snapshot taken at the start of the scan.
@@ -117,26 +124,80 @@ struct Outcome {
 
 type Outcomes = BTreeMap<NodeId, Outcome>;
 
-/// Runs a job, one scan at a time. It is synchronous and single-threaded, and keeps a
-/// result cache per node so a node whose inputs did not change does not run again.
+/// Which threads run the nodes of a scan.
+enum Threads {
+    /// The threads of the global rayon pool, one per core.
+    All,
+    /// The calling thread only.
+    Serial,
+    /// A pool of this executor's own.
+    Pool(rayon::ThreadPool),
+}
+
+/// Runs a job, one scan at a time. Nodes that do not read from each other run at the same
+/// time on several threads (see [`Executor::with_threads`]), and a result cache per node means
+/// a node whose inputs did not change does not run again.
 pub struct Executor<'a> {
     job: &'a Job,
     registry: &'a Registry,
     environment: &'a dyn Environment,
     scripts: Option<&'a dyn crate::script::ScriptEngine>,
-    state: BTreeMap<NodePath, NodeState>,
+    /// Each node's state is taken out of the map while the node runs, so nodes on different
+    /// threads never wait for each other.
+    state: Mutex<BTreeMap<NodePath, NodeState>>,
+    threads: Threads,
     scans: u64,
     device_budget: u64,
 }
 
-/// What every node of a scan needs to read.
-struct Scan<'s> {
-    tags: &'s TagSnapshot,
-    options: ScanOptions,
-    sink: &'s mut dyn FnMut(&Event),
+/// What the nodes of a scan collect.
+#[derive(Default)]
+struct Got {
+    /// The events not yet handed to the listener.
+    events: Vec<Event>,
     failed: usize,
     first_failure: Option<(String, String)>,
     writes: BTreeMap<TagId, Value>,
+}
+
+/// What every node of a scan needs to read and where it reports.
+struct Scan<'s> {
+    tags: &'s TagSnapshot,
+    options: ScanOptions,
+    /// Where events go at once. A node on a worker thread has none: its events wait in `got`
+    /// until its level is done, and the scan then hands them on in wire order.
+    sink: Option<&'s mut dyn FnMut(&Event)>,
+    got: Got,
+}
+
+impl<'s> Scan<'s> {
+    fn worker(tags: &'s TagSnapshot, options: ScanOptions) -> Self {
+        Self {
+            tags,
+            options,
+            sink: None,
+            got: Got::default(),
+        }
+    }
+
+    fn emit(&mut self, event: Event) {
+        match self.sink.as_mut() {
+            Some(sink) => sink(&event),
+            None => self.got.events.push(event),
+        }
+    }
+
+    /// Takes over what a node on a worker thread collected.
+    fn absorb(&mut self, got: Got) {
+        for event in got.events {
+            self.emit(event);
+        }
+        self.got.failed += got.failed;
+        if self.got.first_failure.is_none() {
+            self.got.first_failure = got.first_failure;
+        }
+        self.got.writes.extend(got.writes);
+    }
 }
 
 impl<'a> Executor<'a> {
@@ -148,7 +209,8 @@ impl<'a> Executor<'a> {
             registry,
             environment: &NoEnvironment,
             scripts: None,
-            state: BTreeMap::new(),
+            state: Mutex::new(BTreeMap::new()),
+            threads: Threads::All,
             scans: 0,
             device_budget: DEFAULT_DEVICE_BUDGET,
         }
@@ -169,6 +231,20 @@ impl<'a> Executor<'a> {
         self
     }
 
+    /// Sets how many threads run nodes at the same time. One runs the nodes one after the other
+    /// on the calling thread. Without this call an executor uses every core.
+    #[must_use]
+    pub fn with_threads(mut self, threads: usize) -> Self {
+        self.threads = match threads.max(1) {
+            1 => Threads::Serial,
+            count => rayon::ThreadPoolBuilder::new()
+                .num_threads(count)
+                .build()
+                .map_or(Threads::All, Threads::Pool),
+        };
+        self
+    }
+
     /// Sets how many bytes of accelerator memory (GPU images) the result caches may hold. When a
     /// scan leaves them over the budget, the nodes that ran longest ago lose their cached
     /// results first, and run again when next needed.
@@ -182,24 +258,48 @@ impl<'a> Executor<'a> {
     /// counts once.
     pub fn device_bytes(&self) -> u64 {
         let mut seen: BTreeMap<usize, u64> = BTreeMap::new();
-        for state in self.state.values() {
+        for state in self.states().values() {
             seen.extend(state.device_images());
         }
         seen.values().sum()
+    }
+
+    fn states(&self) -> MutexGuard<'_, BTreeMap<NodePath, NodeState>> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Changes one node's state. The state is out of the map while `change` runs.
+    fn with_state<R>(&self, path: &NodePath, change: impl FnOnce(&mut NodeState) -> R) -> R {
+        let mut state = self.states().remove(path).unwrap_or_default();
+        let result = change(&mut state);
+        self.states().insert(path.clone(), state);
+        result
+    }
+
+    /// Runs `work` on this executor's pool, when it has one.
+    fn on_pool<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
+        match &self.threads {
+            Threads::Pool(pool) => pool.install(work),
+            Threads::All | Threads::Serial => work(),
+        }
+    }
+
+    fn runs_in_parallel(&self, scan: &Scan) -> bool {
+        !scan.options.serial && !matches!(self.threads, Threads::Serial)
     }
 
     /// Drops the cached results of the least recently used nodes until the accelerator images
     /// they hold fit the budget.
     fn enforce_device_budget(&mut self) {
         while self.device_bytes() > self.device_budget {
-            let oldest = self
-                .state
+            let states = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
+            let oldest = states
                 .iter()
                 .filter(|(_, state)| !state.device_images().is_empty())
                 .min_by_key(|(_, state)| state.used)
                 .map(|(path, _)| path.clone());
             let Some(path) = oldest else { break };
-            if let Some(state) = self.state.get_mut(&path) {
+            if let Some(state) = states.get_mut(&path) {
                 state.cache = None;
                 state.last = None;
             }
@@ -215,51 +315,77 @@ impl<'a> Executor<'a> {
     ) -> ScanSummary {
         let started = Instant::now();
         self.scans += 1;
-        sink(&Event::ScanStarted);
         let mut scan = Scan {
             tags,
             options,
-            sink,
-            failed: 0,
-            first_failure: None,
-            writes: BTreeMap::new(),
+            sink: Some(sink),
+            got: Got::default(),
         };
+        scan.emit(Event::ScanStarted);
         let job = self.job;
         self.graph(&job.graph, &[], &BTreeMap::new(), &mut scan);
         let summary = ScanSummary {
             duration: started.elapsed(),
-            failed_nodes: scan.failed,
-            first_failure: scan.first_failure.take(),
-            writes: std::mem::take(&mut scan.writes),
+            failed_nodes: scan.got.failed,
+            first_failure: scan.got.first_failure.take(),
+            writes: std::mem::take(&mut scan.got.writes),
         };
-        (scan.sink)(&Event::ScanEnded(summary.clone()));
+        scan.emit(Event::ScanEnded(summary.clone()));
         self.enforce_device_budget();
         summary
     }
 
-    /// Runs the nodes of a graph in wire order and returns what each produced.
+    /// Runs the nodes of a graph and returns what each produced. A level of nodes that read
+    /// only from earlier levels runs at the same time on several threads; the events and
+    /// tag writes of a level are then taken over in wire order, so a run reports the same
+    /// whatever the threads did.
     fn graph(
-        &mut self,
+        &self,
         graph: &Graph,
         prefix: &[NodeId],
         pins: &BTreeMap<String, Value>,
         scan: &mut Scan,
     ) -> Outcomes {
-        let mut outcomes = Outcomes::new();
-        for id in wire_order(graph) {
-            let Some(node) = graph.nodes.get(&id) else {
-                continue;
-            };
+        let path_of = |id: NodeId| {
             let mut path = prefix.to_vec();
             path.push(id);
-            let outcome = self.node(node, path, &outcomes, pins, scan);
-            outcomes.insert(id, outcome);
+            path
+        };
+        let mut outcomes = Outcomes::new();
+        for level in wire_levels(graph) {
+            if level.len() > 1 && self.runs_in_parallel(scan) {
+                let (tags, options) = (scan.tags, scan.options);
+                let ran: Vec<(NodeId, Outcome, Got)> = self.on_pool(|| {
+                    level
+                        .par_iter()
+                        .filter_map(|id| {
+                            let node = graph.nodes.get(id)?;
+                            let mut worker = Scan::worker(tags, options);
+                            let outcome =
+                                self.node(node, path_of(*id), &outcomes, pins, &mut worker);
+                            Some((*id, outcome, worker.got))
+                        })
+                        .collect()
+                });
+                for (id, outcome, got) in ran {
+                    scan.absorb(got);
+                    outcomes.insert(id, outcome);
+                }
+            } else {
+                for id in level {
+                    let Some(node) = graph.nodes.get(&id) else {
+                        continue;
+                    };
+                    let outcome = self.node(node, path_of(id), &outcomes, pins, scan);
+                    outcomes.insert(id, outcome);
+                }
+            }
         }
         outcomes
     }
 
     fn node(
-        &mut self,
+        &self,
         node: &Node,
         path: NodePath,
         outcomes: &Outcomes,
@@ -277,7 +403,7 @@ impl<'a> Executor<'a> {
             Read::Value(_) | Read::Missing => true,
         };
         if !enabled {
-            let held = self.state.entry(path.clone()).or_default().last.clone();
+            let held = self.with_state(&path, |state| state.last.clone());
             let outputs = held.or_else(|| self.defaults(node));
             let report = report(node, path, NodeStatus::Disabled, outputs.clone());
             finish(scan, report);
@@ -310,7 +436,7 @@ impl<'a> Executor<'a> {
             Err(Stop::Skipped) => (NodeStatus::Skipped, None, Vec::new(), Duration::ZERO, false),
             Err(Stop::Failed(message)) => {
                 let policy = node.on_failure.unwrap_or(self.job.on_failure);
-                let held = self.state.entry(path.clone()).or_default().last.clone();
+                let held = self.with_state(&path, |state| state.last.clone());
                 let outputs = if policy == FailurePolicy::KeepLast {
                     held
                 } else {
@@ -328,14 +454,14 @@ impl<'a> Executor<'a> {
         if status == NodeStatus::Ok
             && let Some(values) = &outputs
         {
-            self.state.entry(path.clone()).or_default().last = Some(values.clone());
+            self.with_state(&path, |state| state.last = Some(values.clone()));
         }
         if status == NodeStatus::Ok
             && let Some(values) = &outputs
         {
             for (output, tag) in &node.writes {
                 if let Some(value) = values.get(output) {
-                    scan.writes.insert(*tag, value.clone());
+                    scan.got.writes.insert(*tag, value.clone());
                 }
             }
         }
@@ -348,7 +474,7 @@ impl<'a> Executor<'a> {
     }
 
     fn tool_node(
-        &mut self,
+        &self,
         tool: &ToolNode,
         path: &NodePath,
         reader: &Reader,
@@ -395,26 +521,32 @@ impl<'a> Executor<'a> {
         }
         let cacheable = found.cacheable();
         let now = self.scans;
-        let state = self.state.entry(path.clone()).or_default();
-        state.used = now;
-        if cacheable
-            && let Some((old_inputs, old_params, output)) = &state.cache
-            && *old_inputs == inputs
-            && *old_params == params
-        {
-            let overlay = if scan.options.overlays {
-                output.overlay.clone()
-            } else {
-                Vec::new()
-            };
+        let overlays = scan.options.overlays;
+        let hit = self.with_state(path, |state| {
+            state.used = now;
+            match &state.cache {
+                Some((old_inputs, old_params, output))
+                    if cacheable && *old_inputs == inputs && *old_params == params =>
+                {
+                    let overlay = if overlays {
+                        output.overlay.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    Some((output.values.clone(), overlay))
+                }
+                _ => None,
+            }
+        });
+        if let Some((values, overlay)) = hit {
             return Ok(Done {
-                outputs: Some(output.values.clone()),
+                outputs: Some(values),
                 overlay,
                 duration: Duration::ZERO,
                 cached: true,
             });
         }
-        (scan.sink)(&Event::NodeStarted(path.clone()));
+        scan.emit(Event::NodeStarted(path.clone()));
         let started = Instant::now();
         let output = execute_in(found.as_ref(), &inputs, &params, self.environment)
             .map_err(|error| Stop::Failed(error.to_string()))?;
@@ -426,7 +558,7 @@ impl<'a> Executor<'a> {
         };
         let values = output.values.clone();
         if cacheable {
-            state.cache = Some((inputs, params, output));
+            self.with_state(path, |state| state.cache = Some((inputs, params, output)));
         }
         Ok(Done {
             outputs: Some(values),
@@ -439,7 +571,7 @@ impl<'a> Executor<'a> {
     /// Runs a script node: its inputs are read like those of a tool, and a script that was run
     /// with the same inputs before gives the same outputs without running again.
     fn script_node(
-        &mut self,
+        &self,
         script: &crate::graph::ScriptNode,
         path: &NodePath,
         reader: &Reader,
@@ -469,20 +601,26 @@ impl<'a> Executor<'a> {
         }
         let params = Params::new();
         let now = self.scans;
-        let state = self.state.entry(path.clone()).or_default();
-        state.used = now;
-        if let Some((old_inputs, old_params, output)) = &state.cache
-            && *old_inputs == inputs
-            && *old_params == params
-        {
+        let hit = self.with_state(path, |state| {
+            state.used = now;
+            match &state.cache {
+                Some((old_inputs, old_params, output))
+                    if *old_inputs == inputs && *old_params == params =>
+                {
+                    Some(output.values.clone())
+                }
+                _ => None,
+            }
+        });
+        if let Some(values) = hit {
             return Ok(Done {
-                outputs: Some(output.values.clone()),
+                outputs: Some(values),
                 overlay: Vec::new(),
                 duration: Duration::ZERO,
                 cached: true,
             });
         }
-        (scan.sink)(&Event::NodeStarted(path.clone()));
+        scan.emit(Event::NodeStarted(path.clone()));
         let started = Instant::now();
         let produced = engine
             .run(&crate::script::ScriptRequest {
@@ -507,14 +645,16 @@ impl<'a> Executor<'a> {
                 }
             }
         }
-        state.cache = Some((
-            inputs,
-            params,
-            tool_api::ToolOutput {
-                values: values.clone(),
-                overlay: Vec::new(),
-            },
-        ));
+        self.with_state(path, |state| {
+            state.cache = Some((
+                inputs,
+                params,
+                tool_api::ToolOutput {
+                    values: values.clone(),
+                    overlay: Vec::new(),
+                },
+            ));
+        });
         Ok(Done {
             outputs: Some(values),
             overlay: Vec::new(),
@@ -525,7 +665,7 @@ impl<'a> Executor<'a> {
 
     /// Runs the body of a function block instance or a folder.
     fn subgraph(
-        &mut self,
+        &self,
         body: &Subgraph,
         bindings: &BTreeMap<String, crate::graph::InputBinding>,
         path: &NodePath,
@@ -636,12 +776,12 @@ fn report(node: &Node, path: NodePath, status: NodeStatus, outputs: Option<Value
 
 fn finish(scan: &mut Scan, report: NodeReport) {
     if let NodeStatus::Failed(message) = &report.status {
-        scan.failed += 1;
-        if scan.first_failure.is_none() {
-            scan.first_failure = Some((report.name.clone(), message.clone()));
+        scan.got.failed += 1;
+        if scan.got.first_failure.is_none() {
+            scan.got.first_failure = Some((report.name.clone(), message.clone()));
         }
     }
-    (scan.sink)(&Event::NodeFinished(Box::new(report)));
+    scan.emit(Event::NodeFinished(Box::new(report)));
 }
 
 /// Why a node did not produce a result.
@@ -721,9 +861,10 @@ fn param_from_value(spec: &ParamSpec, value: &Value) -> Result<ParamValue, Strin
     Ok(converted)
 }
 
-/// The node ids in an order where every node comes after the nodes it reads from. Nodes
-/// caught in a wire loop come last, and read nothing from each other.
-fn wire_order(graph: &Graph) -> Vec<NodeId> {
+/// The node ids in levels: every node reads only from nodes in earlier levels, so the nodes of
+/// one level can run at the same time. Nodes caught in a wire loop make the last level, and read
+/// nothing from each other. Inside a level the ids keep the order of the graph.
+fn wire_levels(graph: &Graph) -> Vec<Vec<NodeId>> {
     let sources = |id: &NodeId| -> Vec<NodeId> {
         graph
             .nodes
@@ -736,7 +877,7 @@ fn wire_order(graph: &Graph) -> Vec<NodeId> {
             })
             .unwrap_or_default()
     };
-    let mut order = Vec::new();
+    let mut levels = Vec::new();
     let mut done = BTreeSet::new();
     loop {
         let ready: Vec<NodeId> = graph
@@ -750,13 +891,19 @@ fn wire_order(graph: &Graph) -> Vec<NodeId> {
         if ready.is_empty() {
             break;
         }
-        for id in ready {
-            done.insert(id);
-            order.push(id);
-        }
+        done.extend(ready.iter().copied());
+        levels.push(ready);
     }
-    order.extend(graph.nodes.keys().filter(|id| !done.contains(*id)));
-    order
+    let looped: Vec<NodeId> = graph
+        .nodes
+        .keys()
+        .filter(|id| !done.contains(*id))
+        .copied()
+        .collect();
+    if !looped.is_empty() {
+        levels.push(looped);
+    }
+    levels
 }
 
 #[cfg(test)]
@@ -1328,6 +1475,149 @@ mod tests {
         let mut roomy = Executor::new(&job, &registry).with_device_budget(1000);
         scan(&mut roomy, &TagSnapshot::new());
         assert_eq!(roomy.device_bytes(), 300);
+        Ok(())
+    }
+
+    /// Sleeps a little and counts how many copies of it run at the same moment.
+    struct Nap {
+        descriptor: Descriptor,
+        active: Arc<AtomicUsize>,
+        peak: Arc<AtomicUsize>,
+    }
+
+    impl Tool for Nap {
+        fn descriptor(&self) -> &Descriptor {
+            &self.descriptor
+        }
+
+        fn run(
+            &self,
+            _: &Values,
+            _: &Params,
+            _: &dyn Environment,
+        ) -> Result<ToolOutput, ToolError> {
+            let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(100));
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(ToolOutput {
+                values: Values::new().with("sum", Value::LReal(1.0)),
+                overlay: Vec::new(),
+            })
+        }
+    }
+
+    /// A registry with `Add` and `Nap`, and the most naps seen running together.
+    fn napping() -> Result<(Registry, Arc<AtomicUsize>), ToolError> {
+        let fixture = fixture()?;
+        let mut registry = fixture.registry;
+        let peak = Arc::new(AtomicUsize::new(0));
+        let descriptor = Descriptor {
+            id: "test.nap".to_owned(),
+            version: 1,
+            name: "Nap".to_owned(),
+            category: "Test".to_owned(),
+            keywords: Vec::new(),
+            inputs: Vec::new(),
+            outputs: vec![PortSpec::required("sum", PortType::LReal)],
+            params: Vec::new(),
+            sheet: Vec::new(),
+            changelog: String::new(),
+        };
+        registry.register(Arc::new(Nap {
+            descriptor,
+            active: Arc::new(AtomicUsize::new(0)),
+            peak: peak.clone(),
+        }))?;
+        Ok((registry, peak))
+    }
+
+    fn nap(name: &str) -> Node {
+        let tool = ToolNode {
+            tool: "test.nap".to_owned(),
+            version: 1,
+            ..ToolNode::default()
+        };
+        Node::new(name, NodeKind::Tool(tool))
+    }
+
+    fn two_naps_and_a_reader() -> Job {
+        let mut job = Job::new("naps");
+        let (left, right) = (nap("left"), nap("right"));
+        let reader = add("reader", wire(left.id), wire(right.id));
+        job.graph.add(left);
+        job.graph.add(right);
+        job.graph.add(reader);
+        job
+    }
+
+    #[test]
+    fn nodes_that_do_not_read_from_each_other_run_at_the_same_time() -> Result<(), ToolError> {
+        let (registry, peak) = napping()?;
+        let job = two_naps_and_a_reader();
+        let mut executor = Executor::new(&job, &registry).with_threads(2);
+        let (summary, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            sum(&reports["reader"]),
+            Some(2.0),
+            "the reader waited for both"
+        );
+        assert_eq!(summary.failed_nodes, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn one_thread_or_a_serial_scan_runs_one_node_at_a_time() -> Result<(), ToolError> {
+        let job = two_naps_and_a_reader();
+        let (registry, peak) = napping()?;
+        let mut executor = Executor::new(&job, &registry).with_threads(1);
+        scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(peak.load(Ordering::SeqCst), 1);
+
+        let (registry, peak) = napping()?;
+        let mut executor = Executor::new(&job, &registry).with_threads(2);
+        let options = ScanOptions {
+            serial: true,
+            ..ScanOptions::default()
+        };
+        executor.scan(&TagSnapshot::new(), options, &mut |_| {});
+        assert_eq!(peak.load(Ordering::SeqCst), 1);
+        Ok(())
+    }
+
+    /// What a listener hears, without the times.
+    fn heard(events: &[Event]) -> Vec<String> {
+        events
+            .iter()
+            .map(|event| match event {
+                Event::ScanStarted => "scan started".to_owned(),
+                Event::NodeStarted(path) => format!("started {path:?}"),
+                Event::NodeFinished(report) => {
+                    format!(
+                        "finished {:?} {:?} {:?}",
+                        report.path,
+                        report.status,
+                        sum(report)
+                    )
+                }
+                Event::ScanEnded(summary) => format!(
+                    "scan ended {} {:?} {:?}",
+                    summary.failed_nodes, summary.first_failure, summary.writes
+                ),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn several_threads_report_what_one_thread_reports() -> Result<(), ToolError> {
+        let job = two_naps_and_a_reader();
+        let (registry, _) = napping()?;
+        let mut one = Executor::new(&job, &registry).with_threads(1);
+        let (_, _, serial) = scan(&mut one, &TagSnapshot::new());
+        let mut many = Executor::new(&job, &registry).with_threads(4);
+        let (_, _, parallel) = scan(&mut many, &TagSnapshot::new());
+        assert_eq!(heard(&parallel), heard(&serial));
         Ok(())
     }
 }

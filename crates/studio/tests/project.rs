@@ -1111,3 +1111,34 @@ fn a_script_node_has_pins_a_script_and_wires_like_any_node() -> Result<(), EditE
     assert_eq!(found.input_pins.len(), 1, "blobs is left");
     Ok(())
 }
+
+#[test]
+fn the_tool_list_groups_by_category_and_a_search_finds_a_tool_by_its_other_names()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(
+            |ui, studio: &mut studio::Studio| studio.show(ui),
+            studio::Studio::new(),
+        );
+    harness.run();
+    // Without a search, the tools are in groups that open on a click.
+    harness.get_by_label("Image preparation").click();
+    harness.run();
+    harness.get_by_label("Morphology");
+    // A word from a tool's other names, or its category, finds it.
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TextInput, "Search tools")
+        .type_text("erode");
+    harness.run();
+    harness.get_by_label_contains("Morphology  (");
+    assert!(harness.query_by_label_contains("Blob  (").is_none());
+    Ok(())
+}

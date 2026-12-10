@@ -900,8 +900,9 @@ first, physical cameras and PLCs last.)
 4. **Script node follow-ups** (#20): static state, worker processes (`monty-pool`), per-node limits.
 5. **Spreadsheet follow-ups** (#19): mouse drag of cells, typed cell references, folders and function
    blocks in the sheet, copy and paste.
-6. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, a live view of a
-   running runtime, a native file picker for the function block files.
+6. **Studio polish (#15, #16):** polygon creation, a live view of a running runtime, a native file
+   picker for the function block files. Done (2026-12-10): the tool list shows collapsing category
+   groups and a search matches every word against name, category and keywords (`tool_list.rs`).
 7. **Tools (#10):** golden-image tests for the tools that return numbers, packed pixel formats, native
    16-bit paths on the GPU (done for most tools), Tier 2 tools, the edge-based match contrast limit (#35).
 8. **Later features:** logging node (#21), datasets (#22), AI nodes (#23), MCP server (#24), help and

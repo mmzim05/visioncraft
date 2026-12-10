@@ -55,7 +55,7 @@ impl Pane {
 /// How the tile tree draws its panes and tabs.
 pub struct Behavior {
     /// Id and list label of each tool, sorted by label.
-    tools: Vec<(String, String)>,
+    tools: Vec<crate::tool_list::ToolEntry>,
     tool_filter: String,
     palette: crate::Palette,
     /// The program being edited.
@@ -82,21 +82,29 @@ pub struct Behavior {
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
 
+/// A button that adds a tool. Gives the tool's id when it was clicked.
+fn tool_button(ui: &mut egui::Ui, id: &str, text: &str) -> Option<String> {
+    ui.selectable_label(false, text)
+        .on_hover_text("Click to add this tool to the program")
+        .clicked()
+        .then(|| id.to_owned())
+}
+
 impl Behavior {
     pub fn new() -> Self {
         let mut registry = tool_api::Registry::new();
         let tools = if visiontools::register_all(&mut registry).is_ok() {
-            let mut names: Vec<(String, String)> = registry
+            let mut entries: Vec<crate::tool_list::ToolEntry> = registry
                 .descriptors()
-                .map(|descriptor| {
-                    (
-                        descriptor.id.clone(),
-                        format!("{}  ({})", descriptor.name, descriptor.category),
-                    )
+                .map(|descriptor| crate::tool_list::ToolEntry {
+                    id: descriptor.id.clone(),
+                    name: descriptor.name.clone(),
+                    category: descriptor.category.clone(),
+                    keywords: descriptor.keywords.clone(),
                 })
                 .collect();
-            names.sort_by(|a, b| a.1.cmp(&b.1));
-            names
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            entries
         } else {
             Vec::new()
         };
@@ -199,17 +207,19 @@ impl Behavior {
                 .desired_width(f32::INFINITY),
         )
         .labelled_by(label);
-        let filter = self.tool_filter.to_lowercase();
         let mut add = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for (id, name) in &self.tools {
-                if (filter.is_empty() || name.to_lowercase().contains(&filter))
-                    && ui
-                        .selectable_label(false, name)
-                        .on_hover_text("Click to add this tool to the program")
-                        .clicked()
-                {
-                    add = Some(id.clone());
+            if self.tool_filter.trim().is_empty() {
+                for (category, tools) in crate::tool_list::by_category(&self.tools) {
+                    egui::CollapsingHeader::new(category).show(ui, |ui| {
+                        for tool in tools {
+                            add = tool_button(ui, &tool.id, &tool.name).or(add.take());
+                        }
+                    });
+                }
+            } else {
+                for tool in crate::tool_list::search(&self.tools, &self.tool_filter) {
+                    add = tool_button(ui, &tool.id, &tool.label()).or(add.take());
                 }
             }
         });

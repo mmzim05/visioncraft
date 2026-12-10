@@ -24,6 +24,7 @@ mod sheet;
 mod tags;
 mod theme;
 mod timings;
+mod tool_list;
 mod update;
 mod viewer;
 mod workspace;

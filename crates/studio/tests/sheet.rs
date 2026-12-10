@@ -100,7 +100,9 @@ fn cells_get_tools_wires_results_and_moves() -> Result<(), Box<dyn std::error::E
     harness.get_by_label("Cell A5");
     harness.get_by_label("Add a tool here").click();
     harness.run();
-    harness.get_by_label("Image preparation").click();
+    harness
+        .get_by_role_and_label(Role::Button, "Image preparation")
+        .click();
     harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Equalize")

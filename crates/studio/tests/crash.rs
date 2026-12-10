@@ -2,8 +2,7 @@
 //! global to the process.
 
 #[test]
-fn a_panic_writes_a_report_with_the_message_and_the_place() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_panic_writes_a_report_with_message_and_place() -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::temp_dir().join(format!("studio-crash-hook-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     studio::install_crash_hook(dir.clone());

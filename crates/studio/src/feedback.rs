@@ -144,7 +144,8 @@ impl Studio {
     pub fn with_studio_dir(mut self, folder: PathBuf) -> Self {
         if let Some(report) = announce_crash(&folder) {
             self.behavior.log.push(format!(
-                "The studio crashed last time. The report is in {}: attach it to an issue at {ISSUES_URL}.",
+                "The studio crashed last time. The report is in {}: \
+                 attach it to an issue at {ISSUES_URL}.",
                 report.display()
             ));
         }
@@ -208,7 +209,10 @@ impl Studio {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.label("The report holds the version, the log and the program. Read it before you share it.");
+                ui.label(
+                    "The report holds the version, the log and the program. \
+                     Read it before you share it.",
+                );
                 ui.add(egui::Label::new(path.display().to_string()).selectable(true));
                 if ui.button("Copy the path").clicked() {
                     ctx.copy_text(path.display().to_string());

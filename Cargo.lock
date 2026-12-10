@@ -1571,6 +1571,7 @@ dependencies = [
  "driver-file-camera",
  "image",
  "serde",
+ "time",
  "tool-acquire",
  "tool-api",
  "tool-blob",

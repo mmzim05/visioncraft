@@ -205,7 +205,7 @@ impl OpcUaServer {
                 {
                     Ok(runtime) => runtime,
                     Err(error) => {
-                        // The starter has given up waiting for the server, so nobody reads this answer.
+                        // The starter has given up waiting, so nobody reads this answer.
                         let _ = ready.send(Err(DriverError::Device(error.to_string())));
                         return;
                     }
@@ -217,7 +217,7 @@ impl OpcUaServer {
                 let (server, handle) = match built {
                     Ok(pair) => pair,
                     Err(error) => {
-                        // The starter has given up waiting for the server, so nobody reads this answer.
+                        // The starter has given up waiting, so nobody reads this answer.
                         let _ = ready.send(Err(error));
                         return;
                     }

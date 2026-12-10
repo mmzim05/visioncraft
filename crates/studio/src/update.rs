@@ -355,7 +355,10 @@ impl Updater {
                     ));
                 }
                 None => {
-                    ui.label("Download it from the release page. The studio does not replace itself yet.");
+                    ui.label(
+                        "Download it from the release page. \
+                         The studio does not replace itself yet.",
+                    );
                     ui.hyperlink_to("Release page", format!("{RELEASE_PAGE}{}", release.tag));
                 }
             }

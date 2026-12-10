@@ -10,7 +10,8 @@ use studio::Studio;
 
 static ASKED: AtomicUsize = AtomicUsize::new(0);
 
-const NEWER: &str = r#"{"tag_name":"v9.0.0","body":"Faster blobs and a spreadsheet.","draft":false,"prerelease":false,"assets":[]}"#;
+const NEWER: &str = r#"{"tag_name":"v9.0.0","body":"Faster blobs and a spreadsheet.",
+    "draft":false,"prerelease":false,"assets":[]}"#;
 const SAME: &str =
     r#"{"tag_name":"v0.0.1","body":"","draft":false,"prerelease":false,"assets":[]}"#;
 

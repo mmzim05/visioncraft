@@ -8,8 +8,9 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use tool_api::ToolError;
 
 /// The longest file name, in bytes, that a program may ask for.
@@ -107,37 +108,12 @@ fn one_line(text: &str) -> String {
 
 /// The time now as `2026-12-10T09:30:05Z`.
 fn utc_now() -> String {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    utc_text(seconds)
-}
-
-/// Seconds since 1970 as `YYYY-MM-DDTHH:MM:SSZ` (the days are counted with the civil calendar
-/// algorithm by Howard Hinnant).
-fn utc_text(seconds: u64) -> String {
-    let days = i64::try_from(seconds / 86_400).unwrap_or(0);
-    let rest = seconds % 86_400;
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        rest / 3600,
-        rest % 3600 / 60,
-        rest % 60
-    )
+    // Formatting a valid time as RFC 3339 cannot fail; the empty text would show it if it did.
+    OffsetDateTime::now_utc()
+        .replace_nanosecond(0)
+        .ok()
+        .and_then(|now| now.format(&Rfc3339).ok())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -151,10 +127,13 @@ mod tests {
     }
 
     #[test]
-    fn the_time_is_written_in_utc() {
-        assert_eq!(utc_text(0), "1970-01-01T00:00:00Z");
-        assert_eq!(utc_text(951_782_400), "2000-02-29T00:00:00Z");
-        assert_eq!(utc_text(1_796_895_005), "2026-12-10T09:30:05Z");
+    fn the_time_is_written_in_utc_to_the_second() -> Result<(), time::error::Parse> {
+        let text = utc_now();
+        assert_eq!(text.len(), "2026-12-10T09:30:05Z".len(), "{text}");
+        let written = OffsetDateTime::parse(&text, &Rfc3339)?;
+        let behind = (OffsetDateTime::now_utc() - written).whole_seconds();
+        assert!((0..=5).contains(&behind), "{text} is {behind} s behind");
+        Ok(())
     }
 
     #[test]

@@ -46,7 +46,7 @@ when done. Each vision tool has its own issue (#36 to #80, listed at the end of
 | --- | --- | --- |
 | #1 to #9 | Foundations, spikes, `tool-api`, `visioncore`, executor, tags | Done and closed. |
 | #10 | `vision-ops` and Tier 1 tools | Open: every tool is in Testing, see its own issue. |
-| #11 | Package store | Done in code (store, delta upload, activation, history, log, bundles, retained manifests). Open items: rename tracking, tool libraries per OS and CPU in the package. |
+| #11 | Package store | Done in code (store, delta upload, activation, history, log, bundles, retained manifests). Open items: rename tracking, a deploy refusal for a tool version the runtime lacks. (Tool libraries per OS and CPU were dropped: tools are built in.) |
 | #12 | Runtime service | Mostly done: states, API, accounts, HTTPS, crash reports, triggers, systemd unit. Open: WebSocket, supervisor, packages, log output. |
 | #13 | Drivers | File camera, Modbus TCP, OPC UA server and GigE (simulated camera) done. Open, last: V4L2, real GigE and USB3 cameras, a real PLC. |
 | #14 | Operator page | Written and syntax-checked. Not yet looked at in a browser. |
@@ -151,8 +151,8 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   RGB, to 0..1 floats, region masks). `image` and `imageproc` are used only here and in
   tool crates that need an algorithm from them.
 - One crate per tool in `tools/<name>`, each exporting `tool()` and an `ID`, built with
-  `tool_api::FnTool`. They depend only on `tool-api` and `vision-ops`. The native-library
-  packaging with `abi_stable` (spike #2) is not done: tools are linked in for now.
+  `tool_api::FnTool`. They depend only on `tool-api` and `vision-ops`. Tools are built in for good
+  (decided 2026-12-10): no tool plugins, no `abi_stable` (spike #2 is kept as a record).
 - `crates/visiontools::register_all` registers every built-in tool. A test checks that
   every descriptor is valid and has a changelog. **Add each new tool to its dependency
   list and to `register_all`: a test fails when a crate in `tools/` is missing.**
@@ -297,7 +297,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
 - Offline bundles: `export_bundle` and `import_bundle` (a zip of `manifest.json` and
   `objects/<hash>`); every file is checked against its hash on import, and a bundle that lacks
   a file is refused whole.
-- Not done: tool libraries per OS and CPU in the package (tool packaging, #25), rename
+- Not done: a deploy refusal for a tool version the runtime lacks, rename
   tracking for tags, the activation between scans and the faulted state (runtime, #12), the
   upload protocol over HTTPS (#12), the pre-deploy review checks.
 
@@ -915,8 +915,7 @@ first, physical cameras and PLCs last.)
    16-bit paths on the GPU (done for most tools), Tier 2 tools, the edge-based match contrast limit (#35).
 8. **Later features:** logging node (#21; file logging done on 2026-12-10, syslog, the extra-folder whitelist and a folder cap left), datasets (#22), AI nodes (#23), MCP server (#24), help and
    example programs (#26), HMI editor (#27), 3D (#28, #29).
-9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, tool signing and the tool editor
-   add-in. Re-check the RSA advisory now and then (#34).
+9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, Re-check the RSA advisory now and then (#34).
 10. **Hardware, last:** the GigE and USB3 cameras (`vision.gige-vision` against the real camera, then
     USB3 Vision with `viva-u3v` or `cameleon`), V4L2 for webcams, OPC UA with a real PLC or UaExpert.
 

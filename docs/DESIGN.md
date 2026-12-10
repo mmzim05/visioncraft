@@ -41,23 +41,24 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 - Tools depend only on `tool-api`, never on each other or on `visioncore`. Shared
   helpers go in a separate library crate. kornia-rs and imageproc may be used only
   inside that library, so they can be replaced later.
-- **Tool packaging:** each tool version is a native dynamic library with a stable
-  Rust ABI through `abi_stable` (decided by the spike in
-  [spikes/abi.md](spikes/abi.md): safe loading, no unsafe code in the host), built per
-  OS and per CPU (x86_64 and aarch64). A tool wraps its body in `catch_unwind`, because a
-  panic across the boundary aborts the host. Native libraries run at full speed, share memory
-  with the host (images pass by pointer) and keep the Tools menu possible. They
-  are not sandboxed, so tool packages are signed. WASM was rejected for the core
-  tools because the expected 10 to 50% slowdown is too much. It may return later
-  for third-party tools.
+- **Tool packaging:** every tool is built into the studio and the runtime (decided by the
+  user on 2026-12-10, replacing "each tool version is a dynamic library through
+  `abi_stable`"). There are no tool plugins and no stable ABI. Reasons: speed comes before
+  separability, GPU images stay on the GPU between nodes (a device image is tied to one GPU
+  context, which tool libraries could not share), and stability comes before loading code at
+  run time. The spike in [spikes/abi.md](spikes/abi.md) stays as the record of why the
+  alternative was rejected. A tool is still its own crate that depends only on `tool-api`, so
+  `scripts/new-tool.sh <name>` makes the crate and adds one dependency line to `visiontools`,
+  which builds its list of tools from its `tool-*` dependencies (`build.rs`). A new tool needs no
+  change to the studio, the runtime or any Rust file outside its own crate. A tool panics inside `execute`, which catches
+  it, so a faulty tool fails its node and not the runtime.
 - **Tool versions:** a program pins the exact version of every tool it uses. Versions
   never change on their own. The user upgrades a node's tool version deliberately
   and the tool's `migrate` function converts the parameters. The registry is keyed
-  by tool id and version.
-- **Tools menu:** the studio has a Tools menu to install and uninstall tool
-  versions so old ones do not bloat the system. A new VisionCraft release defaults
-  to the newest tool versions. Older versions are installed on demand. Each version
-  shows a changelog (not code) so the user can decide whether to upgrade.
+  by tool id and version. A release contains the tool versions it ships (the newest, and
+  older ones a program may still pin). A package that pins a version the runtime does not
+  have is refused at deploy with a message that names the tool and version. Each version
+  shows a changelog so the user can decide whether to upgrade.
 - **Studio versions:** several VisionCraft versions can be installed side by side
   on the PC, so a legacy runtime can keep being served by a matching studio.
 - The studio builds nodes and parameter panels from descriptors, so a new tool
@@ -238,7 +239,7 @@ first, and it must be very fast.
 - **`tool-api` has no GPU dependency.** It carries an opaque device image (a trait object
   with format, size and a download method) and a way for the environment to hand a tool
   the GPU context. The wgpu code, the buffer pool and the kernels live in a new crate,
-  `vision-gpu` (AGPL). Third-party tools that want the GPU use that crate.
+  `vision-gpu` (AGPL). Tools use that crate directly.
 - **Kernels target the lowest common limits** so they run on a Raspberry Pi: f32 only,
   storage buffers, workgroups of at most 256 invocations, no subgroup operations, no f16.
   Not yet checked on a Pi.
@@ -340,11 +341,8 @@ first, and it must be very fast.
 - **Tag table:** a Siemens-style table with name, data type, folder, retentive flag,
   comment and a live value when connected to a runtime. Arrays and data types show
   as expandable rows.
-- **Tool editor:** a separate add-in, not bundled with the studio, installed like a
-  legacy tool. It has visual panels only: ports, parameter panels, default sheet
-  cells, changelog, and building and signing the package. A live test bench shows
-  the input picture and the result so the author sees how the tool behaves. Code is
-  edited in an external editor.
+- **Tool editor:** dropped on 2026-12-10 with tool plugins. New tools are written in the
+  repository.
 
 ## Runtime
 
@@ -451,11 +449,9 @@ first, and it must be very fast.
   program. The acquire node's parameter panel is built from the settings schema of
   the selected camera's driver, so the studio needs that driver installed. The
   live image shows in the image pane while the user tunes.
-- **Drivers** are native libraries like tools, with pinned versions, changelogs,
-  signing and per-CPU builds. They are managed in a Drivers tab separate from the
-  Tools menu. They are installed on the runtime from the studio and stay there, and
-  they are not part of the program package, because device configuration belongs to
-  the runtime. A pre-configured camera ships with its drivers installed.
+- **Drivers** are built into the runtime like tools (2026-12-10: no plugins, no stable ABI).
+  They are not part of the program package, because device configuration belongs to the
+  runtime. A runtime release ships every driver it supports.
 - Protocol priority: Modbus TCP and OPC UA servers, raw TCP text, S7 client,
   EtherNet/IP, MQTT, and PROFINET last. Custom protocols use a generic TCP, UDP
   or serial driver with a Python script that builds and parses messages.
@@ -507,8 +503,7 @@ Ommata, and the studio can update runtimes.
     download. ArtCraft Launcher is one such launcher.
   - **OS signing:** Windows Authenticode and macOS Developer ID with notarization are added
     only if users hit SmartScreen or Gatekeeper warnings and the certificates are bought.
-  - Updates of tool and driver versions follow their own rules (pinned versions in a
-    package, Tools menu and Drivers tab), not this section.
+  - Tool and driver versions come with the release they are built into, not this section.
 
 ## Packages and deployment
 
@@ -516,9 +511,8 @@ Ommata, and the studio can update runtimes.
   hash and a manifest maps paths to hashes. The manifest hash is the package
   identity.
 - A package holds the job, tags, function blocks, models, compiled filters,
-  calibration data, templates, the HMI layout and the pinned tool libraries built
-  for the target runtime's OS and CPU. A runtime therefore needs no separate tool
-  install, and deploy sends only the files it is missing. A package does not hold
+  calibration data, templates and the HMI layout, and names the tool versions it pins. The
+  runtime has the tools built in, and deploy sends only the files it is missing. A package does not hold
   node layout sidecars, device configuration or credentials.
 - **Deploy:** Apply uploads and activates in one step. The studio sends the
   manifest, the runtime names the files it is missing, and only those are
@@ -690,15 +684,15 @@ Ommata, and the studio can update runtimes.
   screen navigation), composed and coded (WASM) custom widgets, bindings that are
   a literal, a tag or a simple equation, and events (write, toggle, hold, navigate)
   gated by role permissions.
-- Log size and disk cap, tool package signing and the install source of tool
-  packages, the HMI permission list, telemetry details.
+- Log size and disk cap, the HMI permission list, telemetry details.
 - Deep learning: the training spike (Burn, fully convolutional crops, edge OCR
   feasibility) and the choice of the first architectures.
 - MCP server: the exact list of operations and the token setup flow.
-- Spikes: filter artifact format. Done: stable-ABI tool loading (`spikes/abi.md`), Burn
+- Spikes: filter artifact format. Done: stable-ABI tool loading (`spikes/abi.md`, not used: tools are
+  built in), Burn
   training (`spikes/burn.md`: Burn 0.22 on Vulkan; OCR and pretrained-weight loading still
   untested), camera support (`spikes/cameras.md`: `viva-genicam` for GigE Vision and USB3
   Vision, `cameleon` as the USB3 fallback) and Monty (`spikes/monty.md`). Still
-  untested: tool signing, Windows builds of a tool library, and Monty on aarch64.
+  untested: Monty on aarch64.
 - Work is tracked as GitHub issues in this repository, one per area (see
   [PLAN.md](PLAN.md)).

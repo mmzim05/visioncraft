@@ -31,7 +31,7 @@ Spikes come first because they carry the real technical risk. Each spike ends wi
 written result and a go or no-go decision recorded in [DESIGN.md](DESIGN.md).
 
 1. **Foundations.** Workspace layout, lints, formatting, tests and CI.
-2. **Spikes.** Tool library loading through a stable ABI, the Monty Python
+2. **Spikes.** Tool library loading through a stable ABI (done, not used), the Monty Python
    interpreter, GigE Vision and USB3 Vision cameras, and Burn training with
    fully convolutional crops, edge learning and edge OCR.
 3. **Core.** `tool-api` (values, images, data types, overlays, descriptors),
@@ -53,9 +53,8 @@ written result and a go or no-go decision recorded in [DESIGN.md](DESIGN.md).
    classify, segment and OCR nodes in Edge and Deep modes, and the training
    interface.
 10. **MCP server.**
-11. **Tools menu and Drivers tab.** Install and uninstall, changelogs, signing, and
-    the tool editor add-in.
-12. **Documentation and examples.**
+11. **Documentation and examples.** (The Tools menu, Drivers tab and tool editor add-in were dropped
+    on 2026-12-10: tools and drivers are built in.)
 
 The proposed cut for pre-alpha is steps 1 to 6. Steps 7 to 12 follow once those
 work. The cut is a proposal and can change.
@@ -69,8 +68,6 @@ loop nodes, telemetry and the Tier 2 and Tier 3 tools.
 ## Main risks
 
 - Geometric pattern matching at Cognex PatMax quality is hard.
-- Tool libraries loaded through a stable ABI are not sandboxed, so a faulty tool can
-  crash the runtime. Signing and a tested ABI are required.
 - Burn training speed on modest hardware and the fully convolutional crop approach
   are unproven.
 - GigE Vision support in Rust is less mature than USB3 Vision.

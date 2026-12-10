@@ -1,5 +1,9 @@
 # Spike: tool libraries through a stable Rust ABI (issue #2)
 
+**Superseded 2026-12-10: not used.** The user chose built-in tools with no plugins and no stable
+ABI, because speed and stability come first and a GPU image cannot pass between tool libraries
+(each would hold its own GPU context). This file records the experiment.
+
 Date: 2026-12-07. Result: **go, with `abi_stable`.**
 
 The demo is in `spikes/abi/` (its own Cargo workspace, not part of the main one):

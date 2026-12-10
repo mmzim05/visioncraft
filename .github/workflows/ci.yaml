@@ -25,6 +25,8 @@ jobs:
       # Lavapipe is a software Vulkan driver: the GPU kernels are tested on it.
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - run: cargo fmt --check
+      # Core crates must not depend on a window, UI or GPU crate.
+      - run: scripts/check-core.sh
       # A runtime has no WGSL parser: vision-gpu must build without its compile feature.
       - run: cargo check -p vision-gpu
       - run: cargo clippy --workspace --all-targets -- -D warnings

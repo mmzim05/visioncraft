@@ -9,7 +9,8 @@ issue in each commit.
     cargo test --workspace
 
 Before a commit the project also runs `cargo fmt --check`,
-`cargo clippy --workspace --all-targets -- -D warnings` and `cargo deny check`. The studio's window
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo deny check` and `scripts/check-core.sh`
+(core crates import no window, UI or GPU crate). The studio's window
 tests use `egui_kittest`, so they run without a display.
 
 ## Layout

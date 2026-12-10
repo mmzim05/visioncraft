@@ -156,13 +156,13 @@ impl Studio {
     /// Whether the user asked to quit.
     #[must_use]
     pub const fn wants_to_quit(&self) -> bool {
-        self.quit
+        self.chrome.quit
     }
 
     /// Where the last problem report was written, while its window is open.
     #[must_use]
     pub fn problem_report_path(&self) -> Option<&Path> {
-        self.report.as_deref()
+        self.chrome.report.as_deref()
     }
 
     /// Writes a problem report (version, log, program) and opens the window that says where it is.
@@ -175,7 +175,7 @@ impl Studio {
             .unwrap_or_else(|error| format!("(the program cannot be written: {error})"));
         let text = problem_report(env!("CARGO_PKG_VERSION"), &self.behavior.log, &program);
         match write_report(&self.behavior.studio_dir.join("reports"), "problem", &text) {
-            Ok(path) => self.report = Some(path),
+            Ok(path) => self.chrome.report = Some(path),
             Err(error) => self
                 .behavior
                 .log
@@ -185,7 +185,7 @@ impl Studio {
 
     /// Draws the About window and the problem report window, when they are open.
     pub(crate) fn show_help_windows(&mut self, ctx: &egui::Context) {
-        if self.about_open {
+        if self.chrome.about_open {
             let mut open = true;
             egui::Window::new("About VisionCraft")
                 .open(&mut open)
@@ -198,9 +198,9 @@ impl Studio {
                     ui.label("AGPL-3.0. The tool and driver interfaces are Apache-2.0.");
                     ui.hyperlink_to("Source code and issues", ISSUES_URL);
                 });
-            self.about_open = open;
+            self.chrome.about_open = open;
         }
-        let Some(path) = self.report.clone() else {
+        let Some(path) = self.chrome.report.clone() else {
             return;
         };
         let mut open = true;
@@ -220,7 +220,7 @@ impl Studio {
                 ui.hyperlink_to("Open an issue and attach the file", ISSUES_URL);
             });
         if !open {
-            self.report = None;
+            self.chrome.report = None;
         }
     }
 }

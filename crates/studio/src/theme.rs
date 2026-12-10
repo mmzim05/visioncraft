@@ -132,3 +132,23 @@ pub fn omarchy_colors_path() -> std::path::PathBuf {
         .unwrap_or_default();
     base.join("omarchy/current/theme/colors.toml")
 }
+
+/// The colors in use, and the theme file they follow.
+pub(crate) struct Appearance {
+    pub(crate) palette: Palette,
+    /// The Omarchy colors file being followed, and its modification time when last read.
+    pub(crate) follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
+    /// The file that remembers which theme the user chose.
+    pub(crate) theme_file: Option<std::path::PathBuf>,
+}
+
+impl Appearance {
+    /// These colors, following no theme file.
+    pub(crate) const fn new(palette: Palette) -> Self {
+        Self {
+            palette,
+            follow_theme: None,
+            theme_file: None,
+        }
+    }
+}

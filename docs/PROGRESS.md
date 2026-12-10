@@ -624,6 +624,9 @@ its own tests (`tests/files.rs`, `tests/examples.rs`) and never imports egui; no
 interface as `visioncore::NodePosition`. `crates/studio` is the window on top of it, with the plumbing
 that needs the runtime and the GPU (`local_run`, `deploy`) and `builtin_tools()`. It re-exports
 `Project`, `EditError` and `FileError`. New window-free code goes in `studio-core`.
+`Studio` holds nine fields in groups (`session.rs`: the local runtime and runs, `theme::Appearance`,
+`chrome.rs`: dialogs and closing), and its methods sit in `project_ops.rs`, `runs.rs`, `theming.rs` and
+`dialogs.rs`, with `show` in `lib.rs`.
 
 `crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.92 because egui-snarl 0.13
 needs it; the rest of the workspace stays at 1.87). It is on egui and eframe **0.37**, not 0.38: the

@@ -106,3 +106,56 @@ synthetic scans. Open questions: the output pose format, how the object model is
 supplied (CAD or a scanned model), collision checks with the bin walls, and the
 test data. Public sets such as the BOP datasets and Zivid or Photoneo sample scans
 are candidates for local testing.
+
+## Issues per tool
+
+Each tool has its own issue, part of #10. The status of the work is the issue's state: open, label
+`in progress`, closed when the tool is Done.
+
+| Tool | Issue |
+| --- | --- |
+| `vision.acquire` | #36 |
+| `vision.arithmetic` | #37 |
+| `vision.blob` | #38 |
+| `vision.blur` | #39 |
+| `vision.calibrate` | #40 |
+| `vision.caliper` | #41 |
+| `vision.compare` | #42 |
+| `vision.convert` | #43 |
+| `vision.convolve` | #44 |
+| `vision.crop` | #45 |
+| `vision.edge-points` | #46 |
+| `vision.equalize` | #47 |
+| `vision.find-circle` | #48 |
+| `vision.find-line` | #49 |
+| `vision.fit` | #50 |
+| `vision.fixture` | #51 |
+| `vision.golden-compare` | #52 |
+| `vision.id` | #53 |
+| `vision.logic` | #54 |
+| `vision.math` | #55 |
+| `vision.morphology` | #56 |
+| `vision.pattern-match` | #57 |
+| `vision.pattern-match-edge` | #58 |
+| `vision.pixel-map` | #59 |
+| `vision.region` | #60 |
+| `vision.region-stats` | #61 |
+| `vision.resize` | #62 |
+| `vision.rotate` | #63 |
+| `vision.sobel` | #64 |
+| `vision.threshold` | #65 |
+| `vision.transform` | #66 |
+| `vision.polar-unwrap` | #67 |
+| `vision.color-threshold` | #68 |
+| `vision.color-match` | #69 |
+| `vision.flaw-detection` | #70 |
+| `vision.ocr-classic` | #71 |
+| `vision.classify` | #72 |
+| `vision.segment` | #73 |
+| `vision.ocr` | #74 |
+| `vision.locate-deep` | #75 |
+| `vision.anomaly` | #76 |
+| `vision.3d` | #77 |
+| `vision.custom-filter` | #78 |
+| `vision.draw` | #79 |
+| `vision.render-overlay` | #80 |

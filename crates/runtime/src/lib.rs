@@ -20,7 +20,7 @@ use std::thread::JoinHandle;
 pub use debug::Debugger;
 use std::time::Duration;
 
-use devices::{CameraConfig, Devices, DevicesConfig, Links, ProtocolConfig};
+use devices::{CameraConfig, Devices, DevicesConfig, Links, LogRoot, ProtocolConfig};
 use driver_api::DriverRegistry;
 use package::{Hash, Store};
 use tool_api::{Image, OverlayItem, Registry, ToolError, Value, Values};
@@ -49,6 +49,9 @@ pub enum GpuChoice {
     Software,
 }
 
+/// The default size of one log file before a new one starts: 10 MiB.
+pub const DEFAULT_LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
 /// How a runtime starts.
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
@@ -63,6 +66,11 @@ pub struct RuntimeConfig {
     /// How many bytes of images a scan may keep on the GPU between nodes. Beyond this the images
     /// of the nodes that ran longest ago are dropped and made again when needed.
     pub device_budget: u64,
+    /// The folder programs may write log files in, and nowhere else. `None` means the `logs`
+    /// folder in the data directory.
+    pub log_dir: Option<PathBuf>,
+    /// How big a log file may get before it is renamed and a new one starts.
+    pub log_max_bytes: u64,
     /// The cameras, by the name programs use.
     pub cameras: BTreeMap<String, CameraConfig>,
     /// The protocol links that share tags with the outside world (PLCs, for example).
@@ -79,6 +87,8 @@ impl RuntimeConfig {
             manual_scans_while_deactivated: true,
             gpu: GpuChoice::Fastest,
             device_budget: visioncore::DEFAULT_DEVICE_BUDGET,
+            log_dir: None,
+            log_max_bytes: DEFAULT_LOG_MAX_BYTES,
             cameras: BTreeMap::new(),
             protocols: Vec::new(),
         }
@@ -248,6 +258,7 @@ impl Runtime {
             drivers,
             &devices_config.cameras,
             gpu.as_ref(),
+            log_root(&config),
         )));
         let links = Arc::new(Mutex::new(Links::open(drivers, &devices_config.protocols)));
         // A program that crashed the runtime does not start running again on its own: after an
@@ -413,7 +424,12 @@ impl Runtime {
     pub fn set_devices(&self, wanted: DevicesConfig) -> Result<(), RuntimeError> {
         save_devices(&self.config.data_dir, &wanted)
             .map_err(|error| RuntimeError::Package(package::PackageError::Io(error)))?;
-        *locked(&self.devices) = open_devices(&self.drivers, &wanted.cameras, self.gpu.as_ref());
+        *locked(&self.devices) = open_devices(
+            &self.drivers,
+            &wanted.cameras,
+            self.gpu.as_ref(),
+            log_root(&self.config),
+        );
         *locked(&self.links) = Links::open(&self.drivers, &wanted.protocols);
         *locked(&self.devices_config) = wanted;
         let (done, wait) = mpsc::channel();
@@ -598,13 +614,26 @@ enum Exit {
     Shutdown,
 }
 
-/// Opens the cameras, with the GPU as the accelerator the tools may use.
+/// The log folder of a runtime: the one in its configuration, else `logs` in the data folder.
+fn log_root(config: &RuntimeConfig) -> LogRoot {
+    LogRoot::new(
+        config
+            .log_dir
+            .clone()
+            .unwrap_or_else(|| config.data_dir.join("logs")),
+        config.log_max_bytes,
+    )
+}
+
+/// Opens the cameras, with the GPU as the accelerator the tools may use and the log folder
+/// programs may write in.
 fn open_devices(
     drivers: &DriverRegistry,
     cameras: &BTreeMap<String, CameraConfig>,
     gpu: Option<&Gpu>,
+    logs: LogRoot,
 ) -> Arc<Devices> {
-    let devices = Devices::open(drivers, cameras);
+    let devices = Devices::open(drivers, cameras).with_log_root(logs);
     Arc::new(match gpu {
         Some(gpu) => devices.with_accelerator(Arc::new(gpu.clone())),
         None => devices,

@@ -393,7 +393,9 @@ first, and it must be very fast.
   its destination set in the node (folder or syslog server), and parameters can be
   bound to tags. File logging is limited to a log root folder on the runtime, with
   node paths relative to it. An authorised user can whitelist extra folders on the
-  runtime. A size or disk cap is still to be designed.
+  runtime. Size cap (2026-12-10): a file that would pass `log_max_mb` (default 10) is
+  renamed to `name.1`, replacing the older one, and a new file starts, so a file takes at
+  most twice the cap. A cap on the whole folder is still to be designed.
 - **Health:** a System heartbeat tag toggles on a timer (about every second),
   independent of scans, because in triggered mode scans can be far apart. A
   supervisor restarts a crashed runtime into the deactivated state. A crash writes a

@@ -13,6 +13,16 @@ pub trait Environment: Send + Sync {
     /// and `settings` are the camera settings chosen on the node.
     fn grab(&self, device: &str, settings: &Params) -> Result<Image, ToolError>;
 
+    /// Appends one line to a log file of this runtime. `file` is a name relative to the log
+    /// folder of the runtime, which decides where the file really is and how big it may get.
+    ///
+    /// # Errors
+    ///
+    /// The runtime keeps no logs, the name is not allowed, or the file cannot be written.
+    fn log_line(&self, _file: &str, _line: &str) -> Result<(), ToolError> {
+        Err(ToolError::Failed("this runtime keeps no logs".to_owned()))
+    }
+
     /// The accelerator (a GPU context) of this runtime, if it has one.
     ///
     /// This crate does not know the type: a GPU library downcasts it. A tool that finds none,

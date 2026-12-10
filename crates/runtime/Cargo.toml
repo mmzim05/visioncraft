@@ -28,6 +28,7 @@ driver-file-camera = { path = "../../drivers/file-camera" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tool-acquire = { path = "../../tools/acquire" }
 tool-blob = { path = "../../tools/blob" }
+tool-log = { path = "../../tools/log" }
 tool-threshold = { path = "../../tools/threshold" }
 vision-gpu = { workspace = true, features = ["compile"] }
 

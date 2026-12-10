@@ -60,6 +60,13 @@ pub struct Settings {
     /// memory at the cost of time. Between 16 and 65536.
     #[serde(default = "default_gpu_cache_mb")]
     pub gpu_cache_mb: u64,
+    /// The folder programs may write log files in (default: `logs` in `data_dir`).
+    #[serde(default)]
+    pub log_dir: Option<PathBuf>,
+    /// How many megabytes a log file may reach before a new one starts (default 10). Between 1
+    /// and 1024. A file is kept once, as `name.1`, so a file takes at most twice this.
+    #[serde(default = "default_log_max_mb")]
+    pub log_max_mb: u64,
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
@@ -104,6 +111,10 @@ fn default_gpu_cache_mb() -> u64 {
     RuntimeConfig::new(PathBuf::new()).device_budget / (1024 * 1024)
 }
 
+fn default_log_max_mb() -> u64 {
+    runtime::DEFAULT_LOG_MAX_BYTES / (1024 * 1024)
+}
+
 const fn yes() -> bool {
     true
 }
@@ -120,6 +131,12 @@ impl Settings {
             return Err(StartError::Invalid(format!(
                 "gpu_cache_mb is {}: it must be between 16 and 65536",
                 settings.gpu_cache_mb
+            )));
+        }
+        if !(1..=1024).contains(&settings.log_max_mb) {
+            return Err(StartError::Invalid(format!(
+                "log_max_mb is {}: it must be between 1 and 1024",
+                settings.log_max_mb
             )));
         }
         Ok(settings)
@@ -151,6 +168,8 @@ impl Settings {
             Gpu::Off => GpuChoice::Off,
         };
         config.device_budget = self.gpu_cache_mb * 1024 * 1024;
+        config.log_dir.clone_from(&self.log_dir);
+        config.log_max_bytes = self.log_max_mb * 1024 * 1024;
         config.cameras = self.cameras.clone();
         config.protocols = self.protocols.clone();
         config

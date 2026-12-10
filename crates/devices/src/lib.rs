@@ -5,11 +5,14 @@
 //! [`Devices`] opens the configured cameras and serves images to tools as an
 //! [`Environment`].
 
+mod logs;
+
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use driver_api::{BoundTag, Camera, DeviceStatus, DriverRegistry, Link, Mapping};
+pub use logs::LogRoot;
 use serde::{Deserialize, Serialize};
 use tool_api::{Environment, Image, ParamSpec, Params, PortType, ToolError, Value};
 
@@ -186,6 +189,7 @@ enum Slot {
 pub struct Devices {
     slots: BTreeMap<String, Slot>,
     accelerator: Option<Arc<dyn Any + Send + Sync>>,
+    logs: Option<LogRoot>,
 }
 
 impl Devices {
@@ -219,7 +223,15 @@ impl Devices {
         Self {
             slots,
             accelerator: None,
+            logs: None,
         }
+    }
+
+    /// Lets programs write log files under `logs`. Without it a logging node fails.
+    #[must_use]
+    pub fn with_log_root(mut self, logs: LogRoot) -> Self {
+        self.logs = Some(logs);
+        self
     }
 
     /// Gives the tools an accelerator (a GPU context). Tools that know its type use it; the
@@ -251,6 +263,17 @@ impl Devices {
 impl Environment for Devices {
     fn accelerator(&self) -> Option<&(dyn Any + Send + Sync)> {
         self.accelerator.as_deref()
+    }
+
+    fn log_line(&self, file: &str, line: &str) -> Result<(), ToolError> {
+        self.logs.as_ref().map_or_else(
+            || {
+                Err(ToolError::Failed(
+                    "this runtime has no log folder, so it cannot write log files".to_owned(),
+                ))
+            },
+            |logs| logs.append(file, line),
+        )
     }
 
     fn grab(&self, device: &str, settings: &Params) -> Result<Image, ToolError> {

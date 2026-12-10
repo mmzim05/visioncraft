@@ -27,6 +27,7 @@ tool-fit = { path = "../../tools/fit" }
 tool-fixture = { path = "../../tools/fixture" }
 tool-golden-compare = { path = "../../tools/golden-compare" }
 tool-id = { path = "../../tools/id" }
+tool-log = { path = "../../tools/log" }
 tool-logic = { path = "../../tools/logic" }
 tool-math = { path = "../../tools/math" }
 tool-morphology = { path = "../../tools/morphology" }

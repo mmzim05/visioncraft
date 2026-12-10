@@ -45,6 +45,7 @@ fn tools() -> Result<Registry, Box<dyn Error>> {
         tool_acquire::tool(),
         tool_threshold::tool(),
         tool_blob::tool(),
+        tool_log::tool(),
     ] {
         tools.register(tool)?;
     }
@@ -816,6 +817,56 @@ fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestRes
             .first_failure
             .is_some_and(|(_, message)| message.contains("ZeroDivisionError")),
     );
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_log_node_writes_to_the_log_folder_of_the_runtime_and_nowhere_else() -> TestResult {
+    let folder = recording("log")?;
+    let runtime = runtime(&folder, "log", GpuChoice::Off)?;
+    let log_file = |name: &str| {
+        std::env::temp_dir()
+            .join(format!("runtime-data-log-{}", std::process::id()))
+            .join("logs")
+            .join(name)
+    };
+    let log_node = |file: &str| {
+        let mut job = Job::new("log");
+        job.graph.add(node(
+            "Log",
+            "vision.log",
+            vec![(
+                "message",
+                Binding::Literal(Value::Text("part ok".to_owned())),
+            )],
+            vec![("file", ParamValue::Text(file.to_owned()))],
+        ));
+        job
+    };
+    deploy(&runtime, &log_node("line1/results.log"), true)?;
+    for _ in 0..2 {
+        let report = runtime.scan_now()?;
+        assert_eq!(report.failed_nodes, 0, "{:?}", report.first_failure);
+    }
+    // Every scan writes a line: the node is never served from the last result.
+    let text = std::fs::read_to_string(log_file("line1/results.log"))?;
+    assert_eq!(text.lines().count(), 2, "{text}");
+    assert!(
+        text.lines().all(|line| line.ends_with("Z part ok")),
+        "{text}"
+    );
+
+    // A name that leaves the log folder fails the node and writes nothing.
+    deploy(&runtime, &log_node("../escape.log"), true)?;
+    let report = runtime.scan_now()?;
+    assert_eq!(report.failed_nodes, 1);
+    assert!(
+        report
+            .first_failure
+            .is_some_and(|(_, message)| message.contains("relative path")),
+    );
+    assert!(!log_file("../escape.log").exists());
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

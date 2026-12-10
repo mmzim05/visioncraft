@@ -5293,6 +5293,7 @@ dependencies = [
  "tool-acquire",
  "tool-api",
  "tool-blob",
+ "tool-log",
  "tool-threshold",
  "vision-gpu",
  "visioncore",
@@ -6600,6 +6601,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-log"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+]
+
+[[package]]
 name = "tool-logic"
 version = "0.0.1"
 dependencies = [
@@ -7141,6 +7149,7 @@ dependencies = [
  "tool-fixture",
  "tool-golden-compare",
  "tool-id",
+ "tool-log",
  "tool-logic",
  "tool-math",
  "tool-morphology",

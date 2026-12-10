@@ -30,6 +30,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Tool | Status | Notes |
 | --- | --- | --- |
 | Acquire | Testing | Grabs from a camera of the runtime by name. Works with the file and folder camera driver. Other drivers (V4L2, GigE Vision, USB3 Vision) still to do |
+| Log | Testing | Appends the message and the UTC time to a file in the runtime's log folder (issue #21). The runtime sets the folder (`log_dir`) and the size cap (`log_max_mb`); a full file is renamed to `name.1`. A name that leaves the folder fails the node. Syslog, the whitelist of extra folders and a total disk cap are still to do |
 | Convert (format and layout) | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Crop | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Resize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
@@ -132,6 +133,7 @@ Each tool has its own issue, part of #10. The status of the work is the issue's 
 | `vision.fixture` | #51 |
 | `vision.golden-compare` | #52 |
 | `vision.id` | #53 |
+| `vision.log` | #21 |
 | `vision.logic` | #54 |
 | `vision.math` | #55 |
 | `vision.morphology` | #56 |

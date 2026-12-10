@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-10.
 
 ## How to check the tree
 
@@ -905,7 +905,7 @@ first, physical cameras and PLCs last.)
    groups and a search matches every word against name, category and keywords (`tool_list.rs`).
 7. **Tools (#10):** golden-image tests for the tools that return numbers, packed pixel formats, native
    16-bit paths on the GPU (done for most tools), Tier 2 tools, the edge-based match contrast limit (#35).
-8. **Later features:** logging node (#21), datasets (#22), AI nodes (#23), MCP server (#24), help and
+8. **Later features:** logging node (#21; file logging done on 2026-12-10, syslog, the extra-folder whitelist and a folder cap left), datasets (#22), AI nodes (#23), MCP server (#24), help and
    example programs (#26), HMI editor (#27), 3D (#28, #29).
 9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, tool signing and the tool editor
    add-in. Re-check the RSA advisory now and then (#34).

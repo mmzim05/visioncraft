@@ -98,3 +98,27 @@ fn the_gpu_cache_size_is_set_in_megabytes_and_must_make_sense()
     }
     Ok(())
 }
+
+#[test]
+fn the_log_folder_and_file_size_are_set_and_must_make_sense()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = Settings::parse("data_dir = \"/x\"")?;
+    let config = settings.runtime_config();
+    assert_eq!(config.log_dir, None);
+    assert_eq!(config.log_max_bytes, 10 * 1024 * 1024);
+    let settings = Settings::parse("data_dir = \"/x\"\nlog_dir = \"/var/log/vc\"\nlog_max_mb = 2")?;
+    let config = settings.runtime_config();
+    assert_eq!(
+        config.log_dir,
+        Some(std::path::PathBuf::from("/var/log/vc"))
+    );
+    assert_eq!(config.log_max_bytes, 2 * 1024 * 1024);
+    for bad in ["0", "1025"] {
+        let text = format!("data_dir = \"/x\"\nlog_max_mb = {bad}");
+        assert!(
+            Settings::parse(&text).is_err(),
+            "log_max_mb = {bad} must be refused"
+        );
+    }
+    Ok(())
+}

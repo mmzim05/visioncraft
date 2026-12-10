@@ -37,8 +37,8 @@ Start the studio:
 
 It opens with an example program (Acquire, Threshold, Blob). To run it:
 
-1. In the Project pane, type a folder of pictures into "Picture folder". The `testdata/` folder in
-   this repository has three photos you can use.
+1. In the Project pane, press "Use the sample pictures", or press "Browse..." to pick a folder of
+   your own pictures.
 2. Press "Run once". The image shows the result, the Tags tab the blob count, and the Timings tab
    how long each step took.
 3. Click a node to change its settings, click a tool in the list to add it, and drag the handles of

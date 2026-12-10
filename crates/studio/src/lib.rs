@@ -8,12 +8,14 @@ mod accounts_pane;
 mod data_types;
 mod deploy;
 mod devices_pane;
+mod feedback;
 mod files;
 mod geometry;
 mod graph_editor;
 mod history;
 mod local_run;
 mod panes;
+mod picker;
 mod project;
 mod properties;
 mod review;
@@ -25,6 +27,7 @@ mod timings;
 mod viewer;
 mod workspace;
 
+pub use feedback::{ISSUES_URL, install_crash_hook};
 pub use files::FileError;
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
@@ -55,6 +58,15 @@ pub struct Studio {
     data_dir: std::path::PathBuf,
     gpu: GpuChoice,
     dialog: Option<Dialog>,
+    /// The folder dialog of the Open and Save as window.
+    dialog_picker: picker::FolderPicker,
+    about_open: bool,
+    /// Set when the user chose Quit.
+    quit: bool,
+    /// Whether the window has been asked to close.
+    quit_sent: bool,
+    /// The problem report just written, while its window is open.
+    report: Option<std::path::PathBuf>,
     workspaces: Option<Workspaces>,
     /// The Omarchy colors file being followed, and its modification time when last read.
     follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
@@ -107,6 +119,11 @@ impl Studio {
             data_dir: default_data_dir(),
             gpu: GpuChoice::Fastest,
             dialog: None,
+            dialog_picker: picker::FolderPicker::default(),
+            about_open: false,
+            quit: false,
+            quit_sent: false,
+            report: None,
             workspaces: None,
             follow_theme: None,
             theme_file: None,
@@ -661,6 +678,10 @@ impl Studio {
         };
         let mut keep = true;
         let mut confirmed = false;
+        let mut browse = false;
+        if let Some(folder) = self.dialog_picker.take() {
+            dialog.path = folder.display().to_string();
+        }
         let title = match dialog.kind {
             DialogKind::Open => "Open project",
             DialogKind::SaveAs => "Save project as",
@@ -683,7 +704,15 @@ impl Studio {
                 let label = ui.label(field).id;
                 ui.add(egui::TextEdit::singleline(&mut dialog.path).desired_width(420.0))
                     .labelled_by(label);
+                let is_folder = matches!(dialog.kind, DialogKind::Open | DialogKind::SaveAs);
                 ui.horizontal(|ui| {
+                    if is_folder
+                        && ui
+                            .add_enabled(!self.dialog_picker.busy(), egui::Button::new("Browse..."))
+                            .clicked()
+                    {
+                        browse = true;
+                    }
                     let action = match dialog.kind {
                         DialogKind::Open => "Open",
                         DialogKind::ImportBlock => "Import",
@@ -696,6 +725,10 @@ impl Studio {
                     }
                 });
             });
+        if browse {
+            let start = std::path::PathBuf::from(dialog.path.trim());
+            self.dialog_picker.open(ui.ctx(), title, &start);
+        }
         if confirmed {
             let folder = std::path::PathBuf::from(dialog.path.trim());
             let result = match dialog.kind {
@@ -905,7 +938,10 @@ impl Studio {
                         ui.close();
                     }
                     ui.separator();
-                    let _ = ui.button("Quit");
+                    if ui.button("Quit").clicked() {
+                        self.quit = true;
+                        ui.close();
+                    }
                 });
                 ui.menu_button("Edit", |ui| {
                     if ui
@@ -988,7 +1024,14 @@ impl Studio {
                     }
                 });
                 ui.menu_button("Help", |ui| {
-                    let _ = ui.button("About VisionCraft");
+                    if ui.button("Report a problem...").clicked() {
+                        self.write_problem_report();
+                        ui.close();
+                    }
+                    if ui.button("About VisionCraft").clicked() {
+                        self.about_open = true;
+                        ui.close();
+                    }
                 });
             });
         });
@@ -1055,6 +1098,12 @@ impl Studio {
                 self.tree.ui(&mut self.behavior, ui);
             });
         self.show_dialog(ui);
+        self.show_help_windows(&ui.ctx().clone());
+        // Sent once: a command every frame would keep the window repainting.
+        if self.quit && !self.quit_sent {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            self.quit_sent = true;
+        }
         self.shortcuts(ui);
         let pointer_down = ui.input(|input| input.pointer.any_down());
         self.history
@@ -1132,6 +1181,16 @@ pub fn default_workspace() -> Tree<Pane> {
         }
     }
     Tree::new(egui::Id::unique("studio"), root, tiles)
+}
+
+/// Where the studio keeps what is its own (sample pictures, problem and crash reports): a folder in
+/// the user's data folder.
+#[must_use]
+pub fn default_studio_dir() -> std::path::PathBuf {
+    default_data_dir()
+        .parent()
+        .map_or_else(std::env::temp_dir, std::path::Path::to_path_buf)
+        .join("studio")
 }
 
 /// Where the local runtime keeps its files: the user's data folder.

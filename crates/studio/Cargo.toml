@@ -36,6 +36,7 @@ tool-api.workspace = true
 vision-gpu = { workspace = true, features = ["compile"] }
 vision-ops.workspace = true
 visiontools = { path = "../visiontools" }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }

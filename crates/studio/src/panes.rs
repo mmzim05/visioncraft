@@ -74,6 +74,10 @@ pub struct Behavior {
     pub folder: Option<std::path::PathBuf>,
     /// The folder the local camera `cam` reads its pictures from, as typed.
     pub camera_folder: String,
+    /// The folder dialog of the picture folder.
+    picker: crate::picker::FolderPicker,
+    /// Where the studio keeps its own files, the sample pictures among them.
+    pub studio_dir: std::path::PathBuf,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -111,6 +115,8 @@ impl Behavior {
             timings: crate::Timings::default(),
             folder: None,
             camera_folder: String::new(),
+            picker: crate::picker::FolderPicker::default(),
+            studio_dir: crate::default_studio_dir(),
             tag_values: std::collections::BTreeMap::new(),
         }
     }
@@ -350,6 +356,40 @@ impl Behavior {
         if !self.camera_folder.trim().is_empty() && !self.camera_path().is_some_and(|p| p.is_dir())
         {
             ui.colored_label(egui::Color32::LIGHT_RED, "That folder does not exist.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(!self.picker.busy(), egui::Button::new("Browse..."))
+                .clicked()
+            {
+                let start = self.camera_path().unwrap_or_default();
+                self.picker
+                    .open(ui.ctx(), "Pictures for the local camera", &start);
+            }
+            if ui.button("Use the sample pictures").clicked() {
+                self.use_sample_pictures();
+            }
+        });
+        if let Some(folder) = self.picker.take() {
+            self.camera_folder = folder.display().to_string();
+        }
+    }
+
+    /// Points the local camera at three test photos, which are written to the studio's folder
+    /// first.
+    fn use_sample_pictures(&mut self) {
+        let folder = self.studio_dir.join("sample-pictures");
+        match crate::feedback::sample_pictures(&folder) {
+            Ok(()) => {
+                self.camera_folder = folder.display().to_string();
+                self.log.push(format!(
+                    "The local camera now reads the sample pictures in {}.",
+                    folder.display()
+                ));
+            }
+            Err(error) => self
+                .log
+                .push(format!("Cannot write the sample pictures: {error}")),
         }
     }
 

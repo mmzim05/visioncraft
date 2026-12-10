@@ -1,152 +1,226 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-us">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VisionCraft runtime</title>
-<style>
-  :root { color-scheme: dark; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #14171c; color: #e6e9ee; }
-  header { display: flex; gap: 1rem; align-items: center; padding: 0.6rem 1rem; background: #1d2330; }
-  h1 { font-size: 1.1rem; margin: 0; color: #6ea8fe; }
-  main { display: grid; gap: 1rem; padding: 1rem; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
-  section { background: #1d2330; border-radius: 6px; padding: 0.8rem; }
-  h2 { font-size: 0.95rem; margin: 0 0 0.6rem; color: #9fb3d1; }
-  img { width: 100%; height: auto; display: block; background: #000; }
-  button, input { font: inherit; padding: 0.4rem 0.8rem; border-radius: 4px; border: 1px solid #3a4560; background: #262e40; color: inherit; }
-  button { cursor: pointer; }
-  button:hover:enabled { background: #33405c; }
-  button:disabled { opacity: 0.4; cursor: not-allowed; }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 0.25rem 0.4rem; border-bottom: 1px solid #2c3550; word-break: break-all; }
-  td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-  #login { max-width: 22rem; margin: 3rem auto; display: grid; gap: 0.6rem; }
-  #message { color: #ffb4a8; min-height: 1.2rem; }
-  .row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
-  [hidden] { display: none !important; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VisionCraft runtime</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 0;
+      background: #14171c;
+      color: #e6e9ee;
+    }
+    header {
+      display: flex;
+      gap: 1rem;
+      align-items: center;
+      padding: 0.6rem 1rem;
+      background: #1d2330;
+    }
+    h1 { font-size: 1.1rem; margin: 0; color: #6ea8fe; }
+    main {
+      display: grid;
+      gap: 1rem;
+      padding: 1rem;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    section { background: #1d2330; border-radius: 6px; padding: 0.8rem; }
+    h2 { font-size: 0.95rem; margin: 0 0 0.6rem; color: #9fb3d1; }
+    img { width: 100%; height: auto; display: block; background: #000; }
+    button, input {
+      font: inherit;
+      padding: 0.4rem 0.8rem;
+      border-radius: 4px;
+      border: 1px solid #3a4560;
+      background: #262e40;
+      color: inherit;
+    }
+    button { cursor: pointer; }
+    button:hover:enabled { background: #33405c; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; }
+    td {
+      padding: 0.25rem 0.4rem;
+      border-bottom: 1px solid #2c3550;
+      word-break: break-all;
+    }
+    td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    #login {
+      max-width: 22rem;
+      margin: 3rem auto;
+      display: grid;
+      gap: 0.6rem;
+    }
+    #message { color: #ffb4a8; min-height: 1.2rem; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    [hidden] { display: none !important; }
+  </style>
 </head>
 <body>
-<header>
-  <h1>VisionCraft runtime</h1>
-  <span id="status">not signed in</span>
-</header>
+  <header>
+    <h1>VisionCraft runtime</h1>
+    <span id="status">not signed in</span>
+  </header>
 
-<form id="login" aria-label="Sign in">
-  <label>Name <input id="name" autocomplete="username" required></label>
-  <label>Password <input id="password" type="password" autocomplete="current-password" required></label>
-  <button type="submit">Sign in</button>
-  <div id="message" role="alert"></div>
-</form>
+  <form id="login" aria-label="Sign in">
+    <label>Name <input id="name" autocomplete="username" required></label>
+    <label>Password
+      <input id="password" type="password"
+        autocomplete="current-password" required>
+    </label>
+    <button type="submit">Sign in</button>
+    <div id="message" role="alert"></div>
+  </form>
 
-<main id="app" hidden>
-  <section>
-    <h2>Last image</h2>
-    <img id="frame" alt="The last image the program made">
-  </section>
-  <div>
+  <main id="app" hidden>
     <section>
-      <h2>Controls</h2>
-      <div class="row">
-        <button id="activate">Activate</button>
-        <button id="deactivate">Deactivate</button>
-        <button id="scan">Scan now</button>
-      </div>
+      <h2>Last image</h2>
+      <img id="frame" alt="The last image the program made"
+        width="640" height="480">
     </section>
-    <section>
-      <h2>Tags</h2>
-      <table><tbody id="tags"></tbody></table>
-    </section>
-  </div>
-</main>
+    <div>
+      <section>
+        <h2>Controls</h2>
+        <div class="row">
+          <button id="activate">Activate</button>
+          <button id="deactivate">Deactivate</button>
+          <button id="scan">Scan now</button>
+        </div>
+      </section>
+      <section>
+        <h2>Tags</h2>
+        <table><tbody id="tags"></tbody></table>
+      </section>
+    </div>
+  </main>
 
-<script>
-"use strict";
-let token = sessionStorage.getItem("token");
-const $ = (id) => document.getElementById(id);
+  <script>
+    "use strict";
+    let token = sessionStorage.getItem("token");
+    const byId = (id) => document.getElementById(id);
 
-async function api(path, options = {}) {
-  const headers = Object.assign({ "Authorization": "Bearer " + token }, options.headers || {});
-  const response = await fetch(path, Object.assign({}, options, { headers }));
-  if (response.status === 401) { signOut(); throw new Error("Sign in again."); }
-  return response;
-}
-
-function signOut() {
-  token = null;
-  sessionStorage.removeItem("token");
-  $("login").hidden = false;
-  $("app").hidden = true;
-  $("status").textContent = "not signed in";
-}
-
-async function post(path, body) {
-  const response = await api(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!response.ok) { throw new Error((await response.json()).error); }
-}
-
-async function refresh() {
-  const status = await api("/api/status");
-  if (!status.ok) { $("status").textContent = "no access to the status"; return; }
-  const info = await status.json();
-  $("status").textContent = info.state + (info.program ? " | program " + info.program.slice(0, 8) : " | no program");
-  const tags = await api("/api/tag-list");
-  const body = $("tags");
-  body.replaceChildren();
-  if (tags.ok) {
-    for (const tag of await tags.json()) {
-      const row = body.insertRow();
-      row.insertCell().textContent = tag.name;
-      row.insertCell().textContent = JSON.stringify(Object.values(tag.value)[0] ?? tag.value);
+    async function api(path, options = {}) {
+      const headers = Object.assign(
+        { "Authorization": "Bearer " + token },
+        options.headers || {}
+      );
+      const response = await fetch(
+        path,
+        Object.assign({}, options, { headers })
+      );
+      if (response.status === 401) {
+        signOut();
+        throw new Error("Sign in again.");
+      }
+      return response;
     }
-  }
-  const image = await api("/api/image/last");
-  if (image.ok) {
-    const url = URL.createObjectURL(await image.blob());
-    const old = $("frame").src;
-    $("frame").src = url;
-    if (old.startsWith("blob:")) { URL.revokeObjectURL(old); }
-  }
-}
 
-$("login").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  $("message").textContent = "";
-  const response = await fetch("/api/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: $("name").value, password: $("password").value }),
-  });
-  if (!response.ok) { $("message").textContent = (await response.json()).error; return; }
-  token = (await response.json()).token;
-  sessionStorage.setItem("token", token);
-  $("password").value = "";
-  start();
-});
+    function signOut() {
+      token = null;
+      sessionStorage.removeItem("token");
+      byId("login").hidden = false;
+      byId("app").hidden = true;
+      byId("status").textContent = "not signed in";
+    }
 
-for (const [id, action] of [
-  ["activate", () => post("/api/state", { state: "activated" })],
-  ["deactivate", () => post("/api/state", { state: "deactivated" })],
-  ["scan", () => post("/api/scan")],
-]) {
-  $(id).addEventListener("click", async () => {
-    try { await action(); await refresh(); } catch (error) { $("status").textContent = error.message; }
-  });
-}
+    async function post(path, body) {
+      const response = await api(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (!response.ok) {
+        throw new Error((await response.json()).error);
+      }
+    }
 
-function start() {
-  $("login").hidden = true;
-  $("app").hidden = false;
-  refresh().catch(() => {});
-  setInterval(() => { if (token) { refresh().catch(() => {}); } }, 1000);
-}
+    async function refresh() {
+      const status = await api("/api/status");
+      if (!status.ok) {
+        byId("status").textContent = "no access to the status";
+        return;
+      }
+      const info = await status.json();
+      const program = info.program
+        ? " | program " + info.program.slice(0, 8)
+        : " | no program";
+      byId("status").textContent = info.state + program;
+      const tags = await api("/api/tag-list");
+      const body = byId("tags");
+      body.replaceChildren();
+      if (tags.ok) {
+        for (const tag of await tags.json()) {
+          const row = body.insertRow();
+          row.insertCell().textContent = tag.name;
+          row.insertCell().textContent = JSON.stringify(
+            Object.values(tag.value)[0] ?? tag.value
+          );
+        }
+      }
+      const image = await api("/api/image/last");
+      if (image.ok) {
+        const url = URL.createObjectURL(await image.blob());
+        const old = byId("frame").src;
+        byId("frame").src = url;
+        if (old.startsWith("blob:")) {
+          URL.revokeObjectURL(old);
+        }
+      }
+    }
 
-if (token) { start(); }
-</script>
+    byId("login").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      byId("message").textContent = "";
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: byId("name").value,
+          password: byId("password").value,
+        }),
+      });
+      if (!response.ok) {
+        byId("message").textContent = (await response.json()).error;
+        return;
+      }
+      token = (await response.json()).token;
+      sessionStorage.setItem("token", token);
+      byId("password").value = "";
+      start();
+    });
+
+    for (const [id, action] of [
+      ["activate", () => post("/api/state", { state: "activated" })],
+      ["deactivate", () => post("/api/state", { state: "deactivated" })],
+      ["scan", () => post("/api/scan")],
+    ]) {
+      byId(id).addEventListener("click", async () => {
+        try {
+          await action();
+          await refresh();
+        } catch (error) {
+          byId("status").textContent = error.message;
+        }
+      });
+    }
+
+    function start() {
+      byId("login").hidden = true;
+      byId("app").hidden = false;
+      refresh().catch(() => {});
+      setInterval(() => {
+        if (token) {
+          refresh().catch(() => {});
+        }
+      }, 1000);
+    }
+
+    if (token) {
+      start();
+    }
+  </script>
 </body>
 </html>

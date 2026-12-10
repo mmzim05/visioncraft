@@ -845,6 +845,25 @@ conversion; the runtime links it; the studio edits it (script text, compile chec
 compiler CI already installs for `ring`: not yet seen to pass in CI. Not done: see SCRIPTING.md
 (static state, worker processes, per-node limits).
 
+## Studio for feedback (2026-12-10)
+
+So the maintainer can try the studio and report on its interface while the tools are in development:
+File > Quit closes the window; Help > About shows version and license; Help > "Report a problem..."
+writes `<studio dir>/reports/problem-<seconds>.txt` (version, OS, the log and the program) and opens a
+window with the path, a copy button and the issues link; the Project pane has "Use the sample
+pictures" (writes the three CC0 test photos, embedded in the binary, to `<studio dir>/sample-pictures`
+and points the local camera at them) and "Browse..." next to the picture folder, and the Open and
+Save as windows have "Browse..." too (native folder dialog through the XDG portal, `rfd` with only
+the `xdg-portal` feature, run on its own thread: `picker.rs`). A panic in the studio writes
+`<studio dir>/crashes/crash-<seconds>.txt` (`install_crash_hook`), and the next start says so in the
+log once. `<studio dir>` is `~/.local/share/visioncraft-studio/studio` (`default_studio_dir`).
+Code: `feedback.rs`, `picker.rs`; tests `tests/feedback.rs`, `tests/crash.rs`. Not tested: the real
+native dialog (needs a desktop and portal), the window's Close command beyond the flag
+(`wants_to_quit`). Standards pass in the same change: `operator.html` and the two scripts in
+`scripts/` follow the Bash and HTML rules (functions, `[[ ]]`, 2-space indent, lines within 80);
+the scripts were run against stub `minisign`, `gh` and `sudo`, the page only syntax-checked (no
+browser).
+
 ## Studio start-up settings
 
 `visioncraft-studio` (main.rs) now loads the saved runtimes, the layout of the last session
@@ -869,8 +888,8 @@ first, physical cameras and PLCs last.)
 4. **Script node follow-ups** (#20): static state, worker processes (`monty-pool`), per-node limits.
 5. **Spreadsheet follow-ups** (#19): mouse drag of cells, typed cell references, folders and function
    blocks in the sheet, copy and paste.
-6. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, a native folder
-   picker, a live view of a running runtime.
+6. **Studio polish (#15, #16):** palette categories and aliases, polygon creation, a live view of a
+   running runtime, a native file picker for the function block files.
 7. **Tools (#10):** golden-image tests for the tools that return numbers, packed pixel formats, native
    16-bit paths on the GPU (done for most tools), Tier 2 tools, the edge-based match contrast limit (#35).
 8. **Later features:** logging node (#21), datasets (#22), AI nodes (#23), MCP server (#24), help and

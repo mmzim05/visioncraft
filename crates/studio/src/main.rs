@@ -3,6 +3,7 @@
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    studio::install_crash_hook(studio::default_studio_dir());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("VisionCraft studio")
@@ -17,7 +18,8 @@ fn main() -> eframe::Result {
                 studio::Studio::new()
                     .with_runtimes_file(studio::default_runtimes_file())
                     .with_workspaces_dir(studio::default_workspaces_dir())
-                    .with_theme_file(studio::default_theme_file()),
+                    .with_theme_file(studio::default_theme_file())
+                    .with_studio_dir(studio::default_studio_dir()),
             ))
         }),
     )

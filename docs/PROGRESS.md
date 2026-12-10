@@ -54,7 +54,7 @@ when done. Each vision tool has its own issue (#36 to #80, listed at the end of
 | #20 | Script nodes | Done. Follow-ups in their own issue. |
 | #30 | Licensing | `tool-api` and `driver-api` are Apache-2.0. Open: license section 7 text. |
 | #32 | Updates | Started: `crates/updater`, signing script, release workflow. Studio window and runtime endpoint open. |
-| #34, #35 | RSA advisory, edge contrast limit | Open, tracked. |
+| #34, #35 | RSA advisory (fixed in rsa 0.10, waiting for async-opcua 0.20), edge contrast limit (own picture limit added, automatic limit open) | Open, tracked. |
 | all others | | Not started. |
 
 ### `tool-api` (#6, done)

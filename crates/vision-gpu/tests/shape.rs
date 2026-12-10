@@ -45,6 +45,7 @@ fn search(angles: (f64, f64), scales: (f64, f64), sense: Sense) -> ShapeSearch {
         max_matches: 3,
         gap: 20.0,
         contrast: 12.0,
+        scene_contrast: 0.0,
         angle_range: angles,
         scale_range: scales,
         sense,

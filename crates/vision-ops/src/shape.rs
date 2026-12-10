@@ -44,14 +44,29 @@ pub struct ShapeSearch {
     pub max_matches: usize,
     /// Matches whose centers are closer than this many pixels count as one.
     pub gap: f64,
-    /// The smallest brightness change per pixel that counts as an edge.
+    /// The smallest brightness change per pixel that counts as an edge of the template.
     pub contrast: f64,
+    /// The same for the picture searched. A dimmer or flatter picture than the template has
+    /// weaker edges, so this can be lower than `contrast`. Zero means the same as `contrast`.
+    pub scene_contrast: f64,
     /// Angles to try, in degrees, from the first to the second.
     pub angle_range: (f64, f64),
     /// Scales to try, from the first to the second. Equal values turn the scale search off.
     pub scale_range: (f64, f64),
     /// Whether the edge direction must keep its light and dark side.
     pub sense: Sense,
+}
+
+impl ShapeSearch {
+    /// The edge limit for the picture searched.
+    #[must_use]
+    pub fn scene_limit(&self) -> f64 {
+        if self.scene_contrast > 0.0 {
+            self.scene_contrast
+        } else {
+            self.contrast
+        }
+    }
 }
 
 /// A place where the template matches.
@@ -422,6 +437,7 @@ fn build_levels(
     search: &ShapeSearch,
 ) -> Result<Vec<Level>, ToolError> {
     let contrast = search.contrast as f32;
+    let scene_contrast = search.scene_limit() as f32;
     let mut levels: Vec<Level> = Vec::new();
     let (mut image, mut template) = (image.clone(), template.clone());
     for index in 0..MAX_LEVELS {
@@ -435,7 +451,7 @@ fn build_levels(
             break;
         }
         levels.push(Level {
-            field: Field::new(&image, contrast),
+            field: Field::new(&image, scene_contrast),
             model,
         });
         if template.width() < 24 || template.height() < 24 {
@@ -485,6 +501,7 @@ mod tests {
             max_matches: 1,
             gap: 20.0,
             contrast: 12.0,
+            scene_contrast: 0.0,
             angle_range: (-45.0, 45.0),
             scale_range: (1.0, 1.0),
             sense: Sense::Same,
@@ -559,6 +576,24 @@ mod tests {
             image::Luma([(dim.get_pixel(x, y).0[0] / 2) + 20])
         });
         assert_eq!(match_shape(&dim, &template()?, &search())?.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_much_dimmer_picture_needs_its_own_lower_edge_limit() -> Result<(), ToolError> {
+        // Edges a twenty-fifth as strong as the template's: below the template's limit of 12.
+        let bright = scene(&[((90.0, 60.0), 0.0, 1.0)], 100)?;
+        let dim = GrayImage::from_fn(bright.width(), bright.height(), |x, y| {
+            image::Luma([(bright.get_pixel(x, y).0[0] / 25) + 20])
+        });
+        assert!(match_shape(&dim, &template()?, &search())?.is_empty());
+        let lower = ShapeSearch {
+            scene_contrast: 1.0,
+            ..search()
+        };
+        let found = match_shape(&dim, &template()?, &lower)?;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!((found[0].x - 90.0).hypot(found[0].y - 60.0) < 1.5);
         Ok(())
     }
 

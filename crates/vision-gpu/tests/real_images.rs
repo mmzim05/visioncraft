@@ -124,6 +124,7 @@ fn edge_search() -> ShapeSearch {
         max_matches: 1,
         gap: 30.0,
         contrast: 8.0,
+        scene_contrast: 0.0,
         angle_range: (-60.0, 60.0),
         scale_range: (0.8, 1.25),
         sense: Sense::Same,

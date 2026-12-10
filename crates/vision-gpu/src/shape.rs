@@ -388,7 +388,7 @@ pub fn match_shape(
                 level.offset,
                 level.width,
                 level.height,
-                (search.contrast as f32).to_bits(),
+                (search.scene_limit() as f32).to_bits(),
             ]),
             u64::from(level.width) * u64::from(level.height),
         );

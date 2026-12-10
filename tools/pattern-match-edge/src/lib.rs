@@ -75,6 +75,13 @@ fn descriptor() -> Descriptor {
                 12.0,
             ),
             number(
+                "scene_contrast",
+                "Smallest edge contrast in the picture (0 = same)",
+                0.0,
+                255.0,
+                0.0,
+            ),
+            number(
                 "angle_min",
                 "Smallest angle (degrees)",
                 -180.0,
@@ -114,7 +121,9 @@ fn descriptor() -> Descriptor {
             },
         ],
         changelog: "First version. Matches the direction of the template's edges, so it ignores \
-                    brightness and contrast, and a part that is partly hidden only loses the \
+                    brightness and contrast as long as the picture's edges stay above the \
+                    smallest edge contrast; for a much dimmer picture than the template, set \
+                    the picture's own lower limit. A part that is partly hidden only loses the \
                     edges that are missing. Searches the angle range, and the scale range when \
                     it is wider than a single value, on shrunken copies first. Positions are the \
                     center of the template to a fraction of a pixel. The angle is in degrees, \
@@ -204,6 +213,7 @@ fn run(
         max_matches: usize::try_from(params.integer("max_matches")?).unwrap_or(1),
         gap: f64::from(width.min(height)) / 2.0,
         contrast: params.number("contrast")?,
+        scene_contrast: params.number("scene_contrast")?,
         angle_range: range(params, "angle_min", "angle_max")?,
         scale_range: range(params, "scale_min", "scale_max")?,
         sense: match params.text("polarity")? {

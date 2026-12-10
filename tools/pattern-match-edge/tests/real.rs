@@ -106,7 +106,7 @@ fn a_darker_flatter_picture_still_matches_when_the_contrast_limit_allows_it()
     for pixel in &mut board {
         *pixel = (f64::from(*pixel) * 0.5 + 20.0) as u8;
     }
-    let params = ranges().with("contrast", ParamValue::Number(3.0));
+    let params = ranges().with("scene_contrast", ParamValue::Number(3.0));
     assert_pose(&run(&board, (width, height), &template, params)?)
 }
 

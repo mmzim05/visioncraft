@@ -5,11 +5,9 @@
 //! tool list. Nothing here draws anything: the `studio` crate puts a window on top of it, and
 //! tests and other programs can use it alone.
 
-pub mod deploy;
 pub mod files;
 pub mod geometry;
 pub mod history;
-pub mod local_run;
 pub mod project;
 pub mod review;
 pub mod sheet;

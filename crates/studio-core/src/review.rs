@@ -86,8 +86,17 @@ mod tests {
     use std::collections::BTreeMap;
 
     use runtime_client::DeviceState;
+    use tool_api::Registry;
 
     use super::*;
+
+    /// The built-in tools.
+    fn tools() -> Registry {
+        let mut tools = Registry::new();
+        // `visiontools` has its own test that every built-in tool registers.
+        let _ = visiontools::register_all(&mut tools);
+        tools
+    }
 
     fn status(version: &str, fault: Option<&str>) -> Status {
         Status {
@@ -122,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_program_that_fits_the_runtime_has_no_warnings() {
-        let (project, _) = crate::project::Project::example();
+        let (project, _) = crate::project::Project::example(tools());
         let found = review(
             &project.job,
             "1.0",
@@ -134,7 +143,7 @@ mod tests {
 
     #[test]
     fn each_problem_is_named_in_a_sentence() {
-        let (project, _) = crate::project::Project::example();
+        let (project, _) = crate::project::Project::example(tools());
         let found = review(
             &project.job,
             "2.0",
@@ -162,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_camera_inside_a_folder_is_checked_too() -> Result<(), crate::EditError> {
-        let mut project = crate::project::Project::new();
+        let mut project = crate::project::Project::new(tools());
         let folder = project.add_folder("Grab");
         project.enter(folder)?;
         let grab = project.add_tool(ACQUIRE)?;
@@ -185,7 +194,7 @@ mod tests {
 
     #[test]
     fn without_the_devices_only_the_status_is_checked() {
-        let (project, _) = crate::project::Project::example();
+        let (project, _) = crate::project::Project::example(tools());
         assert!(review(&project.job, "1.0", &status("1.0", None), None).is_empty());
     }
 }

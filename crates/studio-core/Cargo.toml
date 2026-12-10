@@ -10,16 +10,13 @@ publish = false
 
 [dependencies]
 devices.workspace = true
-driver-api.workspace = true
-driver-file-camera = { path = "../../drivers/file-camera" }
-package.workspace = true
-runtime.workspace = true
 runtime-client = { path = "../runtime-client" }
 serde_json.workspace = true
 thiserror.workspace = true
 tool-api.workspace = true
-vision-gpu = { workspace = true, features = ["compile"] }
 visioncore.workspace = true
+
+[dev-dependencies]
 visiontools = { path = "../visiontools" }
 
 [lints]

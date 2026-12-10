@@ -108,7 +108,7 @@ impl Behavior {
         } else {
             Vec::new()
         };
-        let (project, placed) = crate::Project::example();
+        let (project, placed) = crate::Project::example(crate::builtin_tools());
         let mut graph = crate::GraphEditor::new();
         graph.rebuild(&project, &placed.into_iter().collect());
         Self {

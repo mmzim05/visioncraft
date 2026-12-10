@@ -310,13 +310,10 @@ fn free_pin_name(base: &str, taken: &[Pin]) -> String {
 }
 
 impl Project {
-    /// An empty program with every built-in tool available.
+    /// An empty program that can use the tools in `tools`. The tools come from the caller, so this
+    /// crate knows no tool and no GPU code.
     #[must_use]
-    pub fn new() -> Self {
-        let mut tools = Registry::new();
-        // The built-in tools are known to register: a failure here is a bug in the build, and the
-        // tool list is then empty, which the first test that adds a tool shows.
-        let _ = visiontools::register_all(&mut tools);
+    pub fn new(tools: Registry) -> Self {
         Self {
             job: Job::new("Untitled"),
             tools,
@@ -1486,10 +1483,10 @@ impl Project {
     }
 
     /// A small example program: grab, threshold, count blobs. For the first start of the studio and
-    /// for tests.
+    /// for tests. `tools` must hold the tools it names.
     #[must_use]
-    pub fn example() -> (Self, Vec<(NodeId, NodePosition)>) {
-        let mut project = Self::new();
+    pub fn example(tools: Registry) -> (Self, Vec<(NodeId, NodePosition)>) {
+        let mut project = Self::new(tools);
         project.job.name = "Count blobs".to_owned();
         let mut placed = Vec::new();
         let mut previous: Option<NodeId> = None;
@@ -1549,11 +1546,5 @@ fn mentions(data_type: &DataType, id: visioncore::DataTypeId) -> bool {
         DataType::Scalar(_) => false,
         DataType::Array { element, .. } => mentions(element, id),
         DataType::Udt(other) => *other == id,
-    }
-}
-
-impl Default for Project {
-    fn default() -> Self {
-        Self::new()
     }
 }

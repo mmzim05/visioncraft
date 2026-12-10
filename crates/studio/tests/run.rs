@@ -272,7 +272,7 @@ fn a_breakpoint_inside_a_folder_stops_there_and_the_timings_list_the_inner_node(
     use studio::Project;
     use visioncore::{Binding, NodeKind};
     // A folder with one math node inside, which adds 3 and 4.
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let folder = project.add_folder("Calc");
     project.enter(folder)?;
     let inner = project.add_tool("vision.math")?;

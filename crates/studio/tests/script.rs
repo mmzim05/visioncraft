@@ -10,7 +10,7 @@ use visioncore::NodeKind;
 #[test]
 fn the_script_is_edited_checked_and_given_pins_in_the_properties_pane()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let script = project.add_script("Triple");
     project.add_script_pin(script, true, "x", PortType::LReal)?;
     project.add_script_pin(script, false, "y", PortType::LReal)?;
@@ -100,7 +100,7 @@ fn the_script_is_edited_checked_and_given_pins_in_the_properties_pane()
 
 #[test]
 fn a_script_node_can_have_its_own_time_limit() -> Result<(), Box<dyn std::error::Error>> {
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let script = project.add_script("Slow");
     project.add_script_pin(script, false, "y", PortType::LReal)?;
     project.set_script_code(script, "{'y': 1.0}")?;

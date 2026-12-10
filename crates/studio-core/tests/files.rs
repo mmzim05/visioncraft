@@ -4,6 +4,15 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use studio_core::{FileError, Project};
+use tool_api::Registry;
+
+/// The built-in tools.
+fn tools() -> Registry {
+    let mut tools = Registry::new();
+    // `visiontools` has its own test that every built-in tool registers.
+    let _ = visiontools::register_all(&mut tools);
+    tools
+}
 
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("studio-files-{name}-{}", std::process::id()));
@@ -15,7 +24,7 @@ fn folder(name: &str) -> PathBuf {
 fn a_project_round_trips_with_its_node_positions_kept_apart_from_the_program()
 -> Result<(), Box<dyn Error>> {
     let folder = folder("roundtrip");
-    let (project, placed) = Project::example();
+    let (project, placed) = Project::example(tools());
     let positions = placed.into_iter().collect();
     project.save(&folder, &positions)?;
     let job = std::fs::read_to_string(folder.join("job.json"))?;
@@ -27,23 +36,25 @@ fn a_project_round_trips_with_its_node_positions_kept_apart_from_the_program()
     assert_eq!(job, std::fs::read_to_string(folder.join("job.json"))?);
     assert!(!folder.join("job.tmp").exists());
 
-    let (opened, opened_positions) = Project::open(&folder)?;
+    let (opened, opened_positions) = Project::open(&folder, tools())?;
     assert_eq!(opened.job, project.job);
     assert_eq!(opened_positions, positions);
 
     // Without the layout file the program still opens.
     std::fs::remove_file(folder.join("job.layout.json"))?;
-    let (again, none) = Project::open(&folder)?;
+    let (again, none) = Project::open(&folder, tools())?;
     assert_eq!(again.job, project.job);
     assert!(none.is_empty());
 
     // A broken program file is an error that names the file, and a missing folder too.
     std::fs::write(folder.join("job.json"), "{ not json")?;
-    let broken = Project::open(&folder).err().ok_or("expected an error")?;
+    let broken = Project::open(&folder, tools())
+        .err()
+        .ok_or("expected an error")?;
     assert!(matches!(broken, FileError::Job(..)));
     assert!(broken.to_string().contains("job.json"));
     assert!(matches!(
-        Project::open(&folder.join("missing")),
+        Project::open(&folder.join("missing"), tools()),
         Err(FileError::Io(..))
     ));
     let _ = std::fs::remove_dir_all(&folder);
@@ -53,7 +64,7 @@ fn a_project_round_trips_with_its_node_positions_kept_apart_from_the_program()
 #[test]
 fn the_sheet_is_saved_next_to_the_job_and_comes_back() -> Result<(), Box<dyn Error>> {
     let dir = folder("sheet");
-    let (mut project, placed) = Project::example();
+    let (mut project, placed) = Project::example(tools());
     project.sheet_place_missing();
     // Move the last function: the saved sheet remembers where the user put it.
     let last = placed[2].0;
@@ -64,7 +75,7 @@ fn the_sheet_is_saved_next_to_the_job_and_comes_back() -> Result<(), Box<dyn Err
     assert!(sheet.contains("\"col\""), "the cells are in their own file");
     assert!(!job.contains("\"col\""), "and not in the job");
 
-    let (opened, _) = Project::open(&dir)?;
+    let (opened, _) = Project::open(&dir, tools())?;
     assert_eq!(opened.sheet, project.sheet);
     assert_eq!(
         opened.sheet.cells.get(&last),
@@ -72,7 +83,7 @@ fn the_sheet_is_saved_next_to_the_job_and_comes_back() -> Result<(), Box<dyn Err
     );
     // Without the file, or with a broken one, the project still opens and the cells are placed.
     std::fs::write(dir.join("job.sheet.json"), "{ nonsense")?;
-    let (mut again, _) = Project::open(&dir)?;
+    let (mut again, _) = Project::open(&dir, tools())?;
     assert!(again.sheet.cells.is_empty());
     again.sheet_place_missing();
     assert_eq!(again.sheet.cells.len(), 3);

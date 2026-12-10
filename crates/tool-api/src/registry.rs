@@ -9,7 +9,7 @@ use crate::tool::{Descriptor, Tool};
 ///
 /// A job pins an exact version, so several versions of one tool can be registered
 /// side by side.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Registry {
     tools: BTreeMap<(String, u32), Arc<dyn Tool>>,
 }

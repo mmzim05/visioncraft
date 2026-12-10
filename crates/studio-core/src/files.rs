@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use tool_api::Registry;
 use visioncore::{Job, JobError, NodeId, NodeLayout, NodePosition};
 
 use crate::project::Project;
@@ -72,12 +73,15 @@ impl Project {
     }
 
     /// Opens the project in `folder`: the program and where its nodes were drawn. A missing layout
-    /// file is not an error: the nodes are put in a row.
+    /// file is not an error: the nodes are put in a row. `tools` are the tools the project can use.
     ///
     /// # Errors
     ///
     /// The program file is missing or not valid.
-    pub fn open(folder: &Path) -> Result<(Self, BTreeMap<NodeId, NodePosition>), FileError> {
+    pub fn open(
+        folder: &Path,
+        tools: Registry,
+    ) -> Result<(Self, BTreeMap<NodeId, NodePosition>), FileError> {
         let job_path = folder.join(JOB_FILE);
         let text = std::fs::read_to_string(&job_path)
             .map_err(|error| FileError::Io(job_path.clone(), error))?;
@@ -88,7 +92,7 @@ impl Project {
             .and_then(|text| NodeLayout::from_json(&text).ok())
             .map(|layout| layout.nodes)
             .unwrap_or_default();
-        let mut project = Self::new();
+        let mut project = Self::new(tools);
         project.job = job;
         // A missing or broken sheet is not an error: the cells are placed again.
         project.sheet = std::fs::read_to_string(folder.join(SHEET_FILE))

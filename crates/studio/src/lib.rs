@@ -6,9 +6,11 @@
 
 mod accounts_pane;
 mod data_types;
+mod deploy;
 mod devices_pane;
 mod feedback;
 mod graph_editor;
+mod local_run;
 mod panes;
 mod picker;
 mod properties;
@@ -33,6 +35,16 @@ pub use timings::Timings;
 pub use update::{Fetch, curl_latest};
 pub use workspace::Workspaces;
 
+/// Every built-in tool: what a new project can use.
+#[must_use]
+pub fn builtin_tools() -> tool_api::Registry {
+    let mut tools = tool_api::Registry::new();
+    // The tools are known to register (a test in `visiontools` checks it): a failure here is a
+    // bug in the build, and the tool list is then short, which the first test that needs a tool shows.
+    let _ = visiontools::register_all(&mut tools);
+    tools
+}
+
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -44,7 +56,7 @@ pub struct Studio {
     tree: Tree<Pane>,
     palette: Palette,
     behavior: panes::Behavior,
-    local: Option<Arc<studio_core::local_run::LocalRun>>,
+    local: Option<Arc<local_run::LocalRun>>,
     /// A run that may stop at a breakpoint is made on its own thread so the window stays alive.
     pending: Option<PendingRun>,
     /// The camera folder the local runtime was started with.
@@ -78,7 +90,7 @@ pub struct Studio {
 
 /// A scan under way on its own thread.
 struct PendingRun {
-    done: Receiver<Result<studio_core::local_run::RunResult, String>>,
+    done: Receiver<Result<local_run::RunResult, String>>,
     quiet: bool,
 }
 
@@ -173,7 +185,7 @@ impl Studio {
 
     /// Starts a new example project that has no folder yet.
     pub fn new_project(&mut self) {
-        let (project, placed) = Project::example();
+        let (project, placed) = Project::example(builtin_tools());
         self.behavior
             .graph
             .rebuild(&project, &placed.into_iter().collect());
@@ -223,7 +235,7 @@ impl Studio {
     ///
     /// The program file is missing or not valid. The open project stays as it was.
     pub fn open_project(&mut self, folder: &std::path::Path) -> Result<(), FileError> {
-        let (project, positions) = Project::open(folder)?;
+        let (project, positions) = Project::open(folder, builtin_tools())?;
         self.behavior.graph.rebuild(&project, &positions);
         self.behavior.graph.selected = None;
         self.history.reset(&project.job, true);
@@ -384,11 +396,7 @@ impl Studio {
             self.local = None;
         }
         if self.local.is_none() {
-            match studio_core::local_run::LocalRun::start(
-                self.data_dir.clone(),
-                wanted.clone(),
-                self.gpu,
-            ) {
+            match local_run::LocalRun::start(self.data_dir.clone(), wanted.clone(), self.gpu) {
                 Ok(local) => {
                     self.local = Some(Arc::new(local));
                     self.started_with = wanted;
@@ -453,7 +461,7 @@ impl Studio {
     fn finish_run(
         &mut self,
         ctx: &egui::Context,
-        result: Result<studio_core::local_run::RunResult, String>,
+        result: Result<local_run::RunResult, String>,
         quiet: bool,
     ) {
         match result {

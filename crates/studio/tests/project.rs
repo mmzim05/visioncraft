@@ -16,7 +16,7 @@ fn wire_of(
 
 #[test]
 fn the_example_program_is_wired_grab_threshold_blob() {
-    let (project, placed) = Project::example();
+    let (project, placed) = Project::example(studio::builtin_tools());
     assert_eq!(project.job.graph.nodes.len(), 3);
     let [grab, binarize, count] = [placed[0].0, placed[1].0, placed[2].0];
     assert_eq!(
@@ -33,7 +33,7 @@ fn the_example_program_is_wired_grab_threshold_blob() {
 #[test]
 fn a_wire_between_different_types_is_refused_and_a_new_wire_replaces_the_old()
 -> Result<(), EditError> {
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let grab = project.add_tool("vision.acquire")?;
     let blob = project.add_tool("vision.blob")?;
     let other = project.add_tool("vision.threshold")?;
@@ -63,7 +63,7 @@ fn a_wire_between_different_types_is_refused_and_a_new_wire_replaces_the_old()
 
 #[test]
 fn removing_a_node_removes_the_wires_that_leave_it() -> Result<(), EditError> {
-    let (mut project, placed) = Project::example();
+    let (mut project, placed) = Project::example(studio::builtin_tools());
     let (grab, binarize) = (placed[0].0, placed[1].0);
     project.remove_node(grab);
     assert!(!project.job.graph.nodes.contains_key(&grab));
@@ -74,7 +74,7 @@ fn removing_a_node_removes_the_wires_that_leave_it() -> Result<(), EditError> {
 
 #[test]
 fn the_view_is_built_from_the_job_with_its_wires_and_remembers_positions() {
-    let (project, placed) = Project::example();
+    let (project, placed) = Project::example(studio::builtin_tools());
     let mut editor = GraphEditor::new();
     let positions: std::collections::BTreeMap<_, _> = placed.iter().copied().collect();
     editor.rebuild(&project, &positions);
@@ -85,7 +85,7 @@ fn the_view_is_built_from_the_job_with_its_wires_and_remembers_positions() {
 #[test]
 fn a_node_writes_only_to_a_tag_of_its_output_type() -> Result<(), Box<dyn std::error::Error>> {
     use tool_api::{IntKind, PortType};
-    let (mut project, placed) = Project::example();
+    let (mut project, placed) = Project::example(studio::builtin_tools());
     let count = placed[2].0;
     // The example already writes the blob count to a DINT tag.
     assert_eq!(project.job.graph.nodes[&count].writes.len(), 1);
@@ -303,7 +303,7 @@ fn literal(project: &mut Project, node: visioncore::NodeId, input: &str, value: 
 #[test]
 fn a_folder_has_its_own_graph_with_pins_that_wire_in_and_out() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     // Top level: 3 + 4 = 7 goes into a folder that doubles it.
     let seven = project.add_tool("vision.math")?;
     literal(&mut project, seven, "a", 3.0);
@@ -364,7 +364,7 @@ fn a_folder_has_its_own_graph_with_pins_that_wire_in_and_out() -> Result<(), Edi
 #[test]
 fn removing_a_pin_drops_the_wires_that_used_it() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let source = project.add_tool("vision.math")?;
     let sink = project.add_tool("vision.math")?;
     let folder = project.add_folder("F");
@@ -410,7 +410,7 @@ fn removing_a_pin_drops_the_wires_that_used_it() -> Result<(), EditError> {
 /// math node outside that feeds it. Gives the project, the folder and the outer node.
 fn project_with_a_folder() -> Result<(Project, visioncore::NodeId, visioncore::NodeId), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let seven = project.add_tool("vision.math")?;
     let folder = project.add_folder("Double");
     project.add_pin(folder, true, "x", PortType::LReal)?;
@@ -555,7 +555,7 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
 #[test]
 fn a_function_block_is_defined_once_and_used_twice() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let block = project.add_block("Double");
     project.add_block_pin(block, true, "x", PortType::LReal)?;
     project.add_block_pin(block, false, "y", PortType::LReal)?;
@@ -641,7 +641,7 @@ fn a_function_block_is_defined_once_and_used_twice() -> Result<(), EditError> {
 #[test]
 fn the_editor_opens_the_definition_of_a_function_block_with_its_pins() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let block = project.add_block("Double");
     project.add_block_pin(block, true, "x", PortType::LReal)?;
     project.add_block_pin(block, false, "y", PortType::LReal)?;
@@ -685,7 +685,7 @@ fn written(project: &Project, tag: visioncore::TagId) -> Option<tool_api::Value>
 #[test]
 fn grouping_nodes_into_a_folder_keeps_the_program_doing_the_same() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     // source (3 + 4) -> middle (doubles) -> sink (doubles again), the sink's result in a tag.
     let source = project.add_tool("vision.math")?;
     literal(&mut project, source, "a", 3.0);
@@ -772,7 +772,7 @@ fn grouping_nodes_into_a_folder_keeps_the_program_doing_the_same() -> Result<(),
 #[test]
 fn grouping_inside_a_folder_passes_the_folders_pins_through() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let seven = project.add_tool("vision.math")?;
     literal(&mut project, seven, "a", 3.0);
     literal(&mut project, seven, "b", 4.0);
@@ -808,7 +808,7 @@ fn grouping_inside_a_folder_passes_the_folders_pins_through() -> Result<(), Edit
     assert_eq!(written(&project, tag), before);
 
     // Group only the first inside another folder: its pin x comes through the new folder.
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let seven = project.add_tool("vision.math")?;
     literal(&mut project, seven, "a", 3.0);
     literal(&mut project, seven, "b", 4.0);
@@ -842,7 +842,7 @@ fn grouping_inside_a_folder_passes_the_folders_pins_through() -> Result<(), Edit
 #[test]
 fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
 -> Result<(), EditError> {
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let source = project.add_tool("vision.math")?;
     let middle = project.add_tool("vision.math")?;
     let sink = project.add_tool("vision.math")?;
@@ -883,7 +883,7 @@ fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
 fn a_function_block_goes_to_a_file_and_into_another_program()
 -> Result<(), Box<dyn std::error::Error>> {
     use tool_api::PortType;
-    let mut first = Project::new();
+    let mut first = Project::new(studio::builtin_tools());
     let block = first.add_block("Double");
     first.add_block_pin(block, true, "x", PortType::LReal)?;
     first.add_block_pin(block, false, "y", PortType::LReal)?;
@@ -899,7 +899,7 @@ fn a_function_block_goes_to_a_file_and_into_another_program()
     let text = first.export_block(block)?;
 
     // Another program takes it, and takes it again: two separate blocks with fresh ids.
-    let mut second = Project::new();
+    let mut second = Project::new(studio::builtin_tools());
     let one = second.import_block(&text)?;
     let two = second.import_block(&text)?;
     assert_ne!(one, block);
@@ -956,7 +956,7 @@ fn a_function_block_goes_to_a_file_and_into_another_program()
 fn data_types_hold_members_and_tags_can_be_arrays_or_user_types() -> Result<(), EditError> {
     use tool_api::{IntKind, PortType};
     use visioncore::{DataType, Member};
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let point = project.add_data_type("Position");
     project.add_member(point)?;
     project.add_member(point)?;
@@ -1051,7 +1051,7 @@ fn written_with_scripts(project: &Project, tag: visioncore::TagId) -> Option<too
 #[test]
 fn a_script_node_has_pins_a_script_and_wires_like_any_node() -> Result<(), EditError> {
     use tool_api::PortType;
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let seven = project.add_tool("vision.math")?;
     literal(&mut project, seven, "a", 3.0);
     literal(&mut project, seven, "b", 4.0);

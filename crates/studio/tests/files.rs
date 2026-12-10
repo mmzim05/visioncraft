@@ -62,7 +62,7 @@ fn a_function_block_is_exported_from_one_studio_and_imported_into_another()
 -> Result<(), Box<dyn Error>> {
     use tool_api::PortType;
     let dir = folder("blocks");
-    let mut project = Project::new();
+    let mut project = Project::new(studio::builtin_tools());
     let block = project.add_block("Smooth");
     project.add_block_pin(block, true, "in", PortType::LReal)?;
     project.save(&dir.join("first"), &std::collections::BTreeMap::new())?;

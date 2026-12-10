@@ -5,6 +5,15 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use studio_core::Project;
+use tool_api::Registry;
+
+/// The built-in tools.
+fn tools() -> Registry {
+    let mut tools = Registry::new();
+    // `visiontools` has its own test that every built-in tool registers.
+    let _ = visiontools::register_all(&mut tools);
+    tools
+}
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/count-blobs")
@@ -14,16 +23,16 @@ fn folder() -> PathBuf {
 fn the_count_blobs_example_opens_validates_and_matches_the_built_in_one()
 -> Result<(), Box<dyn Error>> {
     if std::env::var_os("UPDATE_EXAMPLES").is_some() {
-        let (project, placed) = Project::example();
+        let (project, placed) = Project::example(tools());
         project.save(&folder(), &placed.into_iter().collect())?;
     }
-    let (project, positions) = Project::open(&folder())?;
+    let (project, positions) = Project::open(&folder(), tools())?;
     assert_eq!(project.job.graph.nodes.len(), 3);
     assert_eq!(positions.len(), 3, "every node has a place");
     let problems = visioncore::validate(&project.job, &project.tools);
     assert!(problems.is_empty(), "{problems:?}");
     // The tags and wires have the same shape as the built-in example, whatever the ids.
-    let (built_in, _) = Project::example();
+    let (built_in, _) = Project::example(tools());
     let names = |project: &Project| -> Vec<String> {
         project
             .job

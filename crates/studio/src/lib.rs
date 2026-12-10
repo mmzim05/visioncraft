@@ -24,6 +24,7 @@ mod sheet;
 mod tags;
 mod theme;
 mod timings;
+mod update;
 mod viewer;
 mod workspace;
 
@@ -37,6 +38,7 @@ pub use runtimes::{KnownRuntime, Runtimes};
 pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_colors_path};
 pub use timings::Timings;
+pub use update::{Fetch, curl_latest};
 pub use workspace::Workspaces;
 
 use std::sync::Arc;
@@ -61,6 +63,8 @@ pub struct Studio {
     /// The folder dialog of the Open and Save as window.
     dialog_picker: picker::FolderPicker,
     about_open: bool,
+    /// The check for a newer version.
+    updater: Option<update::Updater>,
     /// Set when the user chose Quit.
     quit: bool,
     /// Whether the window has been asked to close.
@@ -121,6 +125,7 @@ impl Studio {
             dialog: None,
             dialog_picker: picker::FolderPicker::default(),
             about_open: false,
+            updater: None,
             quit: false,
             quit_sent: false,
             report: None,
@@ -1028,6 +1033,12 @@ impl Studio {
                         self.write_problem_report();
                         ui.close();
                     }
+                    if ui.button("Check for updates...").clicked() {
+                        if let Some(updater) = &mut self.updater {
+                            updater.check_now(ui.ctx());
+                        }
+                        ui.close();
+                    }
                     if ui.button("About VisionCraft").clicked() {
                         self.about_open = true;
                         ui.close();
@@ -1070,6 +1081,9 @@ impl Studio {
                 if !self.status.is_empty() {
                     ui.weak(&self.status);
                 }
+                if let Some(updater) = &mut self.updater {
+                    updater.badge(ui);
+                }
             });
         });
         let ctx = ui.ctx().clone();
@@ -1099,6 +1113,10 @@ impl Studio {
             });
         self.show_dialog(ui);
         self.show_help_windows(&ui.ctx().clone());
+        if let Some(updater) = &mut self.updater {
+            updater.poll(ui.ctx());
+            updater.show(&ui.ctx().clone());
+        }
         // Sent once: a command every frame would keep the window repainting.
         if self.quit && !self.quit_sent {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);

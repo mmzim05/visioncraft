@@ -321,9 +321,19 @@ Design is in DESIGN.md (Updates). The user generated the signing keys with
   now), signs, and publishes with `gh release create` (a tag with a dash is a pre-release).
   **Not run yet**: it only runs on a tag, and a tag publishes a release. Do not push a tag
   without asking the user.
-- Not done: the studio update window and the daily check (needs the studio, #15), the runtime
-  update endpoint (#12), pushing a runtime build from the studio, AppImage and zsync, and
-  `installed.json` for launchers (only `VISIONCRAFT_MANAGED_BY` is read).
+- Studio (2026-12-10, `studio/src/update.rs`): `curl` asks `releases/latest` (nothing else is sent);
+  the answer and the user's choices (automatic on/off, skipped version, time of the last check) are
+  kept in `<studio dir>/update.json`, so a known update shows at once and offline. A release build
+  checks at start and once a day (`with_updates(.., automatic, ..)`, off in debug builds, a failed
+  check stays silent and retries after an hour); Help > "Check for updates..." always asks and says
+  the result. An "Update X" button in the toolbar opens the card: version, release notes, the
+  release page, "Skip this version", the automatic checkbox, "Check now"; a launcher named in
+  `VISIONCRAFT_MANAGED_BY` gets "update it there" instead of the link. Tests with fake fetchers:
+  `tests/update.rs` (they found that the default of the automatic setting was off).
+- Not done: the studio does not replace itself (download, verify with `updater`, start the new build
+  and check its version, then replace: needs release assets, and today a release only has the
+  source archive), the runtime update endpoint (#12), pushing a runtime build from the studio,
+  AppImage and zsync, and `installed.json` for launchers.
 
 ### GPU-first (#33, started)
 
@@ -881,8 +891,9 @@ close the issue. (Rewritten 2026-12-09. The user's order: everything that needs 
 first, physical cameras and PLCs last.)
 
 1. **Check CI** on the Monty commit: the aarch64 build of Monty needs the cross C compiler.
-2. **Updates (#32):** studio update window, runtime update endpoint, AppImage and zsync. The user
-   must back up `~/vc-keys/*.key` offline.
+2. **Updates (#32):** the studio's check and card are done; left: the studio replacing itself,
+   release assets (AppImage, zsync), the runtime update endpoint. The user must back up
+   `~/vc-keys/*.key` offline.
 3. **Remaining runtime items (#12, #14):** WebSocket for live images and tags, supervisor process for
    aborts, packages (deb, rpm, AUR), log output, operator page checked in a browser (never tried: the
    self-signed certificate blocks the automation browser).

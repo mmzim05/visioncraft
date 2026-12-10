@@ -17,3 +17,4 @@ pub mod verify;
 mod error;
 
 pub use error::UpdateError;
+pub use semver::Version;

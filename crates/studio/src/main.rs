@@ -19,7 +19,14 @@ fn main() -> eframe::Result {
                     .with_runtimes_file(studio::default_runtimes_file())
                     .with_workspaces_dir(studio::default_workspaces_dir())
                     .with_theme_file(studio::default_theme_file())
-                    .with_studio_dir(studio::default_studio_dir()),
+                    .with_studio_dir(studio::default_studio_dir())
+                    .with_updates(
+                        studio::default_studio_dir().join("update.json"),
+                        studio::curl_latest,
+                        // A development build never asks by itself.
+                        !cfg!(debug_assertions),
+                        updater::release::managed_by(),
+                    ),
             ))
         }),
     )

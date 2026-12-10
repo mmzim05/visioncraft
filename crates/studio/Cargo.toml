@@ -28,6 +28,7 @@ package.workspace = true
 runtime.workspace = true
 runtime-client = { path = "../runtime-client" }
 scripting = { path = "../scripting" }
+updater = { path = "../updater" }
 serde.workspace = true
 thiserror.workspace = true
 visioncore.workspace = true

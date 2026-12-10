@@ -489,6 +489,9 @@ impl<'a> Executor<'a> {
                 code: &script.code,
                 inputs: &given,
                 outputs: &script.output_pins,
+                time_limit: script
+                    .time_limit_ms
+                    .map(|ms| Duration::from_millis(u64::from(ms))),
             })
             .map_err(Stop::Failed)?;
         let duration = started.elapsed();

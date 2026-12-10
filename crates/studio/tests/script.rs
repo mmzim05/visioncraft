@@ -97,3 +97,50 @@ fn the_script_is_edited_checked_and_given_pins_in_the_properties_pane()
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn a_script_node_can_have_its_own_time_limit() -> Result<(), Box<dyn std::error::Error>> {
+    let mut project = Project::new();
+    let script = project.add_script("Slow");
+    project.add_script_pin(script, false, "y", PortType::LReal)?;
+    project.set_script_code(script, "{'y': 1.0}")?;
+    let dir = std::env::temp_dir().join("studio-script-limit");
+    let _ = std::fs::remove_dir_all(&dir);
+    project.save(&dir, &std::collections::BTreeMap::new())?;
+    let mut studio = Studio::new();
+    studio.open_project(&dir)?;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 1400.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Sheet").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "A1 Slow")
+        .click();
+    harness.run();
+    let limit = |harness: &Harness<'_, Studio>| {
+        harness
+            .state()
+            .project()
+            .job
+            .graph
+            .nodes
+            .values()
+            .find_map(|node| match &node.kind {
+                NodeKind::Script(script) => Some(script.time_limit_ms),
+                _ => None,
+            })
+            .flatten()
+    };
+    assert_eq!(limit(&harness), None);
+    harness.get_by_label("Own time limit").click();
+    harness.run();
+    assert_eq!(limit(&harness), Some(50));
+    harness.get_by_label("Script time limit");
+    harness.get_by_label("Own time limit").click();
+    harness.run();
+    assert_eq!(limit(&harness), None);
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

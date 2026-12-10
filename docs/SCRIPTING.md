@@ -57,4 +57,9 @@ A script with the same inputs as the last run is not run again.
 - Running scripts in worker processes (`monty-pool`), so a crash of the interpreter takes only a
   worker down. The time and recursion limits are set; a stack overflow or allocator failure inside the
   interpreter would still end the runtime process, and systemd would start it again.
-- A time limit setting per node, and a memory limit.
+- A memory limit.
+
+## Time limit
+
+Every run is stopped after 50 ms unless the node has its own time limit: tick "Own time limit" in
+the properties pane and set 1 to 1000 ms. The limit is saved with the node (`time_limit_ms`).

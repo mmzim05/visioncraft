@@ -28,7 +28,9 @@ pub use id::{
 };
 pub use job::{JobError, SCHEMA_VERSION};
 pub use layout::{LAYOUT_SCHEMA_VERSION, NodeLayout, NodePosition};
-pub use script::{ScriptEngine, ScriptRequest, script_pin_problems, script_pin_type_ok};
+pub use script::{
+    SCRIPT_TIME_LIMIT_MAX_MS, ScriptEngine, ScriptRequest, script_pin_problems, script_pin_type_ok,
+};
 pub use sheet::{CellPos, Readout, SHEET_SCHEMA_VERSION, Sheet, column_name};
 pub use tags::{StoreError, Tag, TagFolder, TagStore, TagTable, carry_over, system};
 pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};

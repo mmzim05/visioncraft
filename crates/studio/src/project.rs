@@ -617,6 +617,17 @@ impl Project {
         Ok(())
     }
 
+    /// Sets how long one run of a script node may take, in milliseconds. `None` uses the
+    /// engine's own limit.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when the node is not a script node here.
+    pub fn set_script_time_limit(&mut self, id: NodeId, ms: Option<u32>) -> Result<(), EditError> {
+        self.script_mut(id)?.time_limit_ms = ms;
+        Ok(())
+    }
+
     /// Adds a pin to a script node: an input when `input` is true.
     ///
     /// # Errors

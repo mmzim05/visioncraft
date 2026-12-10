@@ -18,7 +18,12 @@ pub struct ScriptRequest<'a> {
     pub inputs: &'a BTreeMap<String, Value>,
     /// The output pins the script must fill.
     pub outputs: &'a [Pin],
+    /// How long the run may take. `None` uses the engine's own limit.
+    pub time_limit: Option<std::time::Duration>,
 }
+
+/// The longest time limit a script node may ask for, in milliseconds.
+pub const SCRIPT_TIME_LIMIT_MAX_MS: u32 = 1000;
 
 /// Runs scripts. An implementation keeps what it needs between runs (compiled scripts, say) and
 /// must stop a script that runs too long, so one script cannot hold a scan.

@@ -60,6 +60,7 @@ fn script_job(code: &str, a: f64) -> Job {
             ("b".to_owned(), Binding::Literal(Value::LReal(4.0))),
         ]),
         code: code.to_owned(),
+        time_limit_ms: None,
     };
     job.graph.add(Node::new("Add up", NodeKind::Script(node)));
     job
@@ -165,4 +166,22 @@ fn a_script_node_round_trips_through_the_job_file() -> Result<(), visioncore::Jo
     let text = job.to_json()?;
     assert_eq!(Job::from_json(&text)?, job);
     Ok(())
+}
+
+#[test]
+fn the_validator_refuses_a_time_limit_out_of_range() {
+    let registry = Registry::new();
+    for (ms, refused) in [(0, true), (1, false), (1000, false), (1001, true)] {
+        let mut job = script_job("add", 3.0);
+        if let Some(node) = job.graph.nodes.values_mut().next()
+            && let NodeKind::Script(script) = &mut node.kind
+        {
+            script.time_limit_ms = Some(ms);
+        }
+        let problems = validate(&job, &registry);
+        let said = problems
+            .iter()
+            .any(|problem| problem.message.contains("time limit"));
+        assert_eq!(said, refused, "{ms} ms: {problems:?}");
+    }
 }

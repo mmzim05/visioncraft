@@ -86,6 +86,7 @@ impl ScriptEngine for MontyEngine {
                 convert::to_python(value).map_err(|error| format!("input '{name}': {error}"))?,
             );
         }
+        let limit = request.time_limit.unwrap_or(self.limit);
         let key = (request.code.to_owned(), names);
         let outcome = {
             let mut compiled = self
@@ -103,7 +104,7 @@ impl ScriptEngine for MontyEngine {
                 return Err("the script was not kept".to_owned());
             };
             let limits = ResourceLimits {
-                max_feed_duration: Some(self.limit),
+                max_feed_duration: Some(limit),
                 ..ResourceLimits::default()
             };
             runner.run(
@@ -117,7 +118,7 @@ impl ScriptEngine for MontyEngine {
             if line.contains("TimeoutError") {
                 format!(
                     "the script ran longer than {} ms and was stopped",
-                    self.limit.as_millis()
+                    limit.as_millis()
                 )
             } else {
                 format!("the script failed: {line}")

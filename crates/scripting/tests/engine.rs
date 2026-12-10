@@ -28,6 +28,7 @@ fn run(
         code,
         inputs: &inputs,
         outputs,
+        time_limit: None,
     })
 }
 
@@ -210,4 +211,22 @@ fn check_compiles_without_running_and_values_a_script_cannot_see_are_refused() {
         )
     });
     assert!(result.is_err_and(|error| error.contains("no form in a script")));
+}
+
+#[test]
+fn a_time_limit_in_the_request_replaces_the_limit_of_the_engine() {
+    let engine = MontyEngine::with_time_limit(Duration::from_secs(10));
+    let inputs = BTreeMap::new();
+    let started = Instant::now();
+    let error = engine
+        .run(&ScriptRequest {
+            code: "while True:\n    pass",
+            inputs: &inputs,
+            outputs: &[pin("x", PortType::LReal)],
+            time_limit: Some(Duration::from_millis(30)),
+        })
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("longer than 30 ms"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
 }

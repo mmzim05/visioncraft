@@ -412,6 +412,7 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
         }
     }
     ui.data_mut(|data| data.insert_temp(key, checked));
+    time_limit_row(ui, project, id);
     ui.separator();
     ui.strong("Pins");
     let Some(ports) = project
@@ -424,6 +425,42 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
     };
     pins_section(ui, project, PinOwner::Script(id), &ports);
     writes_section(ui, project, id, &ports.outputs);
+}
+
+/// The time limit of a script node: the engine's own unless the node sets one.
+fn time_limit_row(ui: &mut Ui, project: &mut Project, id: NodeId) {
+    let current = project
+        .graph()
+        .nodes
+        .get(&id)
+        .and_then(|node| match &node.kind {
+            NodeKind::Script(script) => Some(script.time_limit_ms),
+            _ => None,
+        });
+    let Some(current) = current else {
+        return;
+    };
+    let mut own = current.is_some();
+    let mut ms = current.unwrap_or(50);
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut own, "Own time limit");
+        if own {
+            let response = ui.add(
+                egui::DragValue::new(&mut ms)
+                    .range(1..=visioncore::SCRIPT_TIME_LIMIT_MAX_MS)
+                    .suffix(" ms"),
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::SpinButton, true, "Script time limit")
+            });
+        } else {
+            ui.weak("The engine's limit (50 ms) applies.");
+        }
+    });
+    let wanted = own.then_some(ms);
+    if wanted != current {
+        note(ui, "script", project.set_script_time_limit(id, wanted));
+    }
 }
 
 /// The name of the node and whether it runs. A disabled node does not run and holds its last

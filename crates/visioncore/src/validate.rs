@@ -271,6 +271,18 @@ impl Checker<'_> {
                 {
                     self.problem(id, format!("'{}': {problem}", node.name));
                 }
+                if let Some(ms) = script.time_limit_ms
+                    && !(1..=crate::script::SCRIPT_TIME_LIMIT_MAX_MS).contains(&ms)
+                {
+                    self.problem(
+                        id,
+                        format!(
+                            "'{}': the time limit of {ms} ms is out of range, use 1 to {} ms",
+                            node.name,
+                            crate::script::SCRIPT_TIME_LIMIT_MAX_MS
+                        ),
+                    );
+                }
                 self.pin_inputs(node, graph, pins, &script.inputs, &script.input_pins);
             }
         }

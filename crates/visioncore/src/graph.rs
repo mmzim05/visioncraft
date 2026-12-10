@@ -144,6 +144,9 @@ pub struct ScriptNode {
     pub inputs: BTreeMap<String, InputBinding>,
     /// The script.
     pub code: String,
+    /// How long one run may take, in milliseconds. `None` uses the engine's own limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_limit_ms: Option<u32>,
 }
 
 /// What a node does.

@@ -55,7 +55,7 @@ impl Pane {
 /// How the tile tree draws its panes and tabs.
 pub struct Behavior {
     /// Id and list label of each tool, sorted by label.
-    tools: Vec<crate::tool_list::ToolEntry>,
+    tools: Vec<studio_core::tool_list::ToolEntry>,
     tool_filter: String,
     palette: crate::Palette,
     /// The program being edited.
@@ -94,9 +94,9 @@ impl Behavior {
     pub fn new() -> Self {
         let mut registry = tool_api::Registry::new();
         let tools = if visiontools::register_all(&mut registry).is_ok() {
-            let mut entries: Vec<crate::tool_list::ToolEntry> = registry
+            let mut entries: Vec<studio_core::tool_list::ToolEntry> = registry
                 .descriptors()
-                .map(|descriptor| crate::tool_list::ToolEntry {
+                .map(|descriptor| studio_core::tool_list::ToolEntry {
                     id: descriptor.id.clone(),
                     name: descriptor.name.clone(),
                     category: descriptor.category.clone(),
@@ -130,7 +130,7 @@ impl Behavior {
     }
 
     /// The geometry parameters of the selected node, which the image pane lets the user drag.
-    fn edit_targets(&self) -> Vec<crate::geometry::Target> {
+    fn edit_targets(&self) -> Vec<studio_core::geometry::Target> {
         let Some(node) = self
             .graph
             .selected
@@ -152,7 +152,7 @@ impl Behavior {
                     ParamKind::Point | ParamKind::Line | ParamKind::Circle | ParamKind::Region
                 )
             })
-            .map(|spec| crate::geometry::Target {
+            .map(|spec| studio_core::geometry::Target {
                 param: spec.name.clone(),
                 value: match tool.params.get(&spec.name) {
                     Some(Binding::Literal(value)) => value.clone(),
@@ -163,7 +163,7 @@ impl Behavior {
     }
 
     /// Applies a handle the user dragged to the selected node's parameter.
-    fn apply_handle_edit(&mut self, edit: &crate::geometry::HandleEdit) {
+    fn apply_handle_edit(&mut self, edit: &studio_core::geometry::HandleEdit) {
         let Some(id) = self.graph.selected else {
             return;
         };
@@ -192,7 +192,7 @@ impl Behavior {
                     None => return,
                 },
             };
-            crate::geometry::move_handle(&mut value, edit.handle, edit.to);
+            studio_core::geometry::move_handle(&mut value, edit.handle, edit.to);
             tool.params
                 .insert(edit.param.clone(), Binding::Literal(value));
         }
@@ -210,7 +210,7 @@ impl Behavior {
         let mut add = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             if self.tool_filter.trim().is_empty() {
-                for (category, tools) in crate::tool_list::by_category(&self.tools) {
+                for (category, tools) in studio_core::tool_list::by_category(&self.tools) {
                     egui::CollapsingHeader::new(category).show(ui, |ui| {
                         for tool in tools {
                             add = tool_button(ui, &tool.id, &tool.name).or(add.take());
@@ -218,7 +218,7 @@ impl Behavior {
                     });
                 }
             } else {
-                for tool in crate::tool_list::search(&self.tools, &self.tool_filter) {
+                for tool in studio_core::tool_list::search(&self.tools, &self.tool_filter) {
                     add = tool_button(ui, &tool.id, &tool.label()).or(add.take());
                 }
             }

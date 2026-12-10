@@ -10,9 +10,9 @@ use eframe::egui::{self, Color32, Pos2, Ui};
 use egui_snarl::ui::{PinInfo, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlId, OutPin, OutPinId, Snarl};
 use tool_api::PortType;
-use visioncore::{Binding, NodeId, NodeKind};
+use visioncore::{Binding, NodeId, NodeKind, NodePosition};
 
-use crate::project::{Ports, Project};
+use studio_core::project::{Ports, Project};
 
 /// The view's stand-in for the input pins of the open folder: a node whose outputs are the pins.
 pub const PINS_IN: NodeId = NodeId::from_u128(1);
@@ -39,7 +39,7 @@ pub struct GraphEditor {
     /// The path to the node a running scan is stopped before.
     pub paused: Option<Vec<NodeId>>,
     /// Where nodes of other folders sit, so a layout keeps them while one folder is open.
-    remembered: BTreeMap<NodeId, Pos2>,
+    remembered: BTreeMap<NodeId, NodePosition>,
     /// What the pins of the open graph looked like when the view was built. The view numbers a
     /// wire's
     /// ends by pin position, so when pins come or go (in the properties pane) it is built again.
@@ -64,7 +64,7 @@ impl GraphEditor {
     /// Builds the view from the project: a node for each node of the open graph, at the given
     /// position or in a row, and a wire for each wire binding. Inside a folder the pins of the
     /// folder are two more nodes, at the left and the right.
-    pub fn rebuild(&mut self, project: &Project, positions: &BTreeMap<NodeId, Pos2>) {
+    pub fn rebuild(&mut self, project: &Project, positions: &BTreeMap<NodeId, NodePosition>) {
         self.remembered.clone_from(positions);
         self.pins_seen = pins_signature(project);
         self.snarl = Snarl::new();
@@ -79,10 +79,10 @@ impl GraphEditor {
         }
         let first = usize::from(inside);
         for (index, (id, _)) in project.graph().nodes.iter().enumerate() {
-            let at = positions
-                .get(id)
-                .copied()
-                .unwrap_or_else(|| Pos2::new(20.0 + 150.0 * (index + first) as f32, 60.0));
+            let at = positions.get(id).map_or_else(
+                || Pos2::new(20.0 + 150.0 * (index + first) as f32, 60.0),
+                |at| Pos2::new(at.x, at.y),
+            );
             placed.insert(*id, self.snarl.insert_node(at, *id));
         }
         if inside {
@@ -164,8 +164,13 @@ impl GraphEditor {
             Ok(folder) => {
                 if at.2 > 0 {
                     let count = at.2 as f32;
-                    self.remembered
-                        .insert(folder, Pos2::new(at.0 / count, at.1 / count));
+                    self.remembered.insert(
+                        folder,
+                        NodePosition {
+                            x: at.0 / count,
+                            y: at.1 / count,
+                        },
+                    );
                 }
                 self.selected = Some(folder);
                 self.message = None;
@@ -229,13 +234,21 @@ impl GraphEditor {
 
     /// Where each node is, so a layout can be saved.
     #[must_use]
-    pub fn positions(&self) -> BTreeMap<NodeId, Pos2> {
+    pub fn positions(&self) -> BTreeMap<NodeId, NodePosition> {
         let mut all = self.remembered.clone();
         all.extend(
             self.snarl
                 .nodes_pos_ids()
                 .filter(|(_, _, id)| **id != PINS_IN && **id != PINS_OUT)
-                .map(|(_, position, id)| (*id, position)),
+                .map(|(_, position, id)| {
+                    (
+                        *id,
+                        NodePosition {
+                            x: position.x,
+                            y: position.y,
+                        },
+                    )
+                }),
         );
         all
     }

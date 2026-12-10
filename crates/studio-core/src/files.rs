@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::Pos2;
 use visioncore::{Job, JobError, NodeId, NodeLayout, NodePosition};
 
 use crate::project::Project;
@@ -41,7 +40,11 @@ impl Project {
     /// # Errors
     ///
     /// A file could not be written.
-    pub fn save(&self, folder: &Path, positions: &BTreeMap<NodeId, Pos2>) -> Result<(), FileError> {
+    pub fn save(
+        &self,
+        folder: &Path,
+        positions: &BTreeMap<NodeId, NodePosition>,
+    ) -> Result<(), FileError> {
         std::fs::create_dir_all(folder).map_err(|error| FileError::Io(folder.to_owned(), error))?;
         let job_path = folder.join(JOB_FILE);
         let text = self
@@ -49,16 +52,10 @@ impl Project {
             .to_json()
             .map_err(|error| FileError::Job(job_path.clone(), error))?;
         write_atomic(&job_path, &text)?;
-        let mut layout = NodeLayout::default();
-        for (id, position) in positions {
-            layout.nodes.insert(
-                *id,
-                NodePosition {
-                    x: position.x,
-                    y: position.y,
-                },
-            );
-        }
+        let mut layout = NodeLayout {
+            nodes: positions.clone(),
+            ..NodeLayout::default()
+        };
         layout.prune(&self.job);
         let layout_path = folder.join(LAYOUT_FILE);
         let text = layout
@@ -80,7 +77,7 @@ impl Project {
     /// # Errors
     ///
     /// The program file is missing or not valid.
-    pub fn open(folder: &Path) -> Result<(Self, BTreeMap<NodeId, Pos2>), FileError> {
+    pub fn open(folder: &Path) -> Result<(Self, BTreeMap<NodeId, NodePosition>), FileError> {
         let job_path = folder.join(JOB_FILE);
         let text = std::fs::read_to_string(&job_path)
             .map_err(|error| FileError::Io(job_path.clone(), error))?;
@@ -89,13 +86,7 @@ impl Project {
         let positions = std::fs::read_to_string(&layout_path)
             .ok()
             .and_then(|text| NodeLayout::from_json(&text).ok())
-            .map(|layout| {
-                layout
-                    .nodes
-                    .into_iter()
-                    .map(|(id, position)| (id, Pos2::new(position.x, position.y)))
-                    .collect()
-            })
+            .map(|layout| layout.nodes)
             .unwrap_or_default();
         let mut project = Self::new();
         project.job = job;

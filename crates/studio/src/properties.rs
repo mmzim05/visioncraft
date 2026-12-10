@@ -5,7 +5,7 @@ use eframe::egui::{self, Ui};
 use tool_api::{ParamKind, ParamSpec, ParamValue, PortType, Region};
 use visioncore::{Binding, NodeId, NodeKind};
 
-use crate::project::Project;
+use studio_core::project::Project;
 
 /// Draws the parameters of `selected`, or a hint when nothing is selected.
 pub fn show(
@@ -204,7 +204,7 @@ fn show_block_definition(ui: &mut Ui, project: &mut Project, block: visioncore::
     let Some(body) = project.job.blocks.get(&block).map(|found| &found.body) else {
         return;
     };
-    let ports = crate::project::Ports {
+    let ports = studio_core::project::Ports {
         inputs: body
             .inputs
             .iter()
@@ -224,7 +224,7 @@ fn pins_section(
     ui: &mut Ui,
     project: &mut Project,
     owner: PinOwner,
-    ports: &crate::project::Ports,
+    ports: &studio_core::project::Ports,
 ) {
     let mut remove: Option<(bool, String)> = None;
     egui::Grid::new("folder-pins")

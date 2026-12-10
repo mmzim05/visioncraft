@@ -1,0 +1,26 @@
+[package]
+name = "studio-core"
+description = "The studio without its window: the project model, saving and opening, review, deploy packaging and the geometry of handles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+devices.workspace = true
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+package.workspace = true
+runtime.workspace = true
+runtime-client = { path = "../runtime-client" }
+serde_json.workspace = true
+thiserror.workspace = true
+tool-api.workspace = true
+vision-gpu = { workspace = true, features = ["compile"] }
+visioncore.workspace = true
+visiontools = { path = "../visiontools" }
+
+[lints]
+workspace = true

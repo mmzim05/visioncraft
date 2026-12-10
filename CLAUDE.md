@@ -18,7 +18,7 @@ Pure-Rust machine vision suite (studio plus headless runtime). AGPL-3.0.
   Status follows the issue (Todo, In Progress while the label `in progress` is set, On Hold for
   label `later`, Done when closed). Reference the issue in
   commits (`Fixes #n`) and comment progress on it.
-- Shared crates (`tool-api`, `visioncore`, tools, drivers) must not depend on
+- Shared crates (`tool-api`, `visioncore`, `studio-core`, tools, drivers) must not depend on
   egui, windowing or training code.
 - Commits in this public repository use the GitHub noreply address, never a
   personal email.

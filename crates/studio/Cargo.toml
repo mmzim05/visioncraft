@@ -24,17 +24,15 @@ egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
 driver-api.workspace = true
 driver-file-camera = { path = "../../drivers/file-camera" }
-package.workspace = true
 runtime.workspace = true
 runtime-client = { path = "../runtime-client" }
 scripting = { path = "../scripting" }
 updater = { path = "../updater" }
 serde.workspace = true
-thiserror.workspace = true
+studio-core = { path = "../studio-core" }
 visioncore.workspace = true
 serde_json.workspace = true
 tool-api.workspace = true
-vision-gpu = { workspace = true, features = ["compile"] }
 vision-ops.workspace = true
 visiontools = { path = "../visiontools" }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }

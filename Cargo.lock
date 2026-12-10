@@ -6015,7 +6015,6 @@ dependencies = [
  "egui_kittest",
  "egui_tiles",
  "image",
- "package",
  "rfd",
  "runtime",
  "runtime-client",
@@ -6023,14 +6022,31 @@ dependencies = [
  "serde",
  "serde_json",
  "service",
+ "studio-core",
  "testkit",
- "thiserror 2.0.21",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tool-api",
  "updater",
- "vision-gpu",
  "vision-ops",
+ "visioncore",
+ "visiontools",
+]
+
+[[package]]
+name = "studio-core"
+version = "0.0.1"
+dependencies = [
+ "devices",
+ "driver-api",
+ "driver-file-camera",
+ "package",
+ "runtime",
+ "runtime-client",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tool-api",
+ "vision-gpu",
  "visioncore",
  "visiontools",
 ]

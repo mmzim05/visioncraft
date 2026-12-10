@@ -5,7 +5,7 @@ use eframe::egui::{self, Ui};
 use tool_api::{IntKind, PortType};
 use visioncore::{DataType, DataTypeId, UserTypes};
 
-use crate::project::{Project, type_name_in};
+use studio_core::project::{Project, type_name_in};
 
 /// The elementary types a tag, a member or an array element can have.
 pub(crate) fn scalar_types() -> Vec<PortType> {

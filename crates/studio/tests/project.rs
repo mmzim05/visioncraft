@@ -1,7 +1,7 @@
 //! Editing operations on the project: they keep the job right, whatever the view does.
 
 use studio::{EditError, GraphEditor, Project};
-use visioncore::{Binding, NodeKind};
+use visioncore::{Binding, NodeKind, NodePosition};
 
 fn wire_of(
     project: &Project,
@@ -458,8 +458,8 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     let _ = std::fs::remove_dir_all(&dir);
     // Where the two top-level nodes sit, apart so they do not cover each other.
     let positions = [
-        (outer, Pos2::new(20.0, 60.0)),
-        (folder, Pos2::new(60.0, 160.0)),
+        (outer, NodePosition { x: 20.0, y: 60.0 }),
+        (folder, NodePosition { x: 60.0, y: 160.0 }),
     ]
     .into_iter()
     .collect();
@@ -850,9 +850,9 @@ fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
     project.connect(middle, "result", sink, "a")?;
     let mut editor = GraphEditor::new();
     let positions = std::collections::BTreeMap::from([
-        (source, eframe::egui::Pos2::new(0.0, 0.0)),
-        (middle, eframe::egui::Pos2::new(200.0, 0.0)),
-        (sink, eframe::egui::Pos2::new(400.0, 0.0)),
+        (source, NodePosition { x: 0.0, y: 0.0 }),
+        (middle, NodePosition { x: 200.0, y: 0.0 }),
+        (sink, NodePosition { x: 400.0, y: 0.0 }),
     ]);
     editor.rebuild(&project, &positions);
     assert_eq!(editor.wire_count(), 2);
@@ -874,7 +874,7 @@ fn the_editor_groups_nodes_into_a_folder_and_shows_the_wires_through_its_pins()
         .ok_or_else(|| EditError::Unknown("a folder".to_owned()))?;
     assert_eq!(
         editor.positions()[&folder],
-        eframe::egui::Pos2::new(200.0, 0.0)
+        NodePosition { x: 200.0, y: 0.0 }
     );
     Ok(())
 }

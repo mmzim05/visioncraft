@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui, Vec2};
 use tool_api::{Image, OverlayItem, OverlayRole, OverlayShape, Point, Region};
 
-use crate::geometry::{self, HandleEdit, Target};
 use crate::theme::Palette;
+use studio_core::geometry::{self, HandleEdit, Target};
 
 /// How far the picture is zoomed and moved: zoom 1 fits the picture to the pane.
 #[derive(Clone, Copy, Debug, PartialEq)]

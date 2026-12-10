@@ -574,7 +574,7 @@ impl Runtimes {
         }
         // The review: things that will not work on this runtime. They are shown, and the user
         // confirms; they never stop a deploy by themselves.
-        let warnings = crate::review::review(
+        let warnings = studio_core::review::review(
             job,
             env!("CARGO_PKG_VERSION"),
             &status,
@@ -609,7 +609,7 @@ impl Runtimes {
                 self.spawn(ctx, "Deploying", move || {
                     // Compiling the kernels happens here, in the studio, never on the runtime.
                     let (manifest, objects) =
-                        crate::deploy::package(&job).map_err(ClientError::Answer)?;
+                        studio_core::deploy::package(&job).map_err(ClientError::Answer)?;
                     let id = client.deploy(&manifest, &objects, confirm)?;
                     Ok(Outcome::Deployed(id, probe(&client)?))
                 });

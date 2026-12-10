@@ -14,7 +14,9 @@ tests use `egui_kittest`, so they run without a display.
 
 ## Layout
 
-- `crates/studio`: the studio. `crates/runtime` and `crates/service`: the runtime and its HTTPS API.
+- `crates/studio`: the studio window (egui). `crates/studio-core`: the studio without a window (project
+  model, saving and opening, review, deploy package, handle geometry), which never imports egui.
+  `crates/runtime` and `crates/service`: the runtime and its HTTPS API.
   `crates/visioncore`: the program model and the executor. `crates/scripting`: the Python engine.
   `crates/tool-api` and `crates/driver-api`: the interfaces for tools and drivers.
 - `tools/*`: the vision tools. `drivers/*`: cameras and protocols.

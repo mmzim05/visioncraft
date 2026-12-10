@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn a_program_that_fits_the_runtime_has_no_warnings() {
-        let (project, _) = crate::Project::example();
+        let (project, _) = crate::project::Project::example();
         let found = review(
             &project.job,
             "1.0",
@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn each_problem_is_named_in_a_sentence() {
-        let (project, _) = crate::Project::example();
+        let (project, _) = crate::project::Project::example();
         let found = review(
             &project.job,
             "2.0",
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_camera_inside_a_folder_is_checked_too() -> Result<(), crate::EditError> {
-        let mut project = crate::Project::new();
+        let mut project = crate::project::Project::new();
         let folder = project.add_folder("Grab");
         project.enter(folder)?;
         let grab = project.add_tool(ACQUIRE)?;
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn without_the_devices_only_the_status_is_checked() {
-        let (project, _) = crate::Project::example();
+        let (project, _) = crate::project::Project::example();
         assert!(review(&project.job, "1.0", &status("1.0", None), None).is_empty());
     }
 }

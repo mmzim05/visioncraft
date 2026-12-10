@@ -6,36 +6,27 @@
 
 mod accounts_pane;
 mod data_types;
-mod deploy;
 mod devices_pane;
 mod feedback;
-mod files;
-mod geometry;
 mod graph_editor;
-mod history;
-mod local_run;
 mod panes;
 mod picker;
-mod project;
 mod properties;
-mod review;
 mod runtimes;
 mod sheet;
 mod tags;
 mod theme;
 mod timings;
-mod tool_list;
 mod update;
 mod viewer;
 mod workspace;
 
 pub use feedback::{ISSUES_URL, install_crash_hook};
-pub use files::FileError;
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
-pub use project::{EditError, Project, type_name_in};
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
+pub use studio_core::{EditError, FileError, Project, type_name_in};
 pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_colors_path};
 pub use timings::Timings;
@@ -53,7 +44,7 @@ pub struct Studio {
     tree: Tree<Pane>,
     palette: Palette,
     behavior: panes::Behavior,
-    local: Option<Arc<local_run::LocalRun>>,
+    local: Option<Arc<studio_core::local_run::LocalRun>>,
     /// A run that may stop at a breakpoint is made on its own thread so the window stays alive.
     pending: Option<PendingRun>,
     /// The camera folder the local runtime was started with.
@@ -77,7 +68,7 @@ pub struct Studio {
     follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     /// The file that remembers which theme the user chose.
     theme_file: Option<std::path::PathBuf>,
-    history: history::History,
+    history: studio_core::history::History,
     /// The window title last sent.
     title: String,
     continuous: bool,
@@ -87,7 +78,7 @@ pub struct Studio {
 
 /// A scan under way on its own thread.
 struct PendingRun {
-    done: Receiver<Result<local_run::RunResult, String>>,
+    done: Receiver<Result<studio_core::local_run::RunResult, String>>,
     quiet: bool,
 }
 
@@ -113,7 +104,7 @@ impl Studio {
     #[must_use]
     pub fn new() -> Self {
         let behavior = panes::Behavior::new();
-        let history = history::History::new(&behavior.project.job);
+        let history = studio_core::history::History::new(&behavior.project.job);
         Self {
             tree: default_workspace(),
             palette: Palette::visioncraft(Mode::Dark),
@@ -393,7 +384,11 @@ impl Studio {
             self.local = None;
         }
         if self.local.is_none() {
-            match local_run::LocalRun::start(self.data_dir.clone(), wanted.clone(), self.gpu) {
+            match studio_core::local_run::LocalRun::start(
+                self.data_dir.clone(),
+                wanted.clone(),
+                self.gpu,
+            ) {
                 Ok(local) => {
                     self.local = Some(Arc::new(local));
                     self.started_with = wanted;
@@ -458,7 +453,7 @@ impl Studio {
     fn finish_run(
         &mut self,
         ctx: &egui::Context,
-        result: Result<local_run::RunResult, String>,
+        result: Result<studio_core::local_run::RunResult, String>,
         quiet: bool,
     ) {
         match result {

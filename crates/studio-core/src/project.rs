@@ -1,11 +1,10 @@
 //! The program being edited: the job, the tools it can use, and the editing operations. The node
 //! editor is a view of this. The job stays the single source of truth.
 
-use eframe::egui::Pos2;
 use tool_api::{Descriptor, IntKind, PortType, Registry};
 use visioncore::{
     Binding, BlockId, BlockNode, DataType, FolderNode, FunctionBlock, Graph, Job, Node, NodeId,
-    NodeKind, Pin, Subgraph, Tag, TagId, ToolNode,
+    NodeKind, NodePosition, Pin, Subgraph, Tag, TagId, ToolNode,
 };
 
 /// Why an editing operation was refused.
@@ -1489,7 +1488,7 @@ impl Project {
     /// A small example program: grab, threshold, count blobs. For the first start of the studio and
     /// for tests.
     #[must_use]
-    pub fn example() -> (Self, Vec<(NodeId, Pos2)>) {
+    pub fn example() -> (Self, Vec<(NodeId, NodePosition)>) {
         let mut project = Self::new();
         project.job.name = "Count blobs".to_owned();
         let mut placed = Vec::new();
@@ -1512,7 +1511,13 @@ impl Project {
                     let _ = project.set_write(id, "count", Some(count));
                 }
                 previous = Some(id);
-                placed.push((id, Pos2::new(20.0 + 150.0 * index as f32, 60.0)));
+                placed.push((
+                    id,
+                    NodePosition {
+                        x: 20.0 + 150.0 * index as f32,
+                        y: 60.0,
+                    },
+                ));
             }
         }
         (project, placed)

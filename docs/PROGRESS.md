@@ -613,6 +613,12 @@ stderr, which journald collects), the rest of the drivers.
 
 ### Studio (#15, started)
 
+Since 2026-12-10 the studio is two crates. `crates/studio-core` holds everything that needs no window: `Project`
+(the editing model), `files` (save and open), `sheet` (cell placing), `history`, `review`, `deploy`, `local_run`,
+`geometry` and `tool_list`. It has its own tests (`tests/files.rs`, `tests/examples.rs`) and never imports egui;
+node positions cross its interface as `visioncore::NodePosition`. `crates/studio` is the window on top of it and
+re-exports `Project`, `EditError` and `FileError`. New window-free code goes in `studio-core`.
+
 `crates/studio` (library `studio`, program `visioncraft-studio`; `rust-version` 1.92 because egui-snarl 0.13
 needs it; the rest of the workspace stays at 1.87). It is on egui and eframe **0.37**, not 0.38: the
 node editor `egui-snarl` 0.13 only supports 0.37. Both use wgpu 30, the same as `vision-gpu`.

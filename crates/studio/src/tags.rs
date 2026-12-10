@@ -6,7 +6,7 @@ use eframe::egui::{self, Ui};
 use tool_api::{IntKind, PortType, Value};
 use visioncore::TagId;
 
-use crate::project::Project;
+use studio_core::project::Project;
 
 /// The types a pin of a folder can have besides an image: the elementary types.
 fn offered() -> Vec<PortType> {

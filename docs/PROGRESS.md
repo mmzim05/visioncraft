@@ -636,7 +636,9 @@ Move to 0.38 when snarl does.
 panes (Tools, Project, Image, Nodes, Properties, Log, Tags), Blender-style splitting and docking by the
 tile tree, a blue dark and a blue light theme (`Palette`), the tool list from `visiontools`. The
 panes other than Tools are placeholders. `crates/studio/tests/shell.rs` renders the window with
-`egui_kittest` and compares it with `tests/snapshots/*.png`; run with `UPDATE_SNAPSHOTS=1` to rewrite
+`egui_kittest` and compares it with `tests/snapshots/*.png` (only the two whole-window pictures, dark and light, are
+kept since 2026-12-10, #91: every other studio test checks the accessibility tree and the state); run with
+`UPDATE_SNAPSHOTS=1` to rewrite
 them and look at the pictures. egui 0.38 API notes: `eframe::App::ui(&mut self, ui, frame)`,
 `egui::Panel::top(..).show(ui, ..)`, `CentralPanel::default().show(ui, ..)`, `Id::unique`.
 `deny.toml` now allows OFL-1.1 and Ubuntu-font-1.0 (egui's fonts); credit them in the studio's About.

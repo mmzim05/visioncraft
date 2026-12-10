@@ -45,11 +45,6 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         !harness.state().overlay().is_empty(),
         "the blob tool outlines what it found"
     );
-    // The scan time in the log differs from run to run: a few dozen pixels may change.
-    harness.snapshot_options(
-        "run_once",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
-    );
     // Every node of the example ran: the timings pane lists them with their times.
     let timings = harness.state().timings();
     for node in harness.state().project().job.graph.nodes.keys() {
@@ -80,10 +75,6 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
     harness.get_by_label("Tags").click();
     harness.run();
     harness.get_by_label(&value);
-    harness.snapshot_options(
-        "run_tags",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
-    );
     // The wheel over the picture zooms it.
     assert!((harness.state().image_zoom() - 1.0).abs() < 1e-6);
     let over_image = eframe::egui::pos2(350.0, 140.0);

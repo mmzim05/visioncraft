@@ -41,11 +41,7 @@ fn choose(harness: &mut Harness<'_, Studio>, label: &str) {
 
 #[test]
 fn the_sheet_places_the_example_program() {
-    let mut harness = open_sheet(Studio::new(), 800.0);
-    harness.snapshot_options(
-        "sheet_example",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
-    );
+    let harness = open_sheet(Studio::new(), 800.0);
     // Each node of the program has its function cell, in the order the wires need, and the tools
     // that ask for result cells have them next to the function.
     harness.get_by_label("A1 Acquire");

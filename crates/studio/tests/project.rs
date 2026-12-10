@@ -488,12 +488,8 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
         harness.drop_at(at);
         harness.run();
     };
-    harness.snapshot_options(
-        "folder_at_top_level",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
-    );
     // The editor draws in a zoomed, panned layer, so the button's own rectangle is not where it
-    // is on screen: press where the snapshot shows the folder's Open button.
+    // is on screen: press where the folder's Open button is drawn.
     // A click on the folder's title selects it, and the properties pane shows its pins.
     press(&mut harness, Pos2::new(858.0, 401.0));
     harness.get_by_label("Folder");
@@ -534,10 +530,6 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     let at = Pos2::new(940.0, 401.0);
     press(&mut harness, at);
     assert_eq!(harness.state().project().scope().len(), 1);
-    harness.snapshot_options(
-        "folder_inside",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
-    );
     // Inside: the path, and the two pin nodes with the folder's pins.
     harness.get_by_label("Top level");
     harness.get_by_label("Inputs");

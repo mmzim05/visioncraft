@@ -59,7 +59,7 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
             .next()
             .is_some()
     );
-    // Click the title of the threshold node, where the snapshot of the default workspace shows it.
+    // Click the title of the threshold node, where the default workspace draws it.
     let title = eframe::egui::pos2(791.0, 317.0);
     harness.hover_at(title);
     harness.run();
@@ -67,7 +67,6 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
     harness.run();
     harness.drop_at(title);
     harness.run();
-    harness.snapshot("shell_threshold_selected");
     // The parameters of the threshold tool, from its descriptor.
     for label in ["Mode", "Level", "Invert"] {
         assert!(

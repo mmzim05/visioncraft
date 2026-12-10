@@ -128,11 +128,6 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
     harness.get_by_label("Create the first account").click();
     wait(&mut harness, |studio| studio.runtimes().status().is_some())?;
     harness.run();
-    // The port in the runtime's address differs every run: a few hundred pixels may change.
-    harness.snapshot_options(
-        "runtimes_signed_in",
-        &egui_kittest::SnapshotOptions::new().max_failed_pixels(600),
-    );
 
     // The review: the runtime has no camera named cam yet, which the program grabs from. The
     // warning is shown, and the deploy waits for the user to accept it.

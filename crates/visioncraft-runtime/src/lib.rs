@@ -20,9 +20,12 @@ pub enum StartError {
     /// A setting has a value that cannot work.
     #[error("configuration: {0}")]
     Invalid(String),
-    /// A driver or tool could not be registered.
-    #[error("registry: {0}")]
-    Registry(String),
+    /// A tool could not be registered.
+    #[error("tools: {0}")]
+    Tools(#[from] tool_api::ToolError),
+    /// A driver could not be registered.
+    #[error("drivers: {0}")]
+    Drivers(#[from] driver_api::DriverError),
     /// The runtime could not open.
     #[error("runtime: {0}")]
     Runtime(#[from] runtime::RuntimeError),
@@ -180,23 +183,15 @@ impl Settings {
 ///
 /// # Errors
 ///
-/// [`StartError::Registry`] or [`StartError::Runtime`].
+/// [`StartError::Tools`], [`StartError::Drivers`] or [`StartError::Runtime`].
 pub fn open_runtime(settings: &Settings) -> Result<runtime::Runtime, StartError> {
     let mut tools = tool_api::Registry::new();
-    visiontools::register_all(&mut tools)
-        .map_err(|error| StartError::Registry(error.to_string()))?;
+    visiontools::register_all(&mut tools)?;
     let mut drivers = driver_api::DriverRegistry::new();
-    drivers
-        .register(driver_file_camera::driver())
-        .map_err(|error| StartError::Registry(error.to_string()))?;
-    driver_gige_vision::register(&mut drivers)
-        .map_err(|error| StartError::Registry(error.to_string()))?;
-    drivers
-        .register_protocol(driver_modbus_tcp::driver())
-        .map_err(|error| StartError::Registry(error.to_string()))?;
-    drivers
-        .register_protocol(driver_opcua_server::driver())
-        .map_err(|error| StartError::Registry(error.to_string()))?;
+    drivers.register(driver_file_camera::driver())?;
+    driver_gige_vision::register(&mut drivers)?;
+    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    drivers.register_protocol(driver_opcua_server::driver())?;
     Ok(runtime::Runtime::open(
         settings.runtime_config(),
         tools,

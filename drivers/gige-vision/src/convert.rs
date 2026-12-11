@@ -53,16 +53,16 @@ fn words(bytes: &[u8]) -> Vec<u16> {
 /// shorter than the frame says.
 pub fn to_image(frame: &Frame) -> Result<Image, DriverError> {
     let (width, height) = (frame.width, frame.height);
-    let make = |error: tool_api::ToolError| DriverError::Device(error.to_string());
     let bayer = |pattern| Layout::Bayer(pattern);
     let format = frame.pixel_format;
     let eight = |layout: Layout, channels: usize| {
-        lines(frame, channels)
-            .and_then(|bytes| Image::from_u8(width, height, layout, bytes).map_err(make))
+        lines(frame, channels).and_then(|bytes| {
+            Image::from_u8(width, height, layout, bytes).map_err(DriverError::from)
+        })
     };
     let sixteen = |layout: Layout, depth: u8| {
         lines(frame, 2).and_then(|bytes| {
-            Image::from_u16(width, height, layout, depth, words(&bytes)).map_err(make)
+            Image::from_u16(width, height, layout, depth, words(&bytes)).map_err(DriverError::from)
         })
     };
     match format {
@@ -77,7 +77,7 @@ pub fn to_image(frame: &Frame) -> Result<Image, DriverError> {
             for pixel in bytes.as_chunks_mut::<3>().0 {
                 pixel.swap(0, 2);
             }
-            Image::from_u8(width, height, Layout::Rgb, bytes).map_err(make)
+            Image::from_u8(width, height, Layout::Rgb, bytes).map_err(DriverError::from)
         }
         Pfnc::BayerRG8 => eight(bayer(BayerPattern::Rggb), 1),
         Pfnc::BayerBG8 => eight(bayer(BayerPattern::Bggr), 1),

@@ -75,10 +75,7 @@ impl Links {
                 let link = registry
                     .protocol(&config.driver, config.version)
                     .and_then(|driver| {
-                        let resolved = config
-                            .config
-                            .resolve(&driver.descriptor().config)
-                            .map_err(|error| driver_api::DriverError::Config(error.to_string()))?;
+                        let resolved = config.config.resolve(&driver.descriptor().config)?;
                         driver.open(&resolved)
                     })
                     .map_err(|error| error.to_string());
@@ -204,10 +201,7 @@ impl Devices {
                     .get(&config.driver, config.version)
                     .and_then(|driver| {
                         let descriptor = driver.descriptor();
-                        let resolved = config
-                            .config
-                            .resolve(&descriptor.config)
-                            .map_err(|error| driver_api::DriverError::Config(error.to_string()))?;
+                        let resolved = config.config.resolve(&descriptor.config)?;
                         let camera = driver.open(&resolved)?;
                         Ok(Slot::Open {
                             camera: Mutex::new(camera),
@@ -317,9 +311,7 @@ mod tests {
     impl Camera for Counting {
         fn grab(&mut self, settings: &Params) -> Result<Image, DriverError> {
             self.0 += 1;
-            let step = settings
-                .integer("step")
-                .map_err(|e| DriverError::Config(e.to_string()))?;
+            let step = settings.integer("step")?;
             let value = u8::try_from(i64::from(self.0) * step).unwrap_or(u8::MAX);
             Image::from_u8(1, 1, Layout::Mono, vec![value])
                 .map_err(|e| DriverError::Device(e.to_string()))

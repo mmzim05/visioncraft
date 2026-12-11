@@ -11,8 +11,11 @@ use thiserror::Error;
 use tool_api::{Image, ParamSpec, Params, PortType, Value};
 
 /// What can go wrong when opening a device or reading from it.
-#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[derive(Clone, Debug, PartialEq, Error)]
 pub enum DriverError {
+    /// A setting or an image was refused by `tool-api` (a missing name, a value out of range).
+    #[error("{0}")]
+    Tool(#[from] tool_api::ToolError),
     /// The configuration is wrong: an unknown or invalid setting.
     #[error("configuration: {0}")]
     Config(String),

@@ -82,9 +82,7 @@ fn images_in(path: &Path) -> Result<Vec<PathBuf>, DriverError> {
 
 fn convert(picture: DynamicImage, gray: bool) -> Result<Image, DriverError> {
     let (width, height) = (picture.width(), picture.height());
-    let wrap = |result: Result<Image, tool_api::ToolError>| {
-        result.map_err(|error| DriverError::Device(error.to_string()))
-    };
+    let wrap = |result: Result<Image, tool_api::ToolError>| result.map_err(DriverError::from);
     match picture {
         DynamicImage::ImageLuma8(data) => {
             wrap(Image::from_u8(width, height, Layout::Mono, data.into_raw()))
@@ -126,9 +124,7 @@ impl Camera for FileCamera {
         self.next += 1;
         let picture = image::open(file)
             .map_err(|error| DriverError::Device(format!("{}: {error}", file.display())))?;
-        let gray = settings
-            .flag("gray")
-            .map_err(|error| DriverError::Config(error.to_string()))?;
+        let gray = settings.flag("gray")?;
         convert(picture, gray)
     }
 
@@ -150,15 +146,14 @@ impl CameraDriver for FileCameraDriver {
     }
 
     fn open(&self, config: &Params) -> Result<Box<dyn Camera>, DriverError> {
-        let wrong = |error: tool_api::ToolError| DriverError::Config(error.to_string());
-        let path = config.text("path").map_err(wrong)?;
+        let path = config.text("path").map_err(DriverError::from)?;
         if path.is_empty() {
             return Err(DriverError::Config("choose a file or a folder".to_owned()));
         }
         Ok(Box::new(FileCamera {
             files: images_in(Path::new(path))?,
             next: 0,
-            repeat: config.flag("repeat").map_err(wrong)?,
+            repeat: config.flag("repeat").map_err(DriverError::from)?,
         }))
     }
 }
@@ -197,9 +192,7 @@ mod tests {
             )
             .with("repeat", ParamValue::Bool(repeat));
         let driver = driver();
-        let resolved = config
-            .resolve(&driver.descriptor().config)
-            .map_err(|e| DriverError::Config(e.to_string()))?;
+        let resolved = config.resolve(&driver.descriptor().config)?;
         driver.open(&resolved)
     }
 

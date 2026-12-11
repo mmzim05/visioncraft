@@ -141,9 +141,7 @@ impl CameraDriver for Driver {
     }
 
     fn open(&self, config: &Params) -> Result<Box<dyn Camera>, DriverError> {
-        let text = config
-            .text("address")
-            .map_err(|error| DriverError::Config(error.to_string()))?;
+        let text = config.text("address")?;
         let address: Ipv4Addr = text
             .trim()
             .parse()

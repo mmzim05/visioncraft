@@ -280,9 +280,7 @@ impl ProtocolDriver for Driver {
     }
 
     fn open(&self, config: &Params) -> Result<Box<dyn Link>, DriverError> {
-        let listen = config
-            .text("listen")
-            .map_err(|error| DriverError::Config(error.to_string()))?;
+        let listen = config.text("listen")?;
         let low_word_first = matches!(
             config.get("word_order"),
             Some(ParamValue::Choice(order)) if order == WORD_ORDERS[1]

@@ -439,7 +439,7 @@ impl ProtocolDriver for Driver {
             config
                 .text(name)
                 .map(str::to_owned)
-                .map_err(|error| DriverError::Config(error.to_string()))
+                .map_err(DriverError::from)
         };
         let options = Options {
             listen: text("listen")?,

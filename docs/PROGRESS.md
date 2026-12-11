@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-10 (standards pass, board synced).
+Last updated: 2026-12-11 (night session: node editor, panes, preferences, GPU required).
 
 ## How to check the tree
 
@@ -981,6 +981,19 @@ first, physical cameras and PLCs last.)
   or `Eq` (OPC UA, minisign). User decision: a GPU is required, CPU tools stay as the test
   reference (DESIGN.md, #94).
 - 2026-12-10: `vision-ops` renamed `vision-toolkit` (#97): one crate, not split, so tools stay portable. Older log lines use the new name.
+- 2026-12-10 night (the user was away; decisions to dispute are comments on #112): node editor
+  outlines and a click anywhere on a node selects it (#98); wheel zoom and middle-button pan through
+  a vendored, patched egui-snarl in `third_party/` (#99, `PATCHES.md`); controls table and the
+  Edit > Settings and Preferences pages (#102, #107); Omarchy themes are copied once, not followed
+  (#100); test pictures are set on the Acquire node (#101), with a film strip pane (#104); the image
+  pane shows the selected node's image, with a pin (#103); every pane keeps a tab bar and View >
+  Panes switches them (#105, #106); node editor backgrounds and snapping (#108); the tag table is a
+  spreadsheet-like table (#110); "New tag of this type" on outputs (#111); a wire let go on the
+  canvas offers the tools that fit it (#16); `parking_lot` replaces the poisoned-lock recovery; a GPU
+  is required and the CPU code of the pixel tools is test-only (#94); drivers have one entry
+  (`visiondrivers`, `scripts/new-driver.sh`, #92); #95 clones removed (ParamSpec constructors, edge
+  tools, pattern match tools, GPU pose scan and score, `testserver`). Not started: wire anchors
+  (#109, needs a design decision), the spreadsheet editor (#82, last by the user's order).
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

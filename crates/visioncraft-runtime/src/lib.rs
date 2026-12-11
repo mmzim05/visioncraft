@@ -55,7 +55,8 @@ pub struct Settings {
     /// Whether a manual scan may run while the runtime is deactivated.
     #[serde(default = "yes")]
     pub manual_scans_while_deactivated: bool,
-    /// `"fastest"` (the default), `"software"` or `"off"`.
+    /// `"fastest"` (the default) or `"software"`. A runtime needs a GPU: with none it does not
+    /// start.
     #[serde(default)]
     pub gpu: Gpu,
     /// How many megabytes of images a scan may keep on the GPU between nodes (default 512). Beyond
@@ -98,8 +99,6 @@ pub enum Gpu {
     Fastest,
     /// The software adapter.
     Software,
-    /// No GPU.
-    Off,
 }
 
 fn default_listen() -> SocketAddr {
@@ -168,7 +167,6 @@ impl Settings {
         config.gpu = match self.gpu {
             Gpu::Fastest => GpuChoice::Fastest,
             Gpu::Software => GpuChoice::Software,
-            Gpu::Off => GpuChoice::Off,
         };
         config.device_budget = self.gpu_cache_mb * 1024 * 1024;
         config.log_dir.clone_from(&self.log_dir);

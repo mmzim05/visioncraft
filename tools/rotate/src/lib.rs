@@ -2,12 +2,15 @@
 
 use std::sync::Arc;
 
+#[cfg(test)]
 use image::imageops::{flip_horizontal, flip_vertical, rotate90, rotate180, rotate270};
 use tool_api::{
-    Descriptor, Environment, FnTool, Layout, ParamSpec, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
 };
+#[cfg(test)]
+use tool_api::{Layout, Value};
 use vision_gpu::Gpu;
+#[cfg(test)]
 use vision_toolkit::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 
 /// The tool id.
@@ -40,6 +43,7 @@ fn descriptor() -> Descriptor {
     }
 }
 
+#[cfg(test)]
 macro_rules! orient {
     ($image:expr, $degrees:expr, $flip:expr) => {{
         let turned = match $degrees {
@@ -56,19 +60,7 @@ macro_rules! orient {
     }};
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs, params)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let degrees = match params.text("rotate")? {
@@ -89,6 +81,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let source = inputs.image("image")?;
     let (degrees, flip) = (params.text("rotate")?, params.text("flip")?);

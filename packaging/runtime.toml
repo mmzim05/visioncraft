@@ -13,7 +13,8 @@ names = ["localhost", "127.0.0.1"]
 # "deactivated" (the default) or "activated": the state after boot.
 boot_state = "deactivated"
 
-# "fastest" (the default), "software" or "off".
+# "fastest" (the default) or "software". The runtime needs a GPU (or the software adapter,
+# lavapipe) and does not start without one.
 gpu = "fastest"
 
 # Megabytes of images a scan may keep on the GPU between nodes (16 to 65536, default 512). A

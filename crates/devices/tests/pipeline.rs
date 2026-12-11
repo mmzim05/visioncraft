@@ -73,7 +73,9 @@ fn a_folder_camera_drives_a_program_scan_by_scan() -> TestResult {
             ),
         },
     )]);
-    let devices = Devices::open(&drivers, &cameras);
+    // The tools run on the GPU: the software adapter, the same on every machine.
+    let gpu = vision_gpu::Gpu::new(vision_gpu::Preference::Software)?;
+    let devices = Devices::open(&drivers, &cameras).with_accelerator(std::sync::Arc::new(gpu));
 
     let mut tools = Registry::new();
     for tool in [

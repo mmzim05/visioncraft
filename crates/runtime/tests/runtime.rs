@@ -157,7 +157,7 @@ fn a_deployed_program_runs_scan_by_scan_and_writes_its_tag() -> TestResult {
     let (job, tag) = program();
     let id = deploy(&runtime, &job, true)?;
     assert_eq!(runtime.active_program(), Some(id));
-    assert!(runtime.has_gpu());
+    assert!(!runtime.gpu_name().is_empty());
     assert!(
         runtime.kernels_prepared(),
         "the kernels come from the package"
@@ -266,19 +266,6 @@ fn a_new_program_replaces_the_old_one_between_scans_and_bad_programs_are_refused
     runtime.set_tag(tag, Value::integer(IntKind::DInt, 7)?)?;
     assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 7).ok());
     assert!(runtime.set_tag(tag, Value::Bool(true)).is_err());
-    let _ = std::fs::remove_dir_all(&folder);
-    Ok(())
-}
-
-#[test]
-fn a_runtime_without_a_gpu_still_runs_on_the_cpu() -> TestResult {
-    let folder = recording("cpu")?;
-    let runtime = runtime(&folder, "cpu", GpuChoice::Off)?;
-    assert!(!runtime.has_gpu());
-    let (job, tag) = program();
-    deploy(&runtime, &job, false)?;
-    runtime.scan_now()?;
-    assert_eq!(runtime.tag(&tag), Value::integer(IntKind::DInt, 1).ok());
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
@@ -449,26 +436,9 @@ fn a_plc_over_modbus_starts_a_scan_with_a_coil_and_reads_the_result() -> TestRes
     let folder = recording("modbus")?;
     let data_dir = std::env::temp_dir().join(format!("runtime-data-modbus-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data_dir);
-    // A free port: bind to 0, note it, let go.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
     let mut drivers = DriverRegistry::new();
     drivers.register(driver_file_camera::driver())?;
     drivers.register_protocol(driver_modbus_tcp::driver())?;
-    let mut config = RuntimeConfig::new(data_dir);
-    config.gpu = GpuChoice::Software;
-    config.cameras = BTreeMap::from([(
-        "cam".to_owned(),
-        CameraConfig {
-            driver: driver_file_camera::ID.to_owned(),
-            version: 1,
-            config: Params::new().with(
-                "path",
-                ParamValue::Text(folder.to_string_lossy().into_owned()),
-            ),
-        },
-    )]);
     let address = |area: &str, number: i64| {
         Params::new()
             .with("area", ParamValue::Choice(area.to_owned()))
@@ -479,19 +449,52 @@ fn a_plc_over_modbus_starts_a_scan_with_a_coil_and_reads_the_result() -> TestRes
         address: address(area, number),
         writable,
     };
-    config.protocols = vec![ProtocolConfig {
-        driver: driver_modbus_tcp::ID.to_owned(),
-        version: 1,
-        config: Params::new().with("listen", ParamValue::Text(format!("127.0.0.1:{port}"))),
-        mappings: vec![
-            mapping("Squares", "holding register", 0, false),
-            mapping("Go", "coil", 0, true),
-            mapping("System/Heartbeat", "discrete input", 0, false),
-            // A tag the program does not have is reported, not fatal.
-            mapping("Missing", "holding register", 9, false),
-        ],
-    }];
-    let runtime = Runtime::open(config, tools()?, &drivers)?;
+    let config_on = |port: u16| {
+        let mut config = RuntimeConfig::new(data_dir.clone());
+        config.gpu = GpuChoice::Software;
+        config.cameras = BTreeMap::from([(
+            "cam".to_owned(),
+            CameraConfig {
+                driver: driver_file_camera::ID.to_owned(),
+                version: 1,
+                config: Params::new().with(
+                    "path",
+                    ParamValue::Text(folder.to_string_lossy().into_owned()),
+                ),
+            },
+        )]);
+        config.protocols = vec![ProtocolConfig {
+            driver: driver_modbus_tcp::ID.to_owned(),
+            version: 1,
+            config: Params::new().with("listen", ParamValue::Text(format!("127.0.0.1:{port}"))),
+            mappings: vec![
+                mapping("Squares", "holding register", 0, false),
+                mapping("Go", "coil", 0, true),
+                mapping("System/Heartbeat", "discrete input", 0, false),
+                // A tag the program does not have is reported, not fatal.
+                mapping("Missing", "holding register", 9, false),
+            ],
+        }];
+        config
+    };
+    // A free port: bind to 0, note it, let go. Another test may take it before the server does
+    // (all tests of a run ask for free ports at once), so a server that did not start is tried
+    // again on a new port.
+    let mut tries = 0;
+    let (runtime, port) = loop {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port();
+        let runtime = Runtime::open(config_on(port), tools()?, &drivers)?;
+        let (statuses, _) = runtime.links();
+        let listening = statuses
+            .iter()
+            .all(|(_, status)| *status == driver_api::DeviceStatus::Connected);
+        tries += 1;
+        if listening || tries == 5 {
+            break (runtime, port);
+        }
+    };
     let (mut job, tag) = program();
     let go = Tag {
         id: TagId::new(),
@@ -627,7 +630,7 @@ fn after_a_crash_the_runtime_boots_deactivated_until_the_reports_are_acknowledge
     let data_dir = std::env::temp_dir().join(format!("runtime-data-crash-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data_dir);
     let mut config = RuntimeConfig::new(data_dir.clone());
-    config.gpu = GpuChoice::Off;
+    config.gpu = GpuChoice::Software;
     config.boot_state = State::Activated;
     // A clean start follows the boot state.
     let runtime = Runtime::open(config.clone(), tools()?, &DriverRegistry::new())?;
@@ -760,7 +763,7 @@ fn a_manual_scan_stops_at_breakpoints_and_steps_and_an_activated_runtime_never_w
 #[test]
 fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestResult {
     let folder = recording("script")?;
-    let runtime = runtime(&folder, "script", GpuChoice::Off)?;
+    let runtime = runtime(&folder, "script", GpuChoice::Software)?;
     let mut job = Job::new("script");
     let tag = Tag {
         id: TagId::new(),
@@ -824,7 +827,7 @@ fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestRes
 #[test]
 fn a_log_node_writes_to_the_log_folder_of_the_runtime_and_nowhere_else() -> TestResult {
     let folder = recording("log")?;
-    let runtime = runtime(&folder, "log", GpuChoice::Off)?;
+    let runtime = runtime(&folder, "log", GpuChoice::Software)?;
     let log_file = |name: &str| {
         std::env::temp_dir()
             .join(format!("runtime-data-log-{}", std::process::id()))

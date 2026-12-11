@@ -90,7 +90,9 @@ impl From<RuntimeError> for ApiError {
             | RuntimeError::Tag(_)
             | RuntimeError::Kernels(_) => StatusCode::UNPROCESSABLE_ENTITY,
             RuntimeError::Package(_) => StatusCode::BAD_REQUEST,
-            RuntimeError::Stopped | RuntimeError::Thread(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            RuntimeError::Stopped | RuntimeError::Thread(_) | RuntimeError::NoGpu(_) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
         };
         Self(status, error.to_string())
     }
@@ -258,7 +260,7 @@ async fn status(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_
         "state": state_name(runtime.state()),
         "fault": runtime.fault(),
         "program": runtime.active_program().map(|id| id.to_string()),
-        "gpu": runtime.has_gpu(),
+        "gpu": runtime.gpu_name(),
         "kernels_prepared": runtime.kernels_prepared(),
         "version": env!("CARGO_PKG_VERSION"),
     })))

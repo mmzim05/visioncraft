@@ -555,7 +555,7 @@ impl Runtimes {
                 .program
                 .as_deref()
                 .map_or("none", |id| &id[..id.len().min(12)]),
-            if status.gpu { "yes" } else { "no" },
+            status.gpu,
             status.version
         ));
         if let Some(fault) = &status.fault {

@@ -230,7 +230,9 @@ first, and it must be very fast.
   (threaded with `rayon`) are kept only as the reference that tests compare the GPU result
   against, to catch kernel bugs. They are not a fallback and are not used in production. The
   edge tools stay on the CPU for now; time studies decide later whether they move to the GPU.
-  Until #94 is done the code still has the old fallback and the setting that forces the CPU.
+  In the code: `Runtime::open` fails with `NoGpu` when there is no adapter; the pixel tools get
+  their `run` from `vision_gpu::gpu_run!`, whose CPU function exists only under `cfg(test)` and
+  only runs when a test gives the tool no GPU. A GPU error is the tool's error.
 - **Images stay on the GPU between nodes.** An image that a GPU tool produces and another
   GPU tool consumes is never copied back to the CPU. Only numbers, overlays and the images a
   viewer or preview shows are read back, and only when asked for. A CPU-only tool that

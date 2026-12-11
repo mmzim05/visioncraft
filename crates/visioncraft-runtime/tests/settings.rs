@@ -25,7 +25,7 @@ fn a_full_file_with_a_folder_camera_opens_a_runtime() -> Result<(), Box<dyn std:
 data_dir = "{}"
 listen = "127.0.0.1:9443"
 boot_state = "activated"
-gpu = "off"
+gpu = "software"
 
 [cameras.cam]
 driver = "vision.file-camera"

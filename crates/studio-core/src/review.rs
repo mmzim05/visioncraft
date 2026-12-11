@@ -103,7 +103,7 @@ mod tests {
             state: "deactivated".to_owned(),
             fault: fault.map(str::to_owned),
             program: None,
-            gpu: true,
+            gpu: "Test GPU".to_owned(),
             kernels_prepared: true,
             version: version.to_owned(),
         }

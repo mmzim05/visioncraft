@@ -23,6 +23,7 @@ mod resize;
 mod shape;
 #[doc(hidden)]
 pub mod testing;
+mod tool_run;
 
 pub use blobs::BlobStats;
 pub use context::{Gpu, Preference};
@@ -34,3 +35,4 @@ pub use kernels::{BUNDLE_PATH, KernelBundle};
 pub use profile::GpuProfiler;
 pub use resize::ResizeFilter;
 pub use shape::match_shape;
+pub use tool_run::no_gpu;

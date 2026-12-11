@@ -43,5 +43,8 @@ tool-threshold = { path = "../../tools/threshold" }
 tool-transform = { path = "../../tools/transform" }
 tool-api.workspace = true
 
+[dev-dependencies]
+vision-gpu = { workspace = true, features = ["compile"] }
+
 [lints]
 workspace = true

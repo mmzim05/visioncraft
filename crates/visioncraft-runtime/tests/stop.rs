@@ -15,7 +15,7 @@ fn sigterm_stops_the_runtime_with_success() -> Result<(), Box<dyn std::error::Er
     std::fs::write(
         &settings,
         format!(
-            "data_dir = \"{}\"\nlisten = \"127.0.0.1:{port}\"\ngpu = \"off\"\n",
+            "data_dir = \"{}\"\nlisten = \"127.0.0.1:{port}\"\ngpu = \"software\"\n",
             data.display()
         ),
     )?;

@@ -2,11 +2,16 @@
 
 use std::sync::Arc;
 
+#[cfg(test)]
+use tool_api::Image;
+#[cfg(test)]
+use tool_api::Value;
 use tool_api::{
-    Descriptor, Environment, FnTool, Image, Layout, ParamSpec, Params, PortSpec, PortType,
-    SampleType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, Layout, ParamSpec, Params, PortSpec, PortType, SampleType, Tool, ToolError,
+    ToolOutput, Values,
 };
 use vision_gpu::Gpu;
+#[cfg(test)]
 use vision_toolkit::to_unit;
 
 /// The tool id.
@@ -45,6 +50,7 @@ fn descriptor() -> Descriptor {
 }
 
 /// Red, green, blue and alpha of every pixel, from 0.0 to 1.0.
+#[cfg(test)]
 fn pixels(image: &Image) -> Vec<[f32; 4]> {
     let unit = to_unit(image);
     match image.format().layout() {
@@ -64,19 +70,7 @@ fn pixels(image: &Image) -> Vec<[f32; 4]> {
     }
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs, params)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let layout = match params.text("layout")? {
@@ -98,6 +92,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let source = inputs.image("image")?;
     let layout = match params.text("layout")? {

@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, ParamSpec, Params, PortSpec, PortType, SheetCell,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, IntKind, ParamSpec, Params, PortSpec, PortType, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
+#[cfg(test)]
 use vision_toolkit::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -67,6 +68,7 @@ fn descriptor() -> Descriptor {
 }
 
 /// The smallest and largest value within `radius` pixels of every pixel (a square window).
+#[cfg(test)]
 fn envelope(data: &[u8], width: usize, height: usize, radius: usize) -> (Vec<u8>, Vec<u8>) {
     let mut low = vec![0u8; data.len()];
     let mut high = vec![0u8; data.len()];
@@ -87,19 +89,7 @@ fn envelope(data: &[u8], width: usize, height: usize, radius: usize) -> (Vec<u8>
     (low, high)
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs, params)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let image = gpu.to_gray(&gpu.input(inputs, "image")?)?;
@@ -137,6 +127,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let image = to_gray8(inputs.image("image")?)?;
     let golden = to_gray8(inputs.image("golden")?)?;

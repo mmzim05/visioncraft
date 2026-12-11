@@ -21,7 +21,7 @@ fn start(name: &str) -> Result<Server, Box<dyn Error>> {
     let base = std::env::temp_dir().join(format!("client-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let mut config = RuntimeConfig::new(base.join("data"));
-    config.gpu = GpuChoice::Off;
+    config.gpu = GpuChoice::Software;
     let mut drivers = driver_api::DriverRegistry::new();
     drivers.register(driver_file_camera::driver())?;
     drivers.register_protocol(driver_modbus_tcp::driver())?;

@@ -2,13 +2,17 @@
 
 use std::sync::Arc;
 
+#[cfg(test)]
 use imageproc::gradients::sobel_gradients;
+#[cfg(test)]
+use tool_api::Value;
 use tool_api::{
-    Descriptor, Environment, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput,
-    Value, Values,
+    Descriptor, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
 };
+#[cfg(test)]
 use tool_api::{Image, Layout};
 use vision_gpu::Gpu;
+#[cfg(test)]
 use vision_toolkit::to_gray8;
 
 /// The tool id.
@@ -33,21 +37,9 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (another sample type, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
-fn run_on_gpu(gpu: &Gpu, inputs: &Values) -> Result<ToolOutput, ToolError> {
+fn run_on_gpu(gpu: &Gpu, inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
     let gray = gpu.to_gray(&gpu.input(inputs, "image")?)?;
     Ok(ToolOutput {
         values: Values::new().with("image", Gpu::value(gpu.sobel_magnitude(&gray)?)),
@@ -55,6 +47,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values) -> Result<ToolOutput, ToolError> {
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, _: &Params) -> Result<ToolOutput, ToolError> {
     let gray = to_gray8(inputs.image("image")?)?;
     let gradients = sobel_gradients(&gray);

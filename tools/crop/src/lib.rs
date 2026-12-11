@@ -5,9 +5,11 @@ use std::sync::Arc;
 use vision_gpu::Gpu;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, Image, ParamSpec, Params, Point, PortSpec, PortType, Rect,
-    Region, Samples, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, Point, PortSpec, PortType, Rect, Region, SheetCell,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
+#[cfg(test)]
+use tool_api::{Image, Samples};
 
 /// The tool id.
 pub const ID: &str = "vision.crop";
@@ -45,6 +47,7 @@ fn descriptor() -> Descriptor {
 }
 
 /// Copies a window out of a buffer of `channels` samples per pixel.
+#[cfg(test)]
 fn window<T: Copy>(
     data: &[T],
     width: usize,
@@ -78,19 +81,7 @@ fn bounds(size: (u32, u32), params: &Params) -> Result<(usize, usize, usize, usi
     Ok((x0, y0, w, h))
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs, params)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let (x0, y0, w, h) = bounds(inputs.image_size("image")?, params)?;
@@ -109,6 +100,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let image = inputs.image("image")?;
     let (x0, y0, w, h) = bounds((image.width(), image.height()), params)?;

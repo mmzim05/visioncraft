@@ -43,9 +43,7 @@ pub enum State {
 /// Which GPU the runtime uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuChoice {
-    /// No GPU: every tool runs its CPU code. Only for a machine that has no GPU.
-    Off,
-    /// The fastest adapter there is. When there is none, the runtime runs without a GPU.
+    /// The fastest adapter there is. A runtime needs one: without any, it does not start.
     Fastest,
     /// The software adapter, slow but the same everywhere: for tests.
     Software,
@@ -109,6 +107,10 @@ pub enum RuntimeError {
     /// No program in the store has this name.
     #[error("the runtime has no program named '{0}'")]
     NoSuchProgram(String),
+    /// There is no usable GPU. VisionCraft needs one (a real adapter, or the software adapter
+    /// lavapipe), so the runtime does not start.
+    #[error("no usable GPU: {0}")]
+    NoGpu(#[source] vision_gpu::GpuError),
     /// The kernels of the package could not be made ready.
     #[error("GPU kernels: {0}")]
     Kernels(#[from] vision_gpu::GpuError),
@@ -233,7 +235,7 @@ pub struct Runtime {
     config: RuntimeConfig,
     store: Store,
     tools: Arc<Registry>,
-    gpu: Option<Gpu>,
+    gpu: Gpu,
     shared: Arc<Mutex<Shared>>,
     links: Arc<Mutex<Links>>,
     debugger: Arc<Debugger>,
@@ -258,11 +260,11 @@ impl Runtime {
         drivers: &DriverRegistry,
     ) -> Result<Self, RuntimeError> {
         let store = Store::open(&config.data_dir.join("packages"))?;
-        let gpu = match config.gpu {
-            GpuChoice::Off => None,
-            GpuChoice::Fastest => Gpu::new(Preference::Fastest).ok(),
-            GpuChoice::Software => Gpu::new(Preference::Software).ok(),
-        };
+        let gpu = Gpu::new(match config.gpu {
+            GpuChoice::Fastest => Preference::Fastest,
+            GpuChoice::Software => Preference::Software,
+        })
+        .map_err(RuntimeError::NoGpu)?;
         // The devices a user set through the API (saved in the data folder) win over the ones in
         // the start-up configuration, which only say where to begin.
         let devices_config = load_devices(&config.data_dir).unwrap_or_else(|| DevicesConfig {
@@ -272,7 +274,7 @@ impl Runtime {
         let devices = Arc::new(Mutex::new(open_devices(
             drivers,
             &devices_config.cameras,
-            gpu.as_ref(),
+            &gpu,
             log_root(&config),
         )));
         let links = Arc::new(Mutex::new(Links::open(drivers, &devices_config.protocols)));
@@ -440,7 +442,7 @@ impl Runtime {
         *self.devices.lock() = open_devices(
             &self.drivers,
             &wanted.cameras,
-            self.gpu.as_ref(),
+            &self.gpu,
             log_root(&self.config),
         );
         *self.links.lock() = Links::open(&self.drivers, &wanted.protocols);
@@ -474,10 +476,10 @@ impl Runtime {
         &self.store
     }
 
-    /// Whether the runtime has a GPU.
+    /// The name of the GPU the runtime runs on.
     #[must_use]
-    pub const fn has_gpu(&self) -> bool {
-        self.gpu.is_some()
+    pub fn gpu_name(&self) -> &str {
+        self.gpu.adapter_name()
     }
 
     /// The runtime's state.
@@ -526,7 +528,7 @@ impl Runtime {
             return Err(RuntimeError::Program(problems));
         }
         let mut prepared = false;
-        if let (Some(gpu), Some(hash)) = (&self.gpu, manifest.files.get(BUNDLE_PATH)) {
+        if let (gpu, Some(hash)) = (&self.gpu, manifest.files.get(BUNDLE_PATH)) {
             let bundle = KernelBundle::from_bytes(&self.store.get(hash)?)?;
             gpu.load_kernels(bundle);
             gpu.prepare()?;
@@ -658,14 +660,14 @@ fn log_root(config: &RuntimeConfig) -> LogRoot {
 fn open_devices(
     drivers: &DriverRegistry,
     cameras: &BTreeMap<String, CameraConfig>,
-    gpu: Option<&Gpu>,
+    gpu: &Gpu,
     logs: LogRoot,
 ) -> Arc<Devices> {
-    let devices = Devices::open(drivers, cameras).with_log_root(logs);
-    Arc::new(match gpu {
-        Some(gpu) => devices.with_accelerator(Arc::new(gpu.clone())),
-        None => devices,
-    })
+    Arc::new(
+        Devices::open(drivers, cameras)
+            .with_log_root(logs)
+            .with_accelerator(Arc::new(gpu.clone())),
+    )
 }
 
 /// The file where the devices a user set are kept.

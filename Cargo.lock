@@ -1577,6 +1577,7 @@ dependencies = [
  "tool-api",
  "tool-blob",
  "tool-threshold",
+ "vision-gpu",
  "visioncore",
 ]
 
@@ -7224,6 +7225,7 @@ dependencies = [
  "tool-sobel",
  "tool-threshold",
  "tool-transform",
+ "vision-gpu",
 ]
 
 [[package]]

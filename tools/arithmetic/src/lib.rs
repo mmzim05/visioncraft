@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 
+#[cfg(test)]
+use tool_api::Value;
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
-    ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
 };
 use vision_gpu::Gpu;
+#[cfg(test)]
 use vision_toolkit::{from_gray8, to_gray8};
 
 /// The tool id.
@@ -47,19 +49,7 @@ fn descriptor() -> Descriptor {
     }
 }
 
-fn run(
-    inputs: &Values,
-    params: &Params,
-    environment: &dyn Environment,
-) -> Result<ToolOutput, ToolError> {
-    // The GPU first; anything it cannot do (another pixel format, a lost device) runs on the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && let Ok(output) = run_on_gpu(gpu, inputs, params)
-    {
-        return Ok(output);
-    }
-    run_on_cpu(inputs, params)
-}
+vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let a = gpu.to_gray(&gpu.input(inputs, "a")?)?;
@@ -71,6 +61,7 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
     })
 }
 
+#[cfg(test)]
 fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let a = to_gray8(inputs.image("a")?)?;
     let b = to_gray8(inputs.image("b")?)?;

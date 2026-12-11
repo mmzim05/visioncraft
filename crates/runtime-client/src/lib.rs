@@ -173,8 +173,8 @@ pub struct Status {
     pub fault: Option<String>,
     /// The active program's package id.
     pub program: Option<String>,
-    /// Whether the runtime has a GPU.
-    pub gpu: bool,
+    /// The name of the GPU the runtime runs on.
+    pub gpu: String,
     /// Whether the GPU kernels were made ready.
     pub kernels_prepared: bool,
     /// The runtime's version.

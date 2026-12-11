@@ -8,6 +8,7 @@ mod correlate;
 mod edges;
 mod geometry;
 mod histogram;
+mod locate;
 mod mask;
 mod pose;
 mod shape;
@@ -23,6 +24,10 @@ pub use edges::{
 };
 pub use geometry::{fit_affine, fit_circle, fit_ellipse, fit_line, robust_circle, robust_line};
 pub use histogram::{equalize_lut, otsu_from_histogram};
+pub use locate::{
+    Area, locate_head_params, locate_inputs, locate_output, locate_outputs, locate_pose_params,
+    range, search_area,
+};
 pub use mask::Mask;
 pub use pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
 pub use shape::{

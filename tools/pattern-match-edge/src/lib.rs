@@ -5,12 +5,18 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamSpec,
-    Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
+    Descriptor, Environment, FnTool, ParamSpec, Params, SheetCell, Tool, ToolError, ToolOutput,
     Values,
 };
+#[cfg(test)]
+use tool_api::{Point, Rect, Region, Value};
 use vision_gpu::Gpu;
-use vision_toolkit::{Sense, ShapeMatch, ShapeSearch, match_shape, to_gray8};
+#[cfg(test)]
+use vision_toolkit::match_shape;
+use vision_toolkit::{
+    Area, Sense, ShapeMatch, ShapeSearch, locate_head_params, locate_inputs, locate_output,
+    locate_outputs, locate_pose_params, range, search_area, to_gray8,
+};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match-edge";
@@ -34,51 +40,35 @@ fn descriptor() -> Descriptor {
         ]
         .map(str::to_owned)
         .to_vec(),
-        inputs: vec![
-            PortSpec::required("image", PortType::Image),
-            PortSpec::required("template", PortType::Image),
-            PortSpec::optional("region", PortType::Region),
-        ],
-        outputs: vec![
-            PortSpec::required("found", PortType::Bool),
-            PortSpec::optional("position", PortType::Point),
-            PortSpec::optional("angle", PortType::LReal),
-            PortSpec::optional("scale", PortType::LReal),
-            PortSpec::optional("score", PortType::LReal),
-            PortSpec::required("positions", PortType::List(Box::new(PortType::Point))),
-            PortSpec::required("angles", PortType::List(Box::new(PortType::LReal))),
-            PortSpec::required("scores", PortType::List(Box::new(PortType::LReal))),
-            PortSpec::required("count", PortType::Integer(IntKind::DInt)),
-        ],
-        params: vec![
-            ParamSpec::number("min_score", "Smallest score (0 to 1)", 0.0, 1.0, 0.7),
-            ParamSpec::integer("max_matches", "Most matches", 1, 1000, 1),
-            ParamSpec::number(
-                "contrast",
-                "Smallest edge contrast (gray levels)",
-                1.0,
-                255.0,
-                12.0,
-            ),
-            ParamSpec::number(
-                "scene_contrast",
-                "Smallest edge contrast in the picture (0 = same)",
-                0.0,
-                255.0,
-                0.0,
-            ),
-            ParamSpec::number(
-                "angle_min",
-                "Smallest angle (degrees)",
-                -180.0,
-                180.0,
-                -15.0,
-            ),
-            ParamSpec::number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 15.0),
-            ParamSpec::number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
-            ParamSpec::number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
-            ParamSpec::choice("polarity", "Edge direction", &["same", "either"], "same"),
-        ],
+        inputs: locate_inputs(),
+        outputs: locate_outputs(),
+        params: [
+            locate_head_params(0.7),
+            vec![
+                ParamSpec::number(
+                    "contrast",
+                    "Smallest edge contrast (gray levels)",
+                    1.0,
+                    255.0,
+                    12.0,
+                ),
+                ParamSpec::number(
+                    "scene_contrast",
+                    "Smallest edge contrast in the picture (0 = same)",
+                    0.0,
+                    255.0,
+                    0.0,
+                ),
+            ],
+            locate_pose_params((-15.0, 15.0)),
+            vec![ParamSpec::choice(
+                "polarity",
+                "Edge direction",
+                &["same", "either"],
+                "same",
+            )],
+        ]
+        .concat(),
         sheet: vec![
             SheetCell {
                 output: "found".to_owned(),
@@ -114,24 +104,7 @@ fn descriptor() -> Descriptor {
     }
 }
 
-/// The part of the image to search, as a pixel box (left, top, right, bottom).
-fn search_box((width, height): (u32, u32), region: Option<&Region>) -> (u32, u32, u32, u32) {
-    let Some(region) = region else {
-        return (0, 0, width, height);
-    };
-    let (low, high) = region.bounds();
-    let clamp = |value: f64, max: u32| value.clamp(0.0, f64::from(max)) as u32;
-    (
-        clamp(low.x.floor(), width),
-        clamp(low.y.floor(), height),
-        clamp(high.x.ceil(), width),
-        clamp(high.y.ceil(), height),
-    )
-}
-
-/// The search area of the image: its left and top edge and its size.
-type Area = (u32, u32, u32, u32);
-
+#[cfg(test)]
 fn find_on_cpu(
     inputs: &Values,
     area: Area,
@@ -151,25 +124,8 @@ fn find_on_gpu(
     template: &GrayImage,
     search: &ShapeSearch,
 ) -> Result<Vec<ShapeMatch>, ToolError> {
-    let image = gpu.input(inputs, "image")?;
-    let (left, top, width, height) = area;
-    let part = if (left, top, width, height) == (0, 0, image.width(), image.height()) {
-        image
-    } else {
-        gpu.crop(&image, left, top, width, height)?
-    };
+    let part = gpu.input_area(inputs, "image", area)?;
     Ok(vision_gpu::match_shape(gpu, &part, template, search)?)
-}
-
-fn range(params: &Params, low: &str, high: &str) -> Result<(f64, f64), ToolError> {
-    let (first, second) = (params.number(low)?, params.number(high)?);
-    if first > second {
-        return Err(ToolError::InvalidParam {
-            name: low.to_owned(),
-            reason: format!("must not be larger than {high}"),
-        });
-    }
-    Ok((first, second))
 }
 
 fn run(
@@ -178,19 +134,15 @@ fn run(
     environment: &dyn Environment,
 ) -> Result<ToolOutput, ToolError> {
     let template = to_gray8(inputs.image("template")?)?;
-    let (left, top, right, bottom) =
-        search_box(inputs.image_size("image")?, inputs.opt_region("region")?);
-    let (width, height) = (template.width(), template.height());
-    if right.saturating_sub(left) < width || bottom.saturating_sub(top) < height {
-        return Err(ToolError::Failed(
-            "the search area is smaller than the template".to_owned(),
-        ));
-    }
-    let area = (left, top, right - left, bottom - top);
+    let area = search_area(
+        inputs.image_size("image")?,
+        inputs.opt_region("region")?,
+        template.dimensions(),
+    )?;
     let search = ShapeSearch {
         min_score: params.number("min_score")?,
         max_matches: usize::try_from(params.integer("max_matches")?).unwrap_or(1),
-        gap: f64::from(width.min(height)) / 2.0,
+        gap: f64::from(template.width().min(template.height())) / 2.0,
         contrast: params.number("contrast")?,
         scene_contrast: params.number("scene_contrast")?,
         angle_range: range(params, "angle_min", "angle_max")?,
@@ -200,57 +152,19 @@ fn run(
             _ => Sense::Same,
         },
     };
-    // The GPU first. A GPU that fails (a lost device, an image too big for it) falls back to
-    // the CPU, which gives the same answer.
-    let found: Vec<ShapeMatch> = match Gpu::from_environment(environment) {
-        Some(gpu) => find_on_gpu(gpu, inputs, area, &template, &search)
-            .or_else(|_| find_on_cpu(inputs, area, &template, &search))?,
+    let found = match Gpu::from_environment(environment) {
+        Some(gpu) => find_on_gpu(gpu, inputs, area, &template, &search)?,
+        // Only a test has no GPU: it runs the CPU version the GPU result is compared with.
+        #[cfg(test)]
         None => find_on_cpu(inputs, area, &template, &search)?,
-    }
-    .into_iter()
-    .map(|hit| ShapeMatch {
-        x: hit.x + f64::from(left),
-        y: hit.y + f64::from(top),
-        ..hit
-    })
-    .collect();
-    let positions: Vec<Point> = found.iter().map(|hit| Point::new(hit.x, hit.y)).collect();
-    let numbers = |pick: fn(&ShapeMatch) -> f64| -> Value {
-        Value::list(
-            PortType::LReal,
-            found.iter().map(|hit| Value::LReal(pick(hit))).collect(),
-        )
+        #[cfg(not(test))]
+        None => return Err(vision_gpu::no_gpu()),
     };
-    let overlay = found
-        .iter()
-        .map(|hit| {
-            OverlayItem::new(
-                OverlayRole::Found,
-                OverlayShape::Region(Region::Rect(Rect {
-                    center: Point::new(hit.x, hit.y),
-                    width: f64::from(width) * hit.scale,
-                    height: f64::from(height) * hit.scale,
-                    angle_deg: hit.angle_deg,
-                })),
-            )
-        })
-        .collect();
-    let mut values = Values::new()
-        .with("found", Value::Bool(!found.is_empty()))
-        .with("positions", Value::points(&positions))
-        .with("angles", numbers(|hit| hit.angle_deg))
-        .with("scores", numbers(|hit| hit.score))
-        .with(
-            "count",
-            Value::integer(IntKind::DInt, i128::try_from(found.len()).unwrap_or(0))?,
-        );
-    if let Some(best) = found.first() {
-        values.insert("position", Value::Point(Point::new(best.x, best.y)));
-        values.insert("angle", Value::LReal(best.angle_deg));
-        values.insert("scale", Value::LReal(best.scale));
-        values.insert("score", Value::LReal(best.score));
-    }
-    Ok(ToolOutput { values, overlay })
+    locate_output(
+        found.into_iter().map(Into::into).collect(),
+        area,
+        template.dimensions(),
+    )
 }
 
 /// The tool, ready to register.

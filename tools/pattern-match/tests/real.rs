@@ -4,8 +4,9 @@
 
 use std::error::Error;
 
-use tool_api::{Image, Layout, ParamValue, Params, Point, Value, Values, execute};
+use tool_api::{Image, Layout, ParamValue, Params, Point, Value, Values, execute_in};
 use tool_pattern_match::tool;
+use vision_gpu::GpuOnly;
 
 /// The coin in the middle of `coins.jpg`, 160 pixels square, from the picture at 640 pixels wide.
 fn coin_template() -> (usize, Vec<u8>) {
@@ -35,7 +36,12 @@ fn run(
     let inputs = Values::new()
         .with("image", Value::Image(image))
         .with("template", Value::Image(template));
-    Ok(execute(tool().as_ref(), &inputs, &extra)?)
+    Ok(execute_in(
+        tool().as_ref(),
+        &inputs,
+        &extra,
+        &GpuOnly::software()?,
+    )?)
 }
 
 #[test]

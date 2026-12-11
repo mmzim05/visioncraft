@@ -121,6 +121,25 @@ impl Gpu {
         Ok(self.upload(inputs.image(name)?)?)
     }
 
+    /// The part of the image input `name` inside `area` (left, top, width, height): the image
+    /// itself when the area is all of it, otherwise a crop made on the GPU.
+    ///
+    /// # Errors
+    ///
+    /// The input is missing or not an image, or the upload or the crop fails.
+    pub fn input_area(
+        &self,
+        inputs: &Values,
+        name: &str,
+        (left, top, width, height): (u32, u32, u32, u32),
+    ) -> Result<crate::GpuImage, tool_api::ToolError> {
+        let image = self.input(inputs, name)?;
+        if (left, top, width, height) == (0, 0, image.width(), image.height()) {
+            return Ok(image);
+        }
+        Ok(self.crop(&image, left, top, width, height)?)
+    }
+
     /// Runs WGSL text as a kernel on the buffers of images, for a test of error handling.
     #[cfg(feature = "compile")]
     #[doc(hidden)]

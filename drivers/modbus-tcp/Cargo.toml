@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+parking_lot.workspace = true
 driver-api.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-modbus = { version = "0.17", default-features = false, features = ["tcp-server"] }

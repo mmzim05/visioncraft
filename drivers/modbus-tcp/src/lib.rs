@@ -9,12 +9,13 @@
 
 mod bank;
 
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::future::{Ready, ready};
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use bank::{Area, Bank, Refusal};
 use driver_api::{BoundTag, DeviceStatus, DriverDescriptor, DriverError, Link, ProtocolDriver};
@@ -68,12 +69,6 @@ struct Shared {
     clients: AtomicUsize,
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 /// One client's connection: answers its requests from the bank.
 struct Session {
     shared: Arc<Shared>,
@@ -108,7 +103,7 @@ impl Service for Session {
     type Future = Ready<Result<Response, ExceptionCode>>;
 
     fn call(&self, request: Self::Request) -> Self::Future {
-        let mut bank = locked(&self.shared.bank);
+        let mut bank = self.shared.bank.lock();
         let answer = match request {
             Request::ReadCoils(start, count) => bank
                 .read_bits(Area::Coil, start, count)
@@ -231,15 +226,15 @@ impl Drop for ModbusServer {
 
 impl Link for ModbusServer {
     fn bind(&mut self, tags: &[BoundTag]) -> Vec<String> {
-        locked(&self.shared.bank).bind(tags)
+        self.shared.bank.lock().bind(tags)
     }
 
     fn publish(&mut self, values: &BTreeMap<String, Value>) {
-        locked(&self.shared.bank).publish(values);
+        self.shared.bank.lock().publish(values);
     }
 
     fn take_writes(&mut self) -> Vec<(String, Value)> {
-        locked(&self.shared.bank).take_writes()
+        self.shared.bank.lock().take_writes()
     }
 
     fn status(&self) -> DeviceStatus {

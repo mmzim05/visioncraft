@@ -58,8 +58,8 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use parking_lot::Mutex;
     use std::collections::BTreeMap;
-    use std::sync::Mutex;
     use tool_api::ParamValue;
 
     use tool_api::{Image, Layout, execute, execute_in};
@@ -71,9 +71,7 @@ mod tests {
 
     impl Environment for Fake {
         fn grab(&self, device: &str, settings: &Params) -> Result<Image, ToolError> {
-            if let Ok(mut asked) = self.0.lock() {
-                asked.push((device.to_owned(), settings.clone()));
-            }
+            self.0.lock().push((device.to_owned(), settings.clone()));
             Image::from_u8(2, 1, Layout::Mono, vec![7, 9])
         }
     }
@@ -95,7 +93,7 @@ mod tests {
             .with("settings", settings);
         let output = execute_in(tool().as_ref(), &Values::new(), &params, &fake)?;
         assert_eq!(output.values.image("image")?.data_u8(), Some(&[7u8, 9][..]));
-        let asked = fake.0.lock().map(|asked| asked.clone()).unwrap_or_default();
+        let asked = fake.0.lock().clone();
         assert_eq!(asked.len(), 1);
         assert_eq!(asked[0].0, "left");
         assert_eq!(asked[0].1.number("gain")?, 3.0);

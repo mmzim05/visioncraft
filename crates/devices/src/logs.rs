@@ -5,9 +5,9 @@
 //! else. A file that would grow past the size cap is renamed to `<name>.1` (replacing the older
 //! one) and a new file starts, so a file takes at most twice the cap on disk.
 
+use parking_lot::Mutex;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -54,10 +54,7 @@ impl LogRoot {
         let failed = |action: &str, error: std::io::Error| {
             ToolError::Failed(format!("log file '{file}': cannot {action}: {error}"))
         };
-        let _writing = self
-            .writing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _writing = self.writing.lock();
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| failed("create the folder", error))?;
         }

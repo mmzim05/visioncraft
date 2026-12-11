@@ -1,5 +1,5 @@
+use parking_lot::{Mutex, MutexGuard};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
@@ -265,7 +265,7 @@ impl<'a> Executor<'a> {
     }
 
     fn states(&self) -> MutexGuard<'_, BTreeMap<NodePath, NodeState>> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock()
     }
 
     /// Changes one node's state. The state is out of the map while `change` runs.
@@ -292,7 +292,7 @@ impl<'a> Executor<'a> {
     /// they hold fit the budget.
     fn enforce_device_budget(&mut self) {
         while self.device_bytes() > self.device_budget {
-            let states = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
+            let states = self.state.get_mut();
             let oldest = states
                 .iter()
                 .filter(|(_, state)| !state.device_images().is_empty())

@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+parking_lot.workspace = true
 rayon = "1"
 serde.workspace = true
 serde_json.workspace = true

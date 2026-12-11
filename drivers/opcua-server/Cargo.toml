@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+parking_lot.workspace = true
 async-opcua = { version = "=0.19.0", features = ["server"] }
 driver-api.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time"] }

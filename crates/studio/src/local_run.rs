@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use devices::CameraConfig;
 use driver_api::DriverRegistry;
+use parking_lot::Mutex;
 use runtime::{Frame, GpuChoice, Runtime, RuntimeConfig, ScanReport};
 use tool_api::{ParamValue, Params, Registry};
 
@@ -20,7 +21,7 @@ pub const CAMERA: &str = "cam";
 pub struct LocalRun {
     runtime: Runtime,
     /// The program the runtime runs now. An unchanged program is not packaged again.
-    deployed: std::sync::Mutex<Option<visioncore::Job>>,
+    deployed: Mutex<Option<visioncore::Job>>,
 }
 
 /// Why a local run could not start or run.
@@ -84,7 +85,7 @@ impl LocalRun {
         let runtime = Runtime::open(config, tools, &drivers)?;
         Ok(Self {
             runtime,
-            deployed: std::sync::Mutex::new(None),
+            deployed: Mutex::new(None),
         })
     }
 
@@ -127,10 +128,7 @@ impl LocalRun {
     ///
     /// The package could not be built or activated, or the scan could not run.
     pub fn run_once(&self, job: &visioncore::Job) -> Result<RunResult, LocalRunError> {
-        let mut deployed = self
-            .deployed
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut deployed = self.deployed.lock();
         if deployed.as_ref() != Some(job) {
             // The studio compiles the kernels; the runtime only loads them.
             let (manifest, objects) = crate::deploy::package(job)?;

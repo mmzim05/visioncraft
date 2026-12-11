@@ -6,8 +6,9 @@
 //! passes the pinned fingerprint to [`Client::connect`], which accepts that certificate and no
 //! other.
 
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use package::{Hash, Manifest};
 use reqwest::blocking::Client as Http;
@@ -81,10 +82,7 @@ impl ServerCertVerifier for Pinned {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         let seen = fingerprint(end_entity.as_ref());
-        *self
-            .seen
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(seen.clone());
+        *self.seen.lock() = Some(seen.clone());
         match &self.pin {
             Some(pin) if *pin != seen => Err(rustls::Error::General(format!(
                 "the certificate is not the pinned one (it is {seen})"
@@ -162,11 +160,7 @@ pub fn fetch_fingerprint(address: &str) -> Result<String, ClientError> {
     let client = http(Arc::clone(&check))?;
     // Any answer, even 401, means the handshake happened.
     client.get(format!("https://{address}/api/status")).send()?;
-    let seen = check
-        .seen
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+    let seen = check.seen.lock().clone();
     seen.ok_or_else(|| ClientError::Answer("no certificate was shown".to_owned()))
 }
 

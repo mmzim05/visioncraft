@@ -9,10 +9,11 @@
 
 mod values;
 
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use driver_api::{BoundTag, DeviceStatus, DriverDescriptor, DriverError, Link, ProtocolDriver};
 use opcua::crypto::SecurityPolicy;
@@ -69,12 +70,6 @@ struct Shared {
     pending: Mutex<BTreeMap<String, Value>>,
     /// Why the last publish of values failed, if it did.
     publish_error: Mutex<Option<String>>,
-}
-
-fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The server's configuration. A builder cannot be sent to another thread, so the server's own
@@ -300,8 +295,8 @@ impl Link for OpcUaServer {
             "VisionCraft",
             &ObjectId::ObjectsFolder.into(),
         );
-        locked(&self.shared.values).clear();
-        locked(&self.shared.pending).clear();
+        self.shared.values.lock().clear();
+        self.shared.pending.lock().clear();
         self.types.clear();
         for tag in tags {
             let Some((data_type, initial)) = values::start_of(&tag.port_type) else {
@@ -346,7 +341,9 @@ impl Link for OpcUaServer {
             self.manager.inner().add_read_callback(id.clone(), {
                 let (shared, path, initial) = (Arc::clone(&shared), path.clone(), initial);
                 move |_, _, _| {
-                    let value = locked(&shared.values)
+                    let value = shared
+                        .values
+                        .lock()
                         .get(&path)
                         .map_or(initial.clone(), values::to_variant);
                     Ok(DataValue::new_now(value))
@@ -359,8 +356,8 @@ impl Link for OpcUaServer {
                     };
                     match values::from_variant(&variant, &port_type) {
                         Some(value) => {
-                            locked(&shared.values).insert(path.clone(), value.clone());
-                            locked(&shared.pending).insert(path.clone(), value);
+                            shared.values.lock().insert(path.clone(), value.clone());
+                            shared.pending.lock().insert(path.clone(), value);
                             StatusCode::Good
                         }
                         None => StatusCode::BadTypeMismatch,
@@ -372,8 +369,8 @@ impl Link for OpcUaServer {
     }
 
     fn publish(&mut self, values: &BTreeMap<String, Value>) {
-        let pending = locked(&self.shared.pending);
-        let mut shown = locked(&self.shared.values);
+        let pending = self.shared.pending.lock();
+        let mut shown = self.shared.values.lock();
         let mut changed = Vec::new();
         for path in self.types.keys() {
             if pending.contains_key(path) {
@@ -403,19 +400,19 @@ impl Link for OpcUaServer {
                 .iter()
                 .map(|(id, variant)| (id, None, DataValue::new_now(variant.clone()))),
         );
-        *locked(&self.shared.publish_error) = published
+        *self.shared.publish_error.lock() = published
             .err()
             .map(|code| format!("cannot publish the values: {code}"));
     }
 
     fn take_writes(&mut self) -> Vec<(String, Value)> {
-        std::mem::take(&mut *locked(&self.shared.pending))
+        std::mem::take(&mut *self.shared.pending.lock())
             .into_iter()
             .collect()
     }
 
     fn status(&self) -> DeviceStatus {
-        if let Some(problem) = locked(&self.shared.publish_error).clone() {
+        if let Some(problem) = self.shared.publish_error.lock().clone() {
             return DeviceStatus::Disconnected(problem);
         }
         match &self.thread {

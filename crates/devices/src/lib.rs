@@ -7,9 +7,10 @@
 
 mod logs;
 
+use parking_lot::Mutex;
 use std::any::Any;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use driver_api::{BoundTag, Camera, DeviceStatus, DriverRegistry, Link, Mapping};
 pub use logs::LogRoot;
@@ -243,10 +244,7 @@ impl Devices {
             .map(|(name, slot)| {
                 let status = match slot {
                     Slot::Failed(reason) => DeviceStatus::Disconnected(reason.clone()),
-                    Slot::Open { camera, .. } => camera.lock().map_or_else(
-                        |_| DeviceStatus::Disconnected("the camera failed".to_owned()),
-                        |camera| camera.status(),
-                    ),
+                    Slot::Open { camera, .. } => camera.lock().status(),
                 };
                 (name.clone(), status)
             })
@@ -285,9 +283,7 @@ impl Environment for Devices {
                 let resolved = settings
                     .resolve(schema)
                     .map_err(|error| fail(error.to_string()))?;
-                let mut camera = camera
-                    .lock()
-                    .map_err(|_| fail("the camera failed earlier".to_owned()))?;
+                let mut camera = camera.lock();
                 camera
                     .grab(&resolved)
                     .map_err(|error| fail(error.to_string()))

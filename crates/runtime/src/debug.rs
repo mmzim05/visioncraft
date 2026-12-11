@@ -4,8 +4,8 @@
 //! waits until it is told to go on. Only a deactivated runtime stops: an activated one is running
 //! a process and must never wait for a person (DESIGN.md allows debugging while deactivated only).
 
+use parking_lot::{Condvar, Mutex};
 use std::collections::BTreeSet;
-use std::sync::{Condvar, Mutex};
 
 use visioncore::NodeId;
 
@@ -27,22 +27,17 @@ pub struct Debugger {
     changed: Condvar,
 }
 
-fn locked(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
-    state
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 impl Debugger {
     /// Replaces the nodes a scan stops before.
     pub fn set_breakpoints(&self, nodes: BTreeSet<NodeId>) {
-        locked(&self.state).breakpoints = nodes;
+        self.state.lock().breakpoints = nodes;
     }
 
     /// The node the scan waits before, if it waits.
     #[must_use]
     pub fn paused_at(&self) -> Option<NodeId> {
-        locked(&self.state)
+        self.state
+            .lock()
             .paused_at
             .as_ref()
             .and_then(|path| path.last().copied())
@@ -52,12 +47,12 @@ impl Debugger {
     /// instances it is inside, then the node itself.
     #[must_use]
     pub fn paused_path(&self) -> Option<Vec<NodeId>> {
-        locked(&self.state).paused_at.clone()
+        self.state.lock().paused_at.clone()
     }
 
     /// Lets a waiting scan go on. With `step` it stops again before the next node.
     pub fn resume(&self, step: bool) {
-        let mut state = locked(&self.state);
+        let mut state = self.state.lock();
         state.step = step;
         state.go = true;
         self.changed.notify_all();
@@ -67,19 +62,19 @@ impl Debugger {
     /// its nodes one at a time, or it would stop after a node instead of before it.
     #[must_use]
     pub fn armed(&self) -> bool {
-        let state = locked(&self.state);
+        let state = self.state.lock();
         state.step || !state.breakpoints.is_empty()
     }
 
     /// Asks the scan thread to stop before the next node, as a step does.
     pub fn step_next(&self) {
-        locked(&self.state).step = true;
+        self.state.lock().step = true;
     }
 
     /// Called when a scan ends: a step that found no node left to stop before ends with the scan,
     /// so the next scan does not stop on its own.
     pub fn scan_ended(&self) {
-        locked(&self.state).step = false;
+        self.state.lock().step = false;
     }
 
     /// Called by the scan thread before a node runs, at any depth: `path` is the node's path. Waits
@@ -91,7 +86,7 @@ impl Debugger {
         if !enabled {
             return;
         }
-        let mut state = locked(&self.state);
+        let mut state = self.state.lock();
         if !(state.step || state.breakpoints.contains(node)) {
             return;
         }
@@ -100,10 +95,7 @@ impl Debugger {
         state.go = false;
         self.changed.notify_all();
         while !state.go {
-            state = self
-                .changed
-                .wait(state)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.changed.wait(&mut state);
         }
         state.paused_at = None;
     }

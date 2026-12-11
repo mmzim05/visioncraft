@@ -7,8 +7,8 @@
 
 pub mod convert;
 
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use monty::MontyRun;
@@ -89,10 +89,7 @@ impl ScriptEngine for MontyEngine {
         let limit = request.time_limit.unwrap_or(self.limit);
         let key = (request.code.to_owned(), names);
         let outcome = {
-            let mut compiled = self
-                .compiled
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut compiled = self.compiled.lock();
             if !compiled.contains_key(&key) {
                 if compiled.len() >= KEPT {
                     compiled.clear();

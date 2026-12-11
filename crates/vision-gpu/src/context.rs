@@ -1,5 +1,6 @@
+use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use tool_api::{Environment, Value, Values};
 
@@ -73,9 +74,7 @@ impl Gpu {
                 other => other.to_string(),
             };
             for list in [&sink, &record] {
-                list.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(message.clone());
+                list.lock().push(message.clone());
             }
         }));
         Ok(Self {
@@ -136,10 +135,7 @@ impl Gpu {
     /// this to see that the GPU path really ran.
     #[must_use]
     pub fn error_log(&self) -> Vec<String> {
-        self.log
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.log.lock().clone()
     }
 
     /// Takes the errors the GPU reported since the last check.
@@ -148,10 +144,7 @@ impl Gpu {
     ///
     /// [`GpuError::Device`] with the messages, when there were any.
     pub(crate) fn take_errors(&self) -> Result<(), GpuError> {
-        let mut errors = self
-            .errors
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut errors = self.errors.lock();
         if errors.is_empty() {
             return Ok(());
         }
@@ -187,14 +180,8 @@ impl Gpu {
     /// Loads the kernels the studio compiled for a job. From now on every kernel comes from the
     /// bundle, never from WGSL text, and a kernel the bundle lacks is an error.
     pub fn load_kernels(&self, bundle: KernelBundle) {
-        *self
-            .bundle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(bundle));
-        self.pipelines
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        *self.bundle.lock() = Some(Arc::new(bundle));
+        self.pipelines.lock().clear();
     }
 
     /// Makes every kernel ready: creates all the pipelines now, so that no scan has to. A runtime
@@ -205,11 +192,7 @@ impl Gpu {
     /// [`GpuError::Device`] with what the graphics driver reported, or [`GpuError::Invalid`] when
     /// there are no kernels to prepare.
     pub fn prepare(&self) -> Result<(), GpuError> {
-        let names: Vec<String> = match &*self
-            .bundle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
+        let names: Vec<String> = match &*self.bundle.lock() {
             Some(bundle) => bundle.names().map(str::to_owned).collect(),
             #[cfg(feature = "compile")]
             None => crate::kernels::sources()
@@ -231,9 +214,7 @@ impl Gpu {
     /// Records an error as if the GPU had reported it.
     fn report(&self, message: String) {
         for list in [&self.errors, &self.log] {
-            list.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(message.clone());
+            list.lock().push(message.clone());
         }
     }
 
@@ -313,10 +294,7 @@ impl Gpu {
     /// The compiled pipeline of a kernel, made on first use: from the loaded bundle if there is
     /// one, else from the WGSL text (only when built with the `compile` feature).
     fn pipeline(&self, name: &str) -> Option<wgpu::ComputePipeline> {
-        let mut cache = self
-            .pipelines
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cache = self.pipelines.lock();
         if let Some(found) = cache.get(name) {
             return Some(found.clone());
         }
@@ -355,11 +333,7 @@ impl Gpu {
     }
 
     fn shader_source(&self, name: &str) -> Result<wgpu::ShaderSource<'static>, GpuError> {
-        let loaded = self
-            .bundle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let loaded = self.bundle.lock().clone();
         if let Some(bundle) = loaded {
             return bundle
                 .module(name)

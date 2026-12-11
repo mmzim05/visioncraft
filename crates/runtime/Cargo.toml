@@ -9,6 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+parking_lot.workspace = true
 devices.workspace = true
 driver-api.workspace = true
 package.workspace = true

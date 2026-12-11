@@ -73,7 +73,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use parking_lot::Mutex;
     use tool_api::ParamValue;
 
     use tool_api::execute_in;
@@ -89,19 +89,13 @@ mod tests {
         }
 
         fn log_line(&self, file: &str, line: &str) -> Result<(), ToolError> {
-            if let Ok(mut lines) = self.0.lock() {
-                lines.push((file.to_owned(), line.to_owned()));
-            }
+            self.0.lock().push((file.to_owned(), line.to_owned()));
             Ok(())
         }
     }
 
     fn lines_of(environment: &Lines) -> Vec<(String, String)> {
-        environment
-            .0
-            .lock()
-            .map(|lines| lines.clone())
-            .unwrap_or_default()
+        environment.0.lock().clone()
     }
 
     fn message(text: &str) -> Values {

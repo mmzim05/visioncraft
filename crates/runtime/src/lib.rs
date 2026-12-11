@@ -11,10 +11,11 @@ pub mod crash;
 mod debug;
 mod retentive;
 
+use parking_lot::Mutex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -240,12 +241,6 @@ pub struct Runtime {
     thread: Option<JoinHandle<()>>,
 }
 
-fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
 impl Runtime {
     /// Starts a runtime: opens the package store, the cameras and the GPU, and the scan thread.
     /// No program runs until [`Runtime::activate_package`] gives it one.
@@ -338,7 +333,7 @@ impl Runtime {
         if let Ok(Some(id)) = runtime.store.active()
             && let Err(error) = runtime.activate_package(&id)
         {
-            locked(&runtime.shared).fault = Some(error.to_string());
+            runtime.shared.lock().fault = Some(error.to_string());
         }
         Ok(runtime)
     }
@@ -385,7 +380,7 @@ impl Runtime {
     /// A report cannot be renamed.
     pub fn acknowledge_crashes(&self) -> std::io::Result<usize> {
         let count = crash::acknowledge(&self.config.data_dir)?;
-        let mut shared = locked(&self.shared);
+        let mut shared = self.shared.lock();
         if shared
             .fault
             .as_deref()
@@ -412,13 +407,13 @@ impl Runtime {
     /// What the runtime is configured to reach.
     #[must_use]
     pub fn devices_config(&self) -> DevicesConfig {
-        locked(&self.devices_config).clone()
+        self.devices_config.lock().clone()
     }
 
     /// Whether each camera is usable right now.
     #[must_use]
     pub fn camera_status(&self) -> BTreeMap<String, driver_api::DeviceStatus> {
-        locked(&self.devices).status()
+        self.devices.lock().status()
     }
 
     /// The installed drivers.
@@ -438,14 +433,14 @@ impl Runtime {
     pub fn set_devices(&self, wanted: DevicesConfig) -> Result<(), RuntimeError> {
         save_devices(&self.config.data_dir, &wanted)
             .map_err(|error| RuntimeError::Package(package::PackageError::Io(error)))?;
-        *locked(&self.devices) = open_devices(
+        *self.devices.lock() = open_devices(
             &self.drivers,
             &wanted.cameras,
             self.gpu.as_ref(),
             log_root(&self.config),
         );
-        *locked(&self.links) = Links::open(&self.drivers, &wanted.protocols);
-        *locked(&self.devices_config) = wanted;
+        *self.links.lock() = Links::open(&self.drivers, &wanted.protocols);
+        *self.devices_config.lock() = wanted;
         let (done, wait) = mpsc::channel();
         self.commands
             .send(Command::Reconfigured(done))
@@ -458,15 +453,15 @@ impl Runtime {
     #[must_use]
     pub fn links(&self) -> (Vec<(String, driver_api::DeviceStatus)>, Vec<String>) {
         (
-            locked(&self.links).status(),
-            locked(&self.shared).link_problems.clone(),
+            self.links.lock().status(),
+            self.shared.lock().link_problems.clone(),
         )
     }
 
     /// Why the program that was running before a restart could not start, if it could not.
     #[must_use]
     pub fn fault(&self) -> Option<String> {
-        locked(&self.shared).fault.clone()
+        self.shared.lock().fault.clone()
     }
 
     /// The package store, to add packages to.
@@ -484,12 +479,12 @@ impl Runtime {
     /// The runtime's state.
     #[must_use]
     pub fn state(&self) -> State {
-        locked(&self.shared).state.unwrap_or(State::Deactivated)
+        self.shared.lock().state.unwrap_or(State::Deactivated)
     }
 
     /// Changes the state. Going to deactivated stops continuous scanning at once, between scans.
     pub fn set_state(&self, state: State) {
-        locked(&self.shared).state = Some(state);
+        self.shared.lock().state = Some(state);
         // The scan thread may be waiting for a command while it should start or stop.
         let _ = self.commands.send(Command::Wake);
     }
@@ -497,14 +492,14 @@ impl Runtime {
     /// The package that runs now.
     #[must_use]
     pub fn active_program(&self) -> Option<Hash> {
-        locked(&self.shared).active
+        self.shared.lock().active
     }
 
     /// Whether the kernels of the active package were loaded and prepared ahead of the first
     /// scan.
     #[must_use]
     pub fn kernels_prepared(&self) -> bool {
-        locked(&self.shared).kernels_prepared
+        self.shared.lock().kernels_prepared
     }
 
     /// Makes a package in the store the running program.
@@ -538,7 +533,7 @@ impl Runtime {
             .send(Command::Load(Box::new(Program { id: *id, job }), done))
             .map_err(|_| RuntimeError::Stopped)?;
         wait.recv().map_err(|_| RuntimeError::Stopped)?;
-        locked(&self.shared).kernels_prepared = prepared;
+        self.shared.lock().kernels_prepared = prepared;
         self.store.activate(id)?;
         Ok(())
     }
@@ -563,25 +558,25 @@ impl Runtime {
     /// The names of the tags of the active program, by tag id (with their folders).
     #[must_use]
     pub fn tag_names(&self) -> BTreeMap<TagId, String> {
-        locked(&self.shared).tag_names.clone()
+        self.shared.lock().tag_names.clone()
     }
 
     /// The last image and overlays, if a scan produced an image.
     #[must_use]
     pub fn last_frame(&self) -> Option<Arc<Frame>> {
-        locked(&self.shared).frame.clone()
+        self.shared.lock().frame.clone()
     }
 
     /// The values of all tags as of the end of the last scan.
     #[must_use]
     pub fn tags(&self) -> BTreeMap<TagId, Value> {
-        locked(&self.shared).tags.clone()
+        self.shared.lock().tags.clone()
     }
 
     /// One tag's value.
     #[must_use]
     pub fn tag(&self, id: &TagId) -> Option<Value> {
-        locked(&self.shared).tags.get(id).cloned()
+        self.shared.lock().tags.get(id).cloned()
     }
 
     /// Writes a tag. The scan thread applies it between two scans, after checking the type.
@@ -747,7 +742,7 @@ fn scan_thread(
             None => tags.restore(retentive::load(retentive_path, &job)),
         }
         {
-            let mut shared = locked(shared);
+            let mut shared = shared.lock();
             shared.active = Some(id);
             shared.tags = tags.snapshot().clone();
             shared.tag_names = job
@@ -761,7 +756,7 @@ fn scan_thread(
         let _ = done.send(());
         // A change of devices restarts the program with them, keeping its tag values.
         let exit = loop {
-            let devices = Arc::clone(&locked(devices_cell));
+            let devices = Arc::clone(&devices_cell.lock());
             let exit = serve(
                 &job,
                 &mut tags,
@@ -913,7 +908,7 @@ impl<'a> ScanLoop<'a> {
             job,
             tags,
             executor,
-            has_links: !locked(world.links).is_empty(),
+            has_links: !world.links.lock().is_empty(),
             world,
             names,
             scans: 0,
@@ -926,12 +921,12 @@ impl<'a> ScanLoop<'a> {
     }
 
     fn is_activated(&self) -> bool {
-        locked(self.world.shared).state == Some(State::Activated)
+        self.world.shared.lock().state == Some(State::Activated)
     }
 
     /// Gives the rest of the runtime the tag values as they are now.
     fn publish_tags(&self) {
-        locked(self.world.shared).tags = self.tags.snapshot().clone();
+        self.world.shared.lock().tags = self.tags.snapshot().clone();
     }
 
     /// Runs one scan and publishes its tags and last image.
@@ -955,7 +950,7 @@ impl<'a> ScanLoop<'a> {
                 Event::NodeStarted(path) => {
                     crash::note(format!("scan {number}, node {path:?}"));
                     // Breakpoints only stop a deactivated runtime, at nodes at any depth.
-                    let deactivated = locked(shared).state != Some(State::Activated);
+                    let deactivated = shared.lock().state != Some(State::Activated);
                     debugger.before_node(path, deactivated);
                 }
                 Event::NodeFinished(report) => {
@@ -975,7 +970,7 @@ impl<'a> ScanLoop<'a> {
         drop(refused);
         self.scans = number;
         {
-            let mut shared = locked(shared);
+            let mut shared = shared.lock();
             shared.tags = self.tags.snapshot().clone();
             shared.frame = image.map(|image| {
                 Arc::new(Frame {
@@ -1022,7 +1017,7 @@ impl<'a> ScanLoop<'a> {
             return;
         }
         self.next_link = now + LINK_EVERY;
-        let writes = locked(self.world.links).take_writes();
+        let writes = self.world.links.lock().take_writes();
         let mut rose = false;
         for (name, value) in writes {
             if let Some(id) = self.names.get(&name) {
@@ -1034,7 +1029,7 @@ impl<'a> ScanLoop<'a> {
             .iter()
             .filter_map(|(name, id)| self.tags.get(id).map(|value| (name.clone(), value.clone())))
             .collect();
-        locked(self.world.links).publish(&values);
+        self.world.links.lock().publish(&values);
         self.publish_tags();
         if rose && activated {
             self.run_scan();
@@ -1138,8 +1133,8 @@ fn bind_links(job: &Job, links: &Mutex<Links>, shared: &Mutex<Shared>) -> BTreeM
             _ => None,
         })
         .collect();
-    let problems = locked(links).bind(&types);
-    locked(shared).link_problems = problems;
+    let problems = links.lock().bind(&types);
+    shared.lock().link_problems = problems;
     job.tags
         .all()
         .map(|tag| (job.tags.path(tag), tag.id))

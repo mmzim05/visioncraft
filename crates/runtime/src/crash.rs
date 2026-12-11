@@ -6,8 +6,8 @@
 //! that crashed the runtime must not start running again on its own. Acknowledging the reports
 //! (the API's call, which needs the Activate permission) lets the boot state apply again.
 
+use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 /// What the runtime knew when it crashed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,18 +32,13 @@ static CONTEXT: Mutex<String> = Mutex::new(String::new());
 
 /// Notes what the scan thread is doing, for the report of a crash. Cheap: it replaces one string.
 pub fn note(context: String) {
-    if let Ok(mut current) = CONTEXT.lock() {
-        *current = context;
-    }
+    *CONTEXT.lock() = context;
 }
 
 /// What was last noted.
 #[must_use]
 pub fn context() -> String {
-    CONTEXT
-        .lock()
-        .map(|context| context.clone())
-        .unwrap_or_default()
+    CONTEXT.lock().clone()
 }
 
 fn folder(data_dir: &Path) -> PathBuf {

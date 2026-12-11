@@ -1,8 +1,8 @@
 //! Correlation matching on the GPU: the same search as `vision_toolkit::match_zncc_pose`, with the
 //! scoring done by compute shaders.
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::Mutex;
 
 use image::GrayImage;
 use rayon::prelude::*;
@@ -152,10 +152,7 @@ impl GpuCorrelator<'_> {
     }
 
     fn fail(&self, error: GpuError) {
-        let mut slot = self
-            .error
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut slot = self.error.lock();
         slot.get_or_insert(error);
     }
 
@@ -373,11 +370,7 @@ pub fn match_zncc_pose(
         error: Mutex::new(None),
     };
     let found = vision_toolkit::search_poses(&scorer, wanted);
-    let error = scorer
-        .error
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
+    let error = scorer.error.lock().take();
     match error {
         Some(error) => Err(error),
         None => Ok(found),

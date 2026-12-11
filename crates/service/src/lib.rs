@@ -11,9 +11,10 @@ mod api;
 mod throttle;
 mod tls;
 
+use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Instant;
 
 pub use accounts::{ADMIN_ROLE, AccountError, Accounts, Permission};

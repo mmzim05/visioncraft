@@ -105,10 +105,7 @@ type Reply<T> = Result<Json<T>, ApiError>;
 /// Checks the bearer token and that its role may do `needed`.
 fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<String, ApiError> {
     let denied = |status, message: &str| ApiError(status, message.to_owned());
-    let accounts = app
-        .accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let accounts = app.accounts.lock();
     if accounts.is_empty() {
         return Err(denied(
             StatusCode::UNAUTHORIZED,
@@ -121,10 +118,7 @@ fn authorize(app: &App, headers: &HeaderMap, needed: Permission) -> Result<Strin
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or_else(|| denied(StatusCode::UNAUTHORIZED, "sign in first"))?;
     let session_role = {
-        let mut sessions = app
-            .sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut sessions = app.sessions.lock();
         sessions.retain(|_, session| session.expires > Instant::now());
         sessions
             .get(&hash_token(token))
@@ -168,7 +162,6 @@ async fn setup(
     blocking(&app, move |app| {
         app.accounts
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .create_first(&body.name, &body.password)?;
         Ok(Json(serde_json::json!({ "created": body.name })))
     })
@@ -188,10 +181,7 @@ async fn login(
     // A key that has failed too often waits, and says for how long.
     let now = Instant::now();
     {
-        let mut throttle = app
-            .throttle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut throttle = app.throttle.lock();
         let wait = keys
             .iter()
             .filter_map(|key| throttle.blocked_for(key, now))
@@ -209,16 +199,9 @@ async fn login(
         }
     }
     let answer = blocking(&app, move |app| {
-        let role = app
-            .accounts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .verify(&body.name, &body.password);
+        let role = app.accounts.lock().verify(&body.name, &body.password);
         let name = body.name.clone();
-        let mut throttle = app
-            .throttle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut throttle = app.throttle.lock();
         let Some(role) = role else {
             for key in &keys {
                 throttle.fail(key, Instant::now());
@@ -233,17 +216,14 @@ async fn login(
         }
         drop(throttle);
         let token = random_token();
-        app.sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(
-                hash_token(&token),
-                Session {
-                    name,
-                    role,
-                    expires: Instant::now() + session_lifetime(),
-                },
-            );
+        app.sessions.lock().insert(
+            hash_token(&token),
+            Session {
+                name,
+                role,
+                expires: Instant::now() + session_lifetime(),
+            },
+        );
         Ok(Json(serde_json::json!({ "token": token })))
     })
     .await?;
@@ -390,11 +370,7 @@ async fn write_tag(
         .map_err(|_| bad(format!("'{id}' is not a tag id")))?;
     // The tag's own list of roles, when it has one.
     if let Some(path) = app.runtime.tag_names().get(&id) {
-        let allowed = app
-            .accounts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .may_write_tag(&role, path);
+        let allowed = app.accounts.lock().may_write_tag(&role, path);
         if !allowed {
             return Err(ApiError(
                 StatusCode::FORBIDDEN,
@@ -522,7 +498,6 @@ async fn define_role(
     authorize(&app, &headers, Permission::ManageAccounts)?;
     app.accounts
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .define_role(&body.name, body.permissions)?;
     Ok(Json(serde_json::json!({ "role": body.name })))
 }
@@ -543,7 +518,6 @@ async fn add_account(
     blocking(&app, move |app| {
         app.accounts
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .add_account(&body.name, &body.password, &body.role)?;
         Ok(Json(serde_json::json!({ "created": body.name })))
     })
@@ -561,11 +535,7 @@ async fn make_token(
     Json(body): Json<TokenRequest>,
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
-    let token = app
-        .accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .create_token(&body.role)?;
+    let token = app.accounts.lock().create_token(&body.role)?;
     Ok(Json(serde_json::json!({ "token": token })))
 }
 
@@ -730,11 +700,7 @@ async fn get_tag_permissions(
     headers: HeaderMap,
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
-    let roles = app
-        .accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .tag_write_roles();
+    let roles = app.accounts.lock().tag_write_roles();
     Ok(Json(serde_json::json!({ "tags": roles })))
 }
 
@@ -746,10 +712,7 @@ async fn put_tag_permissions(
     Json(body): Json<BTreeMap<String, BTreeSet<String>>>,
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
-    app.accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .set_tag_write_roles(body)?;
+    app.accounts.lock().set_tag_write_roles(body)?;
     Ok(Json(serde_json::json!({ "saved": true })))
 }
 
@@ -759,10 +722,7 @@ async fn list_accounts(
     headers: HeaderMap,
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
-    let accounts = app
-        .accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let accounts = app.accounts.lock();
     Ok(Json(serde_json::json!({
         "accounts": accounts.account_roles(),
         "roles": accounts.roles(),
@@ -775,14 +735,10 @@ async fn remove_account(
     Path(name): Path<String>,
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
-    app.accounts
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove_account(&name)?;
+    app.accounts.lock().remove_account(&name)?;
     // Whoever was signed in as that account is signed out.
     app.sessions
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .retain(|_, session| session.name != name);
     Ok(Json(serde_json::json!({ "removed": name })))
 }
@@ -801,13 +757,9 @@ async fn reset_password(
 ) -> Reply<serde_json::Value> {
     authorize(&app, &headers, Permission::ManageAccounts)?;
     blocking(&app, move |app| {
-        app.accounts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .set_password(&name, &body.password)?;
+        app.accounts.lock().set_password(&name, &body.password)?;
         app.sessions
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|_, session| session.name != name);
         Ok(Json(serde_json::json!({ "changed": name })))
     })
@@ -837,7 +789,6 @@ async fn change_password(
     let name = app
         .sessions
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&hash_token(&token))
         .filter(|session| session.expires > Instant::now())
         .map(|session| session.name.clone())
@@ -851,10 +802,7 @@ async fn change_password(
     blocking(&app, move |app| {
         // Guessing the current password through a stolen session is slowed down like a login.
         let key = format!("user:{name}");
-        let mut throttle = app
-            .throttle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut throttle = app.throttle.lock();
         if let Some(wait) = throttle.blocked_for(&key, Instant::now()) {
             return Err(ApiError(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -864,10 +812,7 @@ async fn change_password(
                 ),
             ));
         }
-        let mut accounts = app
-            .accounts
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut accounts = app.accounts.lock();
         if accounts.verify(&name, &body.current).is_none() {
             throttle.fail(&key, Instant::now());
             return Err(ApiError(
@@ -882,7 +827,6 @@ async fn change_password(
         // Other sessions of this account end; this one stays.
         app.sessions
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|key, session| session.name != name || *key == hash_token(&token));
         Ok(Json(serde_json::json!({ "changed": name })))
     })

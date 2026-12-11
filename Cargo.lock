@@ -1570,6 +1570,7 @@ dependencies = [
  "driver-api",
  "driver-file-camera",
  "image",
+ "parking_lot",
  "serde",
  "time",
  "tool-acquire",
@@ -1710,6 +1711,7 @@ name = "driver-modbus-tcp"
 version = "0.0.1"
 dependencies = [
  "driver-api",
+ "parking_lot",
  "tokio",
  "tokio-modbus",
  "tool-api",
@@ -1721,6 +1723,7 @@ version = "0.0.1"
 dependencies = [
  "async-opcua",
  "driver-api",
+ "parking_lot",
  "tokio",
  "tool-api",
 ]
@@ -5285,6 +5288,7 @@ dependencies = [
  "driver-modbus-tcp",
  "image",
  "package",
+ "parking_lot",
  "scripting",
  "serde",
  "serde_json",
@@ -5310,6 +5314,7 @@ dependencies = [
  "driver-modbus-tcp",
  "image",
  "package",
+ "parking_lot",
  "reqwest",
  "runtime",
  "rustls",
@@ -5536,6 +5541,7 @@ version = "0.0.1"
 dependencies = [
  "monty",
  "monty-types",
+ "parking_lot",
  "tool-api",
  "visioncore",
 ]
@@ -5692,6 +5698,7 @@ dependencies = [
  "http-body-util",
  "image",
  "package",
+ "parking_lot",
  "pem",
  "rcgen",
  "runtime",
@@ -6016,6 +6023,7 @@ dependencies = [
  "egui_tiles",
  "image",
  "package",
+ "parking_lot",
  "rfd",
  "runtime",
  "runtime-client",
@@ -6434,6 +6442,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 name = "tool-acquire"
 version = "0.0.1"
 dependencies = [
+ "parking_lot",
  "tool-api",
  "vision-toolkit",
 ]
@@ -6619,6 +6628,7 @@ dependencies = [
 name = "tool-log"
 version = "0.0.1"
 dependencies = [
+ "parking_lot",
  "tool-api",
 ]
 
@@ -7087,6 +7097,7 @@ dependencies = [
  "bytemuck",
  "image",
  "naga",
+ "parking_lot",
  "pollster 0.4.0",
  "postcard",
  "rayon",
@@ -7114,6 +7125,7 @@ dependencies = [
 name = "visioncore"
 version = "0.0.1"
 dependencies = [
+ "parking_lot",
  "rayon",
  "serde",
  "serde_json",

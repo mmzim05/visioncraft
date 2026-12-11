@@ -223,11 +223,14 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
 Decided by the user on 2026-12-07: every tool that processes pixels is written for the GPU
 first, and it must be very fast.
 
-- **GPU first, CPU fallback.** A tool runs on the GPU (wgpu compute shaders, written in
-  WGSL, through Vulkan) whenever there is a usable adapter: Intel, AMD, NVIDIA, a Raspberry
-  Pi's VideoCore (Vulkan driver `v3dv`) or the software driver lavapipe. Every tool also keeps
-  a CPU implementation (threaded with `rayon`). It is the fallback when there is no adapter,
-  and the reference the GPU result is tested against. A runtime setting forces the CPU.
+- **A GPU is required** (decided by the user, 2026-12-10, issue #94). A tool that processes
+  pixels runs on the GPU (wgpu compute shaders, written in WGSL, through Vulkan) on a usable
+  adapter: Intel, AMD, NVIDIA, a Raspberry Pi's VideoCore (Vulkan driver `v3dv`) or the software
+  driver lavapipe. A runtime with no usable adapter does not start. The CPU implementations
+  (threaded with `rayon`) are kept only as the reference that tests compare the GPU result
+  against, to catch kernel bugs. They are not a fallback and are not used in production. The
+  edge tools stay on the CPU for now; time studies decide later whether they move to the GPU.
+  Until #94 is done the code still has the old fallback and the setting that forces the CPU.
 - **Images stay on the GPU between nodes.** An image that a GPU tool produces and another
   GPU tool consumes is never copied back to the CPU. Only numbers, overlays and the images a
   viewer or preview shows are read back, and only when asked for. A CPU-only tool that

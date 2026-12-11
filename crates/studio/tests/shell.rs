@@ -99,3 +99,27 @@ fn a_selected_node_has_an_outline() {
     click_at(&mut harness, eframe::egui::pos2(780.0, 345.0));
     harness.snapshot("selected_node_outline");
 }
+
+#[test]
+fn a_pane_is_switched_off_and_on_in_the_view_menu() {
+    let mut harness = harness(Studio::new());
+    harness.run();
+    assert!(harness.query_by_label("Search tools").is_some());
+    for expect_shown in [false, true] {
+        harness.get_by_label("View").click();
+        harness.run();
+        harness.get_by_label("Panes").click();
+        harness.run();
+        harness
+            .get_by_role_and_label(eframe::egui::accesskit::Role::CheckBox, "Tools")
+            .click();
+        harness.run();
+        // Close the menu so the next round opens it again.
+        harness.key_press(eframe::egui::Key::Escape);
+        harness.run();
+        assert_eq!(
+            harness.query_by_label("Search tools").is_some(),
+            expect_shown
+        );
+    }
+}

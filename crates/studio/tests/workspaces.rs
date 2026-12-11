@@ -74,11 +74,12 @@ fn the_view_menu_saves_the_layout_and_offers_it_again_and_the_last_layout_return
     let dir = dir("menu");
     let mut studio = Studio::new().with_workspaces_dir(dir.clone());
     studio.set_layout(small());
-    let mine = studio.layout();
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
     harness.run();
+    // The tile tree gives every pane its tab bar when it is first drawn: that is the layout saved.
+    let mine = harness.state().layout();
     harness.get_by_label("View").click();
     harness.run();
     harness.get_by_label("Save layout as workspace...").click();

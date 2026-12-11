@@ -53,8 +53,8 @@ fn dragging_a_handle_changes_the_region_of_the_selected_node() -> Result<(), Box
     // The crop has not been edited yet: its region is the default, which the pane draws.
     assert!(region(harness.state()).is_none());
     // The width handle sits at the right edge of the default region (the picture is shown at
-    // about half size here): drag it 40 points to the right.
-    let handle = eframe::egui::pos2(266.0, 249.0);
+    // about half size here, below the pane's tab bar): drag it 40 points to the right.
+    let handle = eframe::egui::pos2(266.0, 261.0);
     harness.hover_at(handle);
     harness.run();
     harness.drag_at(handle);

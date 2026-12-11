@@ -306,6 +306,8 @@ first, and it must be very fast.
   runtimes, execution log, timings). The user splits, resizes and docks panes and
   can change what an area shows. Layouts are saved as named workspaces per user on
   the PC, outside the project.
+  Every pane always has a tab bar, even alone: the bar is the handle that moves the pane to
+  another tile. The View menu switches each pane on or off.
 - **Themes:** the studio has dark and light modes and supports custom themes. The
   theme format is the Omarchy `colors.toml` palette (a `mode` of dark or light, an
   accent, background and foreground shades, and named colors with bright

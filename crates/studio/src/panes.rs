@@ -33,6 +33,21 @@ pub enum Pane {
 }
 
 impl Pane {
+    /// Every kind of pane, in the order the View menu lists them.
+    pub const ALL: [Self; 11] = [
+        Self::Tools,
+        Self::Project,
+        Self::Viewer,
+        Self::NodeEditor,
+        Self::Properties,
+        Self::Log,
+        Self::Tags,
+        Self::Timings,
+        Self::Devices,
+        Self::Runtimes,
+        Self::Sheet,
+    ];
+
     /// The pane's title.
     #[must_use]
     pub const fn title(self) -> &'static str {
@@ -412,6 +427,15 @@ impl Behavior {
 impl egui_tiles::Behavior<Pane> for Behavior {
     fn gap_width(&self, _style: &egui::Style) -> f32 {
         2.0
+    }
+
+    /// Every pane keeps a tab bar, even alone: the bar is the handle that moves it to another tile.
+    fn simplification_options(&self) -> egui_tiles::SimplificationOptions {
+        egui_tiles::SimplificationOptions {
+            all_panes_must_have_tabs: true,
+            prune_single_child_tabs: false,
+            ..egui_tiles::SimplificationOptions::default()
+        }
     }
 
     fn tab_title_for_pane(&mut self, pane: &Pane) -> egui::WidgetText {

@@ -6,7 +6,7 @@ use eframe::egui;
 use visioncore::BlockId;
 
 use crate::chrome::{Dialog, DialogKind};
-use crate::{Mode, Studio, Workspaces, default_workspace, omarchy_colors_path};
+use crate::{Mode, Pane, Studio, Workspaces, default_workspace, omarchy_colors_path};
 
 /// One line of a menu. `C` is what choosing it asks for.
 pub(crate) enum Item<C> {
@@ -19,6 +19,8 @@ pub(crate) enum Item<C> {
         closes: bool,
         shortcut: Option<egui::KeyboardShortcut>,
     },
+    /// A check box: it shows whether something is on, and choosing it asks to flip it.
+    Toggle { label: String, on: bool, command: C },
     /// A line between groups.
     Separator,
     /// A menu inside the menu.
@@ -34,6 +36,15 @@ impl<C> Item<C> {
             enabled: true,
             closes: true,
             shortcut: None,
+        }
+    }
+
+    /// A check box that is `on` now.
+    pub(crate) fn toggle(label: impl Into<String>, on: bool, command: C) -> Self {
+        Self::Toggle {
+            label: label.into(),
+            on,
+            command,
         }
     }
 
@@ -69,6 +80,12 @@ pub(crate) fn show_items<C: Clone>(ui: &mut egui::Ui, items: &[Item<C>]) -> Opti
         match item {
             Item::Separator => {
                 ui.separator();
+            }
+            Item::Toggle { label, on, command } => {
+                let mut now = *on;
+                if ui.checkbox(&mut now, label).clicked() {
+                    chosen = Some(command.clone());
+                }
             }
             Item::Action {
                 label,
@@ -139,6 +156,7 @@ pub(crate) enum Command {
     LightTheme,
     FollowOmarchyTheme,
     ResetLayout,
+    TogglePane(Pane),
     SaveWorkspace,
     LoadWorkspace(String),
     DeleteWorkspace(String),
@@ -231,6 +249,19 @@ impl Studio {
             Item::command("Light theme", Command::LightTheme).keep_open(),
             Item::command("Follow the Omarchy theme", Command::FollowOmarchyTheme),
             Item::Separator,
+            Item::submenu(
+                "Panes",
+                Pane::ALL
+                    .into_iter()
+                    .map(|pane| {
+                        Item::toggle(
+                            pane.title(),
+                            self.pane_shown(pane),
+                            Command::TogglePane(pane),
+                        )
+                    })
+                    .collect(),
+            ),
             Item::command("Reset layout", Command::ResetLayout).keep_open(),
             Item::command("Save layout as workspace...", Command::SaveWorkspace),
         ];
@@ -319,6 +350,7 @@ impl Studio {
                 self.remember_theme("omarchy");
             }
             Command::ResetLayout => self.tree = default_workspace(),
+            Command::TogglePane(pane) => self.toggle_pane(pane),
             Command::SaveWorkspace => {
                 self.chrome.dialog = Some(Dialog {
                     kind: DialogKind::SaveWorkspace,
@@ -346,6 +378,32 @@ impl Studio {
             }
             Command::About => self.chrome.about_open = true,
         }
+    }
+
+    /// Whether a pane of this kind is in the layout and not switched off.
+    pub(crate) fn pane_shown(&self, pane: Pane) -> bool {
+        self.tree
+            .tiles
+            .find_pane(&pane)
+            .is_some_and(|tile| self.tree.tiles.is_visible(tile))
+    }
+
+    /// Switches a pane on or off. A layout saved without the pane gets it back beside the rest.
+    fn toggle_pane(&mut self, pane: Pane) {
+        if let Some(tile) = self.tree.tiles.find_pane(&pane) {
+            self.tree.tiles.toggle_visibility(tile);
+            if self.tree.tiles.is_visible(tile) {
+                // A pane that comes back inside a tab group is the tab shown.
+                self.tree.make_active(|id, _| id == tile);
+            }
+            return;
+        }
+        let added = self.tree.tiles.insert_pane(pane);
+        let root = match self.tree.root() {
+            Some(old) => self.tree.tiles.insert_horizontal_tile(vec![old, added]),
+            None => added,
+        };
+        self.tree.root = Some(root);
     }
 
     fn open_dialog(&mut self, kind: DialogKind) {

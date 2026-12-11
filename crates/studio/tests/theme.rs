@@ -92,9 +92,9 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     let mut harness = egui_kittest::Harness::builder()
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
     harness.step();
-    harness.get_by_label("View").click();
+    harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Theme").click();
+    harness.get_by_label("Settings...").click();
     harness.run();
     harness.get_by_label("VisionCraft dark").click();
     harness.run();

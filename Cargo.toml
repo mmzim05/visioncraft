@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "tools/*", "drivers/*"]
+# Vendored crates with a local patch: not members, built as path dependencies.
+exclude = ["third_party"]
 
 [workspace.package]
 version = "0.0.1"
@@ -44,3 +46,8 @@ opt-level = 3
 
 [profile.dev.package.vision-gpu]
 opt-level = 3
+
+# egui-snarl 0.13 pans with every mouse button and zooms only with Ctrl+scroll. The patch lets the
+# studio choose the pan buttons and let the scroll wheel zoom (see third_party/egui-snarl/PATCHES.md).
+[patch.crates-io]
+egui-snarl = { path = "third_party/egui-snarl" }

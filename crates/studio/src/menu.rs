@@ -6,7 +6,7 @@ use eframe::egui;
 use visioncore::BlockId;
 
 use crate::chrome::{Dialog, DialogKind};
-use crate::{Mode, Pane, Studio, Workspaces, default_workspace};
+use crate::{Control, Mode, Pane, Studio, Workspaces, default_workspace};
 
 /// One line of a menu. `C` is what choosing it asks for.
 pub(crate) enum Item<C> {
@@ -154,6 +154,8 @@ pub(crate) enum Command {
     Redo,
     DarkTheme,
     LightTheme,
+    OpenSettings,
+    OpenPreferences,
     UseTheme(String),
     ImportOmarchyTheme(String),
     ResetLayout,
@@ -166,32 +168,15 @@ pub(crate) enum Command {
     About,
 }
 
-/// The keyboard shortcuts. A command may have several; the first is the one a menu shows. The
-/// shifted combination comes before the plain one, so Ctrl+Shift+Z is not read as Ctrl+Z.
-fn shortcut_table() -> [(Command, egui::KeyboardShortcut); 4] {
-    let ctrl = egui::Modifiers::COMMAND;
-    let shifted = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-    let key = egui::KeyboardShortcut::new;
-    [
-        (Command::Redo, key(shifted, egui::Key::Z)),
-        (Command::Redo, key(ctrl, egui::Key::Y)),
-        (Command::Undo, key(ctrl, egui::Key::Z)),
-        (Command::Save, key(ctrl, egui::Key::S)),
-    ]
-}
-
-impl Item<Command> {
-    /// A button for a command, with its shortcut when it has one.
-    fn command(label: &str, command: Command) -> Self {
-        let shortcut = shortcut_table()
-            .into_iter()
-            .find(|(known, _)| *known == command)
-            .map(|(_, shortcut)| shortcut);
-        let mut item = Self::action(label, command);
-        if let Self::Action { shortcut: slot, .. } = &mut item {
-            *slot = shortcut;
+impl Command {
+    /// The command a control runs, when it runs one.
+    const fn of_control(control: Control) -> Option<Self> {
+        match control {
+            Control::Undo => Some(Self::Undo),
+            Control::Redo | Control::RedoAlternative => Some(Self::Redo),
+            Control::Save => Some(Self::Save),
+            Control::PanNodes | Control::ZoomNodes => None,
         }
-        item
     }
 }
 
@@ -210,12 +195,29 @@ impl Studio {
         ]
     }
 
+    /// A button for a command, with the shortcut it has now (the first, when it has several).
+    fn command_item(&self, label: &str, command: Command) -> Item<Command> {
+        let shortcut = self
+            .behavior
+            .controls
+            .shortcuts()
+            .into_iter()
+            .filter(|(control, _)| Command::of_control(*control).as_ref() == Some(&command))
+            .map(|(_, shortcut)| shortcut)
+            .next();
+        let mut item = Item::action(label, command);
+        if let Item::Action { shortcut: slot, .. } = &mut item {
+            *slot = shortcut;
+        }
+        item
+    }
+
     fn file_menu(&self) -> Vec<Item<Command>> {
         let mut items = vec![
-            Item::command("New project", Command::NewProject),
-            Item::command("Open project...", Command::OpenProject),
-            Item::command("Save", Command::Save),
-            Item::command("Save as...", Command::SaveAs),
+            self.command_item("New project", Command::NewProject),
+            self.command_item("Open project...", Command::OpenProject),
+            self.command_item("Save", Command::Save),
+            self.command_item("Save as...", Command::SaveAs),
             Item::Separator,
         ];
         let blocks: Vec<_> = self
@@ -224,30 +226,33 @@ impl Studio {
             .job
             .blocks
             .values()
-            .map(|block| Item::command(&block.name, Command::ExportBlock(block.id)))
+            .map(|block| self.command_item(&block.name, Command::ExportBlock(block.id)))
             .collect();
         if !blocks.is_empty() {
             items.push(Item::submenu("Export function block", blocks));
         }
         items.extend([
-            Item::command("Import function block...", Command::ImportBlock),
+            self.command_item("Import function block...", Command::ImportBlock),
             Item::Separator,
-            Item::command("Quit", Command::Quit),
+            self.command_item("Quit", Command::Quit),
         ]);
         items
     }
 
     fn edit_menu(&self) -> Vec<Item<Command>> {
         vec![
-            Item::command("Undo", Command::Undo).enabled(self.history.can_undo()),
-            Item::command("Redo", Command::Redo).enabled(self.history.can_redo()),
+            self.command_item("Undo", Command::Undo)
+                .enabled(self.history.can_undo()),
+            self.command_item("Redo", Command::Redo)
+                .enabled(self.history.can_redo()),
+            Item::Separator,
+            self.command_item("Settings...", Command::OpenSettings),
+            self.command_item("Preferences...", Command::OpenPreferences),
         ]
     }
 
     fn view_menu(&self) -> Vec<Item<Command>> {
         let mut items = vec![
-            Item::submenu("Theme", self.theme_items()),
-            Item::Separator,
             Item::submenu(
                 "Panes",
                 Pane::ALL
@@ -261,8 +266,9 @@ impl Studio {
                     })
                     .collect(),
             ),
-            Item::command("Reset layout", Command::ResetLayout).keep_open(),
-            Item::command("Save layout as workspace...", Command::SaveWorkspace),
+            self.command_item("Reset layout", Command::ResetLayout)
+                .keep_open(),
+            self.command_item("Save layout as workspace...", Command::SaveWorkspace),
         ];
         let names = self
             .workspaces
@@ -273,7 +279,7 @@ impl Studio {
             let each = |make: fn(String) -> Command| -> Vec<Item<Command>> {
                 names
                     .iter()
-                    .map(|name| Item::command(name, make(name.clone())))
+                    .map(|name| self.command_item(name, make(name.clone())))
                     .collect()
             };
             items.push(Item::submenu("Workspaces", each(Command::LoadWorkspace)));
@@ -311,11 +317,12 @@ impl Studio {
         if ui.ctx().egui_wants_keyboard_input() {
             return;
         }
+        let shortcuts = self.behavior.controls.shortcuts();
         let pressed: Vec<Command> = ui.input_mut(|input| {
-            shortcut_table()
+            shortcuts
                 .into_iter()
                 .filter(|(_, shortcut)| input.consume_shortcut(shortcut))
-                .map(|(command, _)| command)
+                .filter_map(|(control, _)| Command::of_control(control))
                 .collect()
         });
         for command in pressed {
@@ -343,6 +350,8 @@ impl Studio {
             Command::Redo => self.redo(),
             Command::DarkTheme => self.choose_theme(Mode::Dark, "dark"),
             Command::LightTheme => self.choose_theme(Mode::Light, "light"),
+            Command::OpenSettings => self.chrome.settings_open = true,
+            Command::OpenPreferences => self.chrome.preferences_open = true,
             Command::UseTheme(name) => {
                 let used = self.use_saved_theme(&name);
                 self.report_theme(used);
@@ -418,34 +427,6 @@ impl Studio {
         }
     }
 
-    fn theme_items(&self) -> Vec<Item<Command>> {
-        let mut items = vec![
-            Item::command("VisionCraft dark", Command::DarkTheme).keep_open(),
-            Item::command("VisionCraft light", Command::LightTheme).keep_open(),
-        ];
-        let saved = self.saved_themes();
-        if !saved.is_empty() {
-            items.push(Item::Separator);
-            items.extend(
-                saved
-                    .into_iter()
-                    .map(|name| Item::command(&name, Command::UseTheme(name.clone())).keep_open()),
-            );
-        }
-        let omarchy = self.omarchy_themes();
-        if !omarchy.is_empty() {
-            items.push(Item::Separator);
-            items.push(Item::submenu(
-                "Add an Omarchy theme",
-                omarchy
-                    .into_iter()
-                    .map(|name| Item::command(&name, Command::ImportOmarchyTheme(name.clone())))
-                    .collect(),
-            ));
-        }
-        items
-    }
-
     fn choose_theme(&mut self, mode: Mode, name: &str) {
         self.set_mode(mode);
         self.remember_theme(name);
@@ -455,9 +436,9 @@ impl Studio {
 /// The Help menu does not depend on the state.
 fn help_menu() -> Vec<Item<Command>> {
     vec![
-        Item::command("Report a problem...", Command::ReportProblem),
-        Item::command("Check for updates...", Command::CheckForUpdates),
-        Item::command("About VisionCraft", Command::About),
+        Item::action("Report a problem...", Command::ReportProblem),
+        Item::action("Check for updates...", Command::CheckForUpdates),
+        Item::action("About VisionCraft", Command::About),
     ]
 }
 
@@ -513,8 +494,15 @@ mod tests {
     #[test]
     fn undo_and_redo_are_greyed_out_without_history() {
         let menus = Studio::new().menus();
+        let history = [Command::Undo, Command::Redo];
         for item in menu(&menus, "Edit") {
-            assert!(matches!(item, Item::Action { enabled: false, .. }));
+            if let Item::Action {
+                command, enabled, ..
+            } = item
+                && history.contains(command)
+            {
+                assert!(!enabled);
+            }
         }
     }
 

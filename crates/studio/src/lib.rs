@@ -6,6 +6,7 @@
 
 mod accounts_pane;
 mod chrome;
+mod controls;
 mod data_types;
 mod deploy;
 mod devices_pane;
@@ -16,6 +17,7 @@ mod local_run;
 mod menu;
 mod panes;
 mod picker;
+mod preferences;
 mod project_ops;
 mod properties;
 mod runs;
@@ -30,6 +32,7 @@ mod update;
 mod viewer;
 mod workspace;
 
+pub use controls::{Binding, Button, Chord, Control, Controls};
 pub use feedback::{ISSUES_URL, install_crash_hook};
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
@@ -73,6 +76,8 @@ pub struct Studio {
     /// The check for a newer version.
     updater: Option<update::Updater>,
     workspaces: Option<Workspaces>,
+    /// Where the controls are saved.
+    controls_file: Option<std::path::PathBuf>,
     history: studio_core::history::History,
     status: String,
 }
@@ -91,6 +96,7 @@ impl Studio {
             chrome: chrome::Chrome::default(),
             updater: None,
             workspaces: None,
+            controls_file: None,
             history,
             status: String::new(),
         }
@@ -289,6 +295,7 @@ impl Studio {
             });
         self.show_dialog(ui);
         self.show_help_windows(&ui.ctx().clone());
+        self.show_preference_windows(&ui.ctx().clone());
         if let Some(updater) = &mut self.updater {
             updater.poll(ui.ctx());
             updater.show(&ui.ctx().clone());
@@ -394,6 +401,15 @@ pub fn default_workspaces_dir() -> std::path::PathBuf {
     default_runtimes_file().parent().map_or_else(
         || std::path::PathBuf::from("workspaces"),
         |dir| dir.join("workspaces"),
+    )
+}
+
+/// Where the studio saves the controls: next to the remembered theme.
+#[must_use]
+pub fn default_controls_file() -> std::path::PathBuf {
+    default_runtimes_file().parent().map_or_else(
+        || std::path::PathBuf::from("controls.json"),
+        |dir| dir.join("controls.json"),
     )
 }
 

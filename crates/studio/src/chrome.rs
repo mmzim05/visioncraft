@@ -26,6 +26,14 @@ pub(crate) struct Chrome {
     /// The folder dialog of the Open and Save as window.
     pub(crate) dialog_picker: picker::FolderPicker,
     pub(crate) about_open: bool,
+    /// Whether the Settings window is open.
+    pub(crate) settings_open: bool,
+    /// Whether the Preferences window is open.
+    pub(crate) preferences_open: bool,
+    /// The control waiting for the user to press its new key or button.
+    pub(crate) capturing: Option<crate::Control>,
+    /// Why the last change on the Preferences page was refused.
+    pub(crate) preferences_note: String,
     /// Set when the user chose Quit.
     pub(crate) quit: bool,
     /// Whether the window has been asked to close.

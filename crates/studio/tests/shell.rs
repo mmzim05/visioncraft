@@ -123,3 +123,59 @@ fn a_pane_is_switched_off_and_on_in_the_view_menu() {
         );
     }
 }
+
+fn drag(harness: &mut Harness<'static, Studio>, button: eframe::egui::PointerButton) {
+    use eframe::egui::{Event, Modifiers, pos2};
+    let (from, to) = (pos2(700.0, 200.0), pos2(700.0, 120.0));
+    harness.event(Event::PointerMoved(from));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: from,
+        button,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+    harness.event(Event::PointerMoved(to));
+    harness.step();
+    harness.event(Event::PointerButton {
+        pos: to,
+        button,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.step();
+}
+
+#[test]
+fn only_the_middle_button_moves_the_view_of_the_node_editor() {
+    use eframe::egui::PointerButton;
+    let mut harness = harness(Studio::new());
+    harness.run();
+    drag(&mut harness, PointerButton::Primary);
+    harness.snapshot("nodes_left_button_drag");
+    drag(&mut harness, PointerButton::Middle);
+    harness.snapshot("nodes_middle_button_drag");
+}
+
+#[test]
+fn the_scroll_wheel_zooms_the_node_editor() {
+    use eframe::egui::{Event, Modifiers, MouseWheelUnit, pos2, vec2};
+    let mut harness = harness(Studio::new());
+    harness.run();
+    harness.event(Event::PointerMoved(pos2(720.0, 340.0)));
+    harness.step();
+    harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, -100.0),
+        modifiers: Modifiers::NONE,
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Wheel,
+    });
+    harness.run_steps(40);
+    // The wheel's smoothing depends on frame times, so a few pixels may differ between runs.
+    harness.snapshot_options(
+        "nodes_wheel_zoom_out",
+        &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
+    );
+}

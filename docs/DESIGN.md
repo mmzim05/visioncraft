@@ -320,6 +320,10 @@ first, and it must be very fast.
   2026-12-10): picking an installed Omarchy theme copies its palette into the studio's themes
   folder once, and the studio reads only its own copy after that. Shipping every Omarchy palette
   with the studio (credits included) is still open (see issue #100).
+- **Controls:** every key, mouse button and wheel action is one entry of a table
+  (`crates/studio/src/controls.rs`) that the user changes on the Edit > Preferences page and the
+  studio saves next to its other settings. Defaults: the scroll wheel zooms the node editor and
+  the middle button pans it. Edit > Settings holds the studio-wide choices (the theme).
 - **Node editor:** nodes are added from a searchable palette (right-click or a
   shortcut) and from a dockable tool-list pane. The search is forgiving: it
   tolerates typos and partial words and matches name, category and keywords. Each
@@ -687,6 +691,7 @@ named crate appears.
 | --- | --- | --- |
 | egui and eframe 0.37, egui_tiles 0.18, egui_kittest 0.37 (latest are 0.38, 0.19, 0.38) | `egui-snarl` 0.13, the node editor, supports egui 0.37 only. Its open pull request #106 is the 0.37 update. | `egui-snarl` releases for egui 0.38. The node editor is the only code that touches snarl (`graph_editor.rs`), so a replacement stays local if it takes too long. |
 | `rust-version` 1.92 for `studio` only (workspace 1.88) | `egui-snarl` 0.13 needs it. | The same release. |
+| `egui-snarl` 0.13 is vendored in `third_party/egui-snarl` with one local patch (see its `PATCHES.md`) | Upstream pans with every mouse button and zooms only with Ctrl+scroll. The patch passes `drag_pan_buttons` and `scroll_zooms` to egui's `Scene`, so the Preferences page can set them (#99, #107). | Upstream has the same settings, then the copy and the `[patch.crates-io]` line go. |
 | `async-opcua` 0.19 with `rsa` 0.9 and the ignored RUSTSEC-2023-0071 in `deny.toml` | The fix is in `rsa` 0.10, which `async-opcua` 0.19 does not use. | `async-opcua` 0.20, tracked in #34. |
 
 ## Parked and open

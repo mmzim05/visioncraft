@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Color32, Pos2, Ui};
-use egui_snarl::ui::{PinInfo, SnarlViewer, SnarlWidget};
+use egui_snarl::ui::{PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlId, OutPin, OutPinId, Snarl};
 use tool_api::PortType;
 use visioncore::{Binding, NodeId, NodeKind, NodePosition};
@@ -291,7 +291,13 @@ impl GraphEditor {
     }
 
     /// Draws the editor.
-    pub fn show(&mut self, ui: &mut Ui, project: &mut Project, timings: &crate::Timings) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        project: &mut Project,
+        timings: &crate::Timings,
+        controls: &crate::Controls,
+    ) {
         if self.pins_seen != pins_signature(project) {
             self.leave_view();
             let remembered = self.remembered.clone();
@@ -325,7 +331,12 @@ impl GraphEditor {
             outline: egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
             group: &mut group,
         };
-        let widget = || SnarlWidget::new().id(editor_id);
+        let style = SnarlStyle {
+            drag_pan_buttons: Some(controls.pan_bits()),
+            scroll_zooms: Some(controls.wheel_zooms()),
+            ..SnarlStyle::new()
+        };
+        let widget = || SnarlWidget::new().id(editor_id).style(style);
         widget().show(&mut self.snarl, &mut viewer, ui);
         if clicked.is_none() {
             clicked = self.node_under_click(ui, editor_id);

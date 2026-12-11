@@ -93,6 +93,8 @@ pub struct Behavior {
     picker: crate::picker::FolderPicker,
     /// Where the studio keeps its own files, the sample pictures among them.
     pub studio_dir: std::path::PathBuf,
+    /// What each key, mouse button and the wheel does.
+    pub controls: crate::Controls,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -130,6 +132,7 @@ impl Behavior {
             tools,
             tool_filter: String::new(),
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
+            controls: crate::Controls::default(),
             project,
             graph,
             viewer: crate::viewer::ImageViewer::default(),
@@ -454,7 +457,10 @@ impl egui_tiles::Behavior<Pane> for Behavior {
             .inner_margin(8.0)
             .show(ui, |ui| match pane {
                 Pane::Tools => self.show_tools(ui),
-                Pane::NodeEditor => self.graph.show(ui, &mut self.project, &self.timings),
+                Pane::NodeEditor => {
+                    self.graph
+                        .show(ui, &mut self.project, &self.timings, &self.controls);
+                }
                 Pane::Viewer => {
                     let targets = self.edit_targets();
                     if let Some(edit) = self.viewer.show(ui, &self.palette, &targets) {

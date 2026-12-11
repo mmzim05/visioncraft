@@ -167,3 +167,14 @@ fn the_scroll_wheel_zooms_the_node_editor() {
         &egui_kittest::SnapshotOptions::new().max_failed_pixels(200),
     );
 }
+
+#[test]
+fn the_tag_table_looks_like_a_spreadsheet() {
+    let mut harness = harness(Studio::new());
+    harness.run();
+    harness.get_by_label("Tags").click();
+    harness.run();
+    // The rows follow the tags' ids, which are random: the example's single tag keeps the picture
+    // the same every run.
+    harness.snapshot("tag_table");
+}

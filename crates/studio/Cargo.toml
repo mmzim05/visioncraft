@@ -20,6 +20,7 @@ parking_lot.workspace = true
 toml = "0.9"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "accesskit"] }
+egui_extras = { version = "0.37", default-features = false }
 egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true

@@ -21,6 +21,18 @@ Properties pane (the camera that node names reads them one after the other), the
 shows how long each node took. Click a node to see its parameters; click a tool in the list to add
 it. Regions, points, lines and circles are edited by dragging their handles on the image.
 
+Moving around:
+
+- In the node editor and the image pane the scroll wheel zooms and the middle mouse button
+  pans. Edit > Preferences changes these and every key (Undo, Redo, Save), and sets the node
+  editor's background (plain, grid or points) and whether nodes snap to it.
+- Click a node to see its image in the image pane; "Pin" keeps one node's image on show. When an
+  Acquire node is selected, the film strip shows its test pictures: click one to run on that
+  picture alone, "All" to go through them again.
+- Every pane has a tab bar: drag it to move the pane to another tile. View > Panes switches panes
+  on and off, and View > Reset layout brings the default back.
+- Edit > Settings picks the theme (VisionCraft dark or light, or an Omarchy theme copied in).
+
 To open the example project that ships with the repository, use File, Open project..., and type the
 path of `examples/count-blobs`. File, Save as... writes a project folder you can keep in git.
 

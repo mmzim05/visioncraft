@@ -7,10 +7,7 @@ use tool_api::{
     Params, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
     Values,
 };
-use vision_gpu::Gpu;
-use vision_toolkit::{
-    EdgeSearch, Pick, Polarity, Profiler, edge_points_in_rect, rect_of, robust_line, to_gray8,
-};
+use vision_toolkit::{EdgeSearch, Profiler, edge_points_in_rect, rect_of, robust_line};
 
 /// The tool id.
 pub const ID: &str = "vision.find-line";
@@ -39,10 +36,10 @@ fn descriptor() -> Descriptor {
                 Region::Rect(Rect::axis_aligned(10.0, 10.0, 80.0, 60.0)),
             ),
             ParamSpec::integer("lines", "Scan lines", 2, 500, 25),
-            ParamSpec::choice("polarity", "Edges", &["any", "rising", "falling"], "any"),
-            ParamSpec::choice("pick", "Keep", &["first", "last", "strongest"], "strongest"),
-            ParamSpec::number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
-            ParamSpec::integer("smoothing", "Smoothing (samples)", 1, 20, 2),
+            EdgeSearch::polarity_param("Edges"),
+            EdgeSearch::pick_param("strongest"),
+            EdgeSearch::contrast_param(),
+            EdgeSearch::smoothing_param(),
             ParamSpec::number("tolerance", "Outlier distance (pixels)", 0.1, 50.0, 1.5),
             ParamSpec::integer("min_points", "Fewest points for a line", 2, 500, 5),
         ],
@@ -73,29 +70,12 @@ fn run(
     params: &Params,
     environment: &dyn Environment,
 ) -> Result<ToolOutput, ToolError> {
-    // The GPU when the image is already there: copying a picture in to sample a few thousand
-    // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && inputs.device_image("image")?.is_some()
-    {
-        let profiler = gpu
-            .input(inputs, "image")
-            .and_then(|image| Ok(gpu.profiler(&image)?));
-        if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
-            return Ok(output);
-        }
-    }
-    measure(params, &to_gray8(inputs.image("image")?)?)
+    vision_gpu::measure_profiles(environment, inputs, |source| measure(params, source))
 }
 
 fn measure(params: &Params, source: &dyn Profiler) -> Result<ToolOutput, ToolError> {
     let rect = rect_of(params.region("region")?)?;
-    let search = EdgeSearch {
-        polarity: Polarity::from_name(params.text("polarity")?),
-        pick: Pick::from_name(params.text("pick")?),
-        smoothing: usize::try_from(params.integer("smoothing")?).unwrap_or(1),
-        contrast: params.number("contrast")?,
-    };
+    let search = EdgeSearch::from_params(params)?;
     let lines = usize::try_from(params.integer("lines")?).unwrap_or(2);
     let scanned = edge_points_in_rect(source, &rect, lines, &search)?;
     let minimum = usize::try_from(params.integer("min_points")?).unwrap_or(2);

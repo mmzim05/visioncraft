@@ -3,10 +3,36 @@
 //! The image stays on the GPU. Every scan line of a measurement is sampled in one dispatch and
 //! only the profiles come back, a few thousand numbers instead of the whole picture.
 
-use tool_api::{Point, Rect, ToolError};
-use vision_toolkit::{Profiler, rect_axes};
+use tool_api::{Environment, Point, Rect, ToolError, ToolOutput, Values};
+use vision_toolkit::{Profiler, rect_axes, to_gray8};
 
 use crate::{Gpu, GpuError, GpuImage};
+
+/// Runs an edge tool's `measure` on the brightness profiles of the `image` input. When the image
+/// is already on the GPU the profiles are sampled there: copying a picture in to sample a few
+/// thousand points would cost more than the CPU takes, so a picture in host memory is measured on
+/// the CPU. So is one the GPU fails on.
+///
+/// # Errors
+///
+/// The input is not an image, or `measure` fails on the CPU.
+pub fn measure_profiles(
+    environment: &dyn Environment,
+    inputs: &Values,
+    measure: impl Fn(&dyn Profiler) -> Result<ToolOutput, ToolError>,
+) -> Result<ToolOutput, ToolError> {
+    if let Some(gpu) = Gpu::from_environment(environment)
+        && inputs.device_image("image")?.is_some()
+    {
+        let profiler = gpu
+            .input(inputs, "image")
+            .and_then(|image| Ok(gpu.profiler(&image)?));
+        if let Ok(output) = profiler.and_then(|source| measure(&source)) {
+            return Ok(output);
+        }
+    }
+    measure(&to_gray8(inputs.image("image")?)?)
+}
 
 /// The two sampling kernels share this: bilinear brightness at an image coordinate, with the
 /// border pixels repeated, exactly like `vision_toolkit::sample`.

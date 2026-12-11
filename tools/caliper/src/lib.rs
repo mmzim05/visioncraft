@@ -7,8 +7,9 @@ use tool_api::{
     ParamSpec, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
     ToolOutput, Value, Values,
 };
-use vision_gpu::Gpu;
-use vision_toolkit::{Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
+use vision_toolkit::{
+    EdgeSearch, Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile,
+};
 
 /// The tool id.
 pub const ID: &str = "vision.caliper";
@@ -34,9 +35,9 @@ fn descriptor() -> Descriptor {
                 "Region (the scan runs along its x axis)",
                 Region::Rect(Rect::axis_aligned(20.0, 20.0, 60.0, 20.0)),
             ),
-            ParamSpec::choice("polarity", "Edges", &["any", "rising", "falling"], "any"),
-            ParamSpec::number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
-            ParamSpec::integer("smoothing", "Smoothing (samples)", 1, 20, 2),
+            EdgeSearch::polarity_param("Edges"),
+            EdgeSearch::contrast_param(),
+            EdgeSearch::smoothing_param(),
             ParamSpec::integer("max_edges", "Most edges to report", 1, 100, 10),
         ],
         sheet: vec![
@@ -67,19 +68,7 @@ fn run(
     params: &Params,
     environment: &dyn Environment,
 ) -> Result<ToolOutput, ToolError> {
-    // The GPU when the image is already there: copying a picture in to sample a few thousand
-    // points would cost more than the CPU takes. Otherwise, or if the GPU fails, the CPU.
-    if let Some(gpu) = Gpu::from_environment(environment)
-        && inputs.device_image("image")?.is_some()
-    {
-        let profiler = gpu
-            .input(inputs, "image")
-            .and_then(|image| Ok(gpu.profiler(&image)?));
-        if let Ok(output) = profiler.and_then(|source| measure(params, &source)) {
-            return Ok(output);
-        }
-    }
-    measure(params, &to_gray8(inputs.image("image")?)?)
+    vision_gpu::measure_profiles(environment, inputs, |source| measure(params, source))
 }
 
 fn measure(params: &Params, source: &dyn Profiler) -> Result<ToolOutput, ToolError> {

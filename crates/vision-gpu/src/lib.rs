@@ -32,7 +32,7 @@ pub use environment::GpuOnly;
 pub use error::GpuError;
 pub use image::GpuImage;
 pub use kernels::{BUNDLE_PATH, KernelBundle};
-pub use profile::GpuProfiler;
+pub use profile::{GpuProfiler, measure_profiles};
 pub use resize::ResizeFilter;
 pub use shape::match_shape;
 pub use tool_run::no_gpu;

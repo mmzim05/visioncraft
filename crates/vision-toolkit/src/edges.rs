@@ -1,6 +1,6 @@
 use image::GrayImage;
 use rayon::prelude::*;
-use tool_api::{Point, Rect, Region, ToolError};
+use tool_api::{ParamSpec, Params, Point, Rect, Region, ToolError};
 
 /// Which brightness steps count as edges, looking along the scan direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,6 +289,46 @@ pub struct EdgeSearch {
     pub smoothing: usize,
     /// Smallest brightness step that counts.
     pub contrast: f64,
+}
+
+impl EdgeSearch {
+    /// The `polarity` parameter. `label` says which way the tool reads the scans.
+    #[must_use]
+    pub fn polarity_param(label: &str) -> ParamSpec {
+        ParamSpec::choice("polarity", label, &["any", "rising", "falling"], "any")
+    }
+
+    /// The `pick` parameter: which edge to keep when a scan line has several.
+    #[must_use]
+    pub fn pick_param(default: &str) -> ParamSpec {
+        ParamSpec::choice("pick", "Keep", &["first", "last", "strongest"], default)
+    }
+
+    /// The `contrast` parameter: the smallest brightness step that counts.
+    #[must_use]
+    pub fn contrast_param() -> ParamSpec {
+        ParamSpec::number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0)
+    }
+
+    /// The `smoothing` parameter: the half window of the slope filter.
+    #[must_use]
+    pub fn smoothing_param() -> ParamSpec {
+        ParamSpec::integer("smoothing", "Smoothing (samples)", 1, 20, 2)
+    }
+
+    /// The search that the `polarity`, `pick`, `smoothing` and `contrast` parameters describe.
+    ///
+    /// # Errors
+    ///
+    /// A parameter is missing or has the wrong kind.
+    pub fn from_params(params: &Params) -> Result<Self, ToolError> {
+        Ok(Self {
+            polarity: Polarity::from_name(params.text("polarity")?),
+            pick: Pick::from_name(params.text("pick")?),
+            smoothing: usize::try_from(params.integer("smoothing")?).unwrap_or(1),
+            contrast: params.number("contrast")?,
+        })
+    }
 }
 
 /// The edge a scan line from `start` to `end` finds, given its profile.

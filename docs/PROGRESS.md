@@ -980,6 +980,9 @@ first, physical cameras and PLCs last.)
   the user (node status, region checks, script messages) and foreign errors that are not `Clone`
   or `Eq` (OPC UA, minisign). User decision: a GPU is required, CPU tools stay as the test
   reference (DESIGN.md, #94).
+- 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
+  `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
+  edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.
 - 2026-12-10: `runtime::serve` is a `ScanLoop` with one method per job (#96). The studio menus are
   data (`crates/studio/src/menu.rs`): an `Item` list, one `show_items` that draws any list, one
   `run_command` match, and one shortcut table that feeds both the key handler and the labels. The

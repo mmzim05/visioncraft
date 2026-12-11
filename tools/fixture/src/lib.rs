@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec, ParamValue,
-    Params, Point, PortSpec, PortType, Tool, ToolError, ToolOutput, Transform, Value, Values,
+    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamSpec, Params, Point, PortSpec,
+    PortType, Tool, ToolError, ToolOutput, Transform, Value, Values,
 };
 
 /// The tool id.
@@ -26,21 +26,18 @@ fn descriptor() -> Descriptor {
         ],
         outputs: vec![PortSpec::required("transform", PortType::Transform)],
         params: vec![
-            ParamSpec {
-                name: "reference_position".to_owned(),
-                label: "Reference position".to_owned(),
-                kind: ParamKind::Point,
-                default: ParamValue::Point(Point::new(0.0, 0.0)),
-            },
-            ParamSpec {
-                name: "reference_angle".to_owned(),
-                label: "Reference angle (degrees)".to_owned(),
-                kind: ParamKind::Number {
-                    min: -360.0,
-                    max: 360.0,
-                },
-                default: ParamValue::Number(0.0),
-            },
+            ParamSpec::point(
+                "reference_position",
+                "Reference position",
+                Point::new(0.0, 0.0),
+            ),
+            ParamSpec::number(
+                "reference_angle",
+                "Reference angle (degrees)",
+                -360.0,
+                360.0,
+                0.0,
+            ),
         ],
         sheet: Vec::new(),
         changelog: "First version. The transform rotates by the angle change about the reference \
@@ -77,6 +74,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::execute;
 
     use super::*;

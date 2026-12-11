@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use imageproc::contrast::{ThresholdType, otsu_level, threshold};
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
-    PortType, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, ParamSpec, Params, PortSpec, PortType, SheetCell,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, otsu_from_histogram, to_gray8};
@@ -28,26 +28,9 @@ fn descriptor() -> Descriptor {
             PortSpec::required("level", PortType::Integer(IntKind::USInt)),
         ],
         params: vec![
-            ParamSpec {
-                name: "mode".to_owned(),
-                label: "Mode".to_owned(),
-                kind: ParamKind::Choice {
-                    options: vec!["fixed".to_owned(), "otsu".to_owned()],
-                },
-                default: ParamValue::Choice("fixed".to_owned()),
-            },
-            ParamSpec {
-                name: "level".to_owned(),
-                label: "Level (fixed mode)".to_owned(),
-                kind: ParamKind::Integer { min: 0, max: 255 },
-                default: ParamValue::Integer(128),
-            },
-            ParamSpec {
-                name: "invert".to_owned(),
-                label: "Invert".to_owned(),
-                kind: ParamKind::Bool,
-                default: ParamValue::Bool(false),
-            },
+            ParamSpec::choice("mode", "Mode", &["fixed", "otsu"], "fixed"),
+            ParamSpec::integer("level", "Level (fixed mode)", 0, 255, 128),
+            ParamSpec::flag("invert", "Invert", false),
         ],
         sheet: vec![SheetCell {
             output: "level".to_owned(),
@@ -121,6 +104,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

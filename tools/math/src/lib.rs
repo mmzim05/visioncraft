@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, SheetCell,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -32,18 +32,14 @@ fn descriptor() -> Descriptor {
             PortSpec::required("b", PortType::LReal),
         ],
         outputs: vec![PortSpec::required("result", PortType::LReal)],
-        params: vec![ParamSpec {
-            name: "operation".to_owned(),
-            label: "Operation".to_owned(),
-            kind: ParamKind::Choice {
-                options: [
-                    "add", "subtract", "multiply", "divide", "modulo", "power", "min", "max",
-                ]
-                .map(str::to_owned)
-                .to_vec(),
-            },
-            default: ParamValue::Choice("add".to_owned()),
-        }],
+        params: vec![ParamSpec::choice(
+            "operation",
+            "Operation",
+            &[
+                "add", "subtract", "multiply", "divide", "modulo", "power", "min", "max",
+            ],
+            "add",
+        )],
         sheet: vec![SheetCell {
             output: "result".to_owned(),
             label: "Result".to_owned(),
@@ -87,6 +83,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::execute;
 
     use super::*;

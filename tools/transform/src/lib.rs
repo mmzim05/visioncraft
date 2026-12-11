@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Value,
+    Values,
 };
 
 /// The tool id.
@@ -36,14 +36,12 @@ fn descriptor() -> Descriptor {
             PortSpec::optional("points", PortType::List(Box::new(PortType::Point))),
             PortSpec::optional("region", PortType::Region),
         ],
-        params: vec![ParamSpec {
-            name: "direction".to_owned(),
-            label: "Direction".to_owned(),
-            kind: ParamKind::Choice {
-                options: vec!["forward".to_owned(), "inverse".to_owned()],
-            },
-            default: ParamValue::Choice("forward".to_owned()),
-        }],
+        params: vec![ParamSpec::choice(
+            "direction",
+            "Direction",
+            &["forward", "inverse"],
+            "forward",
+        )],
         sheet: Vec::new(),
         changelog: "First version. Each output is set when the input of the same name is. \
                     Rotated regions stay exact only for rigid transforms."
@@ -93,6 +91,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Point, Rect, Region, Transform, execute};
 
     use super::*;

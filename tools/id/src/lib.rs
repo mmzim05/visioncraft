@@ -64,12 +64,7 @@ fn descriptor() -> Descriptor {
                 },
                 default: ParamValue::Choice("any".to_owned()),
             },
-            ParamSpec {
-                name: "multiple".to_owned(),
-                label: "Read every code in the image".to_owned(),
-                kind: ParamKind::Bool,
-                default: ParamValue::Bool(false),
-            },
+            ParamSpec::flag("multiple", "Read every code in the image", false),
         ],
         sheet: vec![
             SheetCell {

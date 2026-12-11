@@ -85,6 +85,82 @@ pub struct ParamSpec {
 }
 
 impl ParamSpec {
+    fn new(name: &str, label: &str, kind: ParamKind, default: ParamValue) -> Self {
+        Self {
+            name: name.to_owned(),
+            label: label.to_owned(),
+            kind,
+            default,
+        }
+    }
+
+    /// A number within `min..=max`.
+    pub fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> Self {
+        Self::new(
+            name,
+            label,
+            ParamKind::Number { min, max },
+            ParamValue::Number(default),
+        )
+    }
+
+    /// A whole number within `min..=max`.
+    pub fn integer(name: &str, label: &str, min: i64, max: i64, default: i64) -> Self {
+        Self::new(
+            name,
+            label,
+            ParamKind::Integer { min, max },
+            ParamValue::Integer(default),
+        )
+    }
+
+    /// One of `options`. `default` should be one of them.
+    pub fn choice(name: &str, label: &str, options: &[&str], default: &str) -> Self {
+        Self::new(
+            name,
+            label,
+            ParamKind::Choice {
+                options: options.iter().map(|option| (*option).to_owned()).collect(),
+            },
+            ParamValue::Choice(default.to_owned()),
+        )
+    }
+
+    /// A flag.
+    pub fn flag(name: &str, label: &str, default: bool) -> Self {
+        Self::new(name, label, ParamKind::Bool, ParamValue::Bool(default))
+    }
+
+    /// Free text.
+    pub fn text(name: &str, label: &str, default: &str) -> Self {
+        Self::new(
+            name,
+            label,
+            ParamKind::Text,
+            ParamValue::Text(default.to_owned()),
+        )
+    }
+
+    /// Named settings whose schema the device supplies, such as camera settings.
+    pub fn settings(name: &str, label: &str) -> Self {
+        Self::new(
+            name,
+            label,
+            ParamKind::Settings,
+            ParamValue::Map(BTreeMap::new()),
+        )
+    }
+
+    /// A point, edited on the image.
+    pub fn point(name: &str, label: &str, default: Point) -> Self {
+        Self::new(name, label, ParamKind::Point, ParamValue::Point(default))
+    }
+
+    /// A region, edited on the image.
+    pub fn region(name: &str, label: &str, default: Region) -> Self {
+        Self::new(name, label, ParamKind::Region, ParamValue::Region(default))
+    }
+
     /// Checks that a value fits this parameter's kind and range.
     pub fn check(&self, value: &ParamValue) -> Result<(), ToolError> {
         let problem = match (&self.kind, value) {
@@ -268,12 +344,7 @@ mod tests {
     use crate::value::Rect;
 
     fn threshold_spec() -> ParamSpec {
-        ParamSpec {
-            name: "threshold".to_owned(),
-            label: "Threshold".to_owned(),
-            kind: ParamKind::Integer { min: 0, max: 255 },
-            default: ParamValue::Integer(128),
-        }
+        ParamSpec::integer("threshold", "Threshold", 0, 255, 128)
     }
 
     #[test]
@@ -303,37 +374,24 @@ mod tests {
 
     #[test]
     fn choice_must_be_an_option() {
-        let spec = ParamSpec {
-            name: "mode".to_owned(),
-            label: "Mode".to_owned(),
-            kind: ParamKind::Choice {
-                options: vec!["fast".to_owned(), "exact".to_owned()],
-            },
-            default: ParamValue::Choice("fast".to_owned()),
-        };
+        let spec = ParamSpec::choice("mode", "Mode", &["fast", "exact"], "fast");
         assert!(spec.check(&ParamValue::Choice("exact".to_owned())).is_ok());
         assert!(spec.check(&ParamValue::Choice("slow".to_owned())).is_err());
     }
 
     #[test]
     fn nan_is_not_in_range() {
-        let spec = ParamSpec {
-            name: "gain".to_owned(),
-            label: "Gain".to_owned(),
-            kind: ParamKind::Number { min: 0.0, max: 1.0 },
-            default: ParamValue::Number(0.5),
-        };
+        let spec = ParamSpec::number("gain", "Gain", 0.0, 1.0, 0.5);
         assert!(spec.check(&ParamValue::Number(f64::NAN)).is_err());
     }
 
     #[test]
     fn geometry_params_are_checked() -> Result<(), ToolError> {
-        let spec = ParamSpec {
-            name: "roi".to_owned(),
-            label: "Region".to_owned(),
-            kind: ParamKind::Region,
-            default: ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 10.0, 10.0))),
-        };
+        let spec = ParamSpec::region(
+            "roi",
+            "Region",
+            Region::Rect(Rect::axis_aligned(0.0, 0.0, 10.0, 10.0)),
+        );
         let resolved = Params::new().resolve(std::slice::from_ref(&spec))?;
         assert!(resolved.region("roi").is_ok());
         let flat = ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 0.0, 10.0)));
@@ -353,12 +411,7 @@ mod tests {
 
     #[test]
     fn settings_hold_named_values_the_tool_does_not_know() -> Result<(), ToolError> {
-        let spec = ParamSpec {
-            name: "settings".to_owned(),
-            label: "Camera settings".to_owned(),
-            kind: ParamKind::Settings,
-            default: ParamValue::Map(BTreeMap::new()),
-        };
+        let spec = ParamSpec::settings("settings", "Camera settings");
         let given = ParamValue::Map(BTreeMap::from([(
             "exposure".to_owned(),
             ParamValue::Number(5000.0),

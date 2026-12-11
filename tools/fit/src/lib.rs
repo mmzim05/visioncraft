@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec, ParamValue,
-    Params, PortSpec, PortType, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamSpec, Params, PortSpec,
+    PortType, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_ops::{fit_circle, fit_ellipse, fit_line};
 
@@ -30,14 +30,12 @@ fn descriptor() -> Descriptor {
             PortSpec::optional("ellipse", PortType::Ellipse),
             PortSpec::required("rms", PortType::LReal),
         ],
-        params: vec![ParamSpec {
-            name: "shape".to_owned(),
-            label: "Shape".to_owned(),
-            kind: ParamKind::Choice {
-                options: ["line", "circle", "ellipse"].map(str::to_owned).to_vec(),
-            },
-            default: ParamValue::Choice("line".to_owned()),
-        }],
+        params: vec![ParamSpec::choice(
+            "shape",
+            "Shape",
+            &["line", "circle", "ellipse"],
+            "line",
+        )],
         sheet: vec![SheetCell {
             output: "rms".to_owned(),
             label: "Fit error".to_owned(),
@@ -98,6 +96,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Point, execute};
 
     use super::*;

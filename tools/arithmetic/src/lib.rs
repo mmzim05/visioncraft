@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
@@ -34,16 +34,12 @@ fn descriptor() -> Descriptor {
             PortSpec::required("b", PortType::Image),
         ],
         outputs: vec![PortSpec::required("image", PortType::Image)],
-        params: vec![ParamSpec {
-            name: "operation".to_owned(),
-            label: "Operation".to_owned(),
-            kind: ParamKind::Choice {
-                options: ["add", "subtract", "difference", "min", "max"]
-                    .map(str::to_owned)
-                    .to_vec(),
-            },
-            default: ParamValue::Choice("add".to_owned()),
-        }],
+        params: vec![ParamSpec::choice(
+            "operation",
+            "Operation",
+            &["add", "subtract", "difference", "min", "max"],
+            "add",
+        )],
         sheet: Vec::new(),
         changelog: "First version. 8-bit mono, results cut to 0..255. Both images must have the \
                     same size. Subtract is a minus b; difference is the absolute difference."
@@ -115,6 +111,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

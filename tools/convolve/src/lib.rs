@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
@@ -32,36 +32,20 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            ParamSpec {
-                name: "kernel".to_owned(),
-                label: "Kernel (rows separated by ;)".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text("1 1 1; 1 1 1; 1 1 1".to_owned()),
-            },
-            ParamSpec {
-                name: "divisor".to_owned(),
-                label: "Divisor (0 = sum of the kernel)".to_owned(),
-                kind: ParamKind::Number {
-                    min: -1.0e6,
-                    max: 1.0e6,
-                },
-                default: ParamValue::Number(0.0),
-            },
-            ParamSpec {
-                name: "offset".to_owned(),
-                label: "Offset".to_owned(),
-                kind: ParamKind::Number {
-                    min: -255.0,
-                    max: 255.0,
-                },
-                default: ParamValue::Number(0.0),
-            },
-            ParamSpec {
-                name: "absolute".to_owned(),
-                label: "Take the absolute value".to_owned(),
-                kind: ParamKind::Bool,
-                default: ParamValue::Bool(false),
-            },
+            ParamSpec::text(
+                "kernel",
+                "Kernel (rows separated by ;)",
+                "1 1 1; 1 1 1; 1 1 1",
+            ),
+            ParamSpec::number(
+                "divisor",
+                "Divisor (0 = sum of the kernel)",
+                -1.0e6,
+                1.0e6,
+                0.0,
+            ),
+            ParamSpec::number("offset", "Offset", -255.0, 255.0, 0.0),
+            ParamSpec::flag("absolute", "Take the absolute value", false),
         ],
         sheet: Vec::new(),
         changelog:
@@ -191,6 +175,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

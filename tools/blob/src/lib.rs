@@ -6,8 +6,8 @@ use image::Luma;
 use imageproc::region_labelling::{Connectivity, connected_components};
 use tool_api::{
     Blob, Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape,
-    ParamKind, ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell,
-    Tool, ToolError, ToolOutput, Value, Values,
+    ParamSpec, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::to_gray8;
@@ -16,14 +16,6 @@ use vision_ops::to_gray8;
 pub const ID: &str = "vision.blob";
 
 fn descriptor() -> Descriptor {
-    let choice = |name: &str, label: &str, options: &[&str]| ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Choice {
-            options: options.iter().map(|o| (*o).to_owned()).collect(),
-        },
-        default: ParamValue::Choice(options[0].to_owned()),
-    };
     Descriptor {
         id: ID.to_owned(),
         version: 1,
@@ -44,23 +36,10 @@ fn descriptor() -> Descriptor {
             PortSpec::required("count", PortType::Integer(IntKind::DInt)),
         ],
         params: vec![
-            choice("polarity", "Blobs are", &["bright", "dark"]),
-            choice("connectivity", "Neighbours", &["8", "4"]),
-            ParamSpec {
-                name: "threshold".to_owned(),
-                label: "Threshold (0 to 255)".to_owned(),
-                kind: ParamKind::Integer { min: 0, max: 255 },
-                default: ParamValue::Integer(128),
-            },
-            ParamSpec {
-                name: "min_area".to_owned(),
-                label: "Smallest area (pixels)".to_owned(),
-                kind: ParamKind::Integer {
-                    min: 1,
-                    max: 100_000_000,
-                },
-                default: ParamValue::Integer(1),
-            },
+            ParamSpec::choice("polarity", "Blobs are", &["bright", "dark"], "bright"),
+            ParamSpec::choice("connectivity", "Neighbours", &["8", "4"], "8"),
+            ParamSpec::integer("threshold", "Threshold (0 to 255)", 0, 255, 128),
+            ParamSpec::integer("min_area", "Smallest area (pixels)", 1, 100_000_000, 1),
         ],
         sheet: vec![SheetCell {
             output: "count".to_owned(),
@@ -227,6 +206,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

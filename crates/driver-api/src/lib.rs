@@ -243,7 +243,7 @@ impl DriverRegistry {
 mod tests {
     use std::sync::Arc;
 
-    use tool_api::{ParamKind, ParamValue};
+    use tool_api::ParamValue;
 
     use super::*;
 
@@ -264,12 +264,7 @@ mod tests {
             id: "test.fake".to_owned(),
             version,
             name: "Fake".to_owned(),
-            config: vec![ParamSpec {
-                name: "address".to_owned(),
-                label: "Address".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text(String::new()),
-            }],
+            config: vec![ParamSpec::text("address", "Address", "")],
             settings: Vec::new(),
             addresses: Vec::new(),
             changelog: "Test driver.".to_owned(),

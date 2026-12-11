@@ -3,23 +3,14 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pixel-map";
-
-fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Number { min, max },
-        default: ParamValue::Number(default),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -41,21 +32,17 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            ParamSpec {
-                name: "mode".to_owned(),
-                label: "Mode".to_owned(),
-                kind: ParamKind::Choice {
-                    options: ["linear", "gamma", "levels", "invert"]
-                        .map(str::to_owned)
-                        .to_vec(),
-                },
-                default: ParamValue::Choice("linear".to_owned()),
-            },
-            number("gain", "Gain (linear)", 0.0, 100.0, 1.0),
-            number("offset", "Offset (linear)", -255.0, 255.0, 0.0),
-            number("gamma", "Gamma (gamma)", 0.05, 20.0, 1.0),
-            number("black", "Black point (levels)", 0.0, 254.0, 0.0),
-            number("white", "White point (levels)", 1.0, 255.0, 255.0),
+            ParamSpec::choice(
+                "mode",
+                "Mode",
+                &["linear", "gamma", "levels", "invert"],
+                "linear",
+            ),
+            ParamSpec::number("gain", "Gain (linear)", 0.0, 100.0, 1.0),
+            ParamSpec::number("offset", "Offset (linear)", -255.0, 255.0, 0.0),
+            ParamSpec::number("gamma", "Gamma (gamma)", 0.05, 20.0, 1.0),
+            ParamSpec::number("black", "Black point (levels)", 0.0, 254.0, 0.0),
+            ParamSpec::number("white", "White point (levels)", 1.0, 255.0, 255.0),
         ],
         sheet: Vec::new(),
         changelog:
@@ -132,6 +119,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

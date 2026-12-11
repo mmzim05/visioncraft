@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
-    PortType, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, ParamSpec, Params, PortSpec, PortType, SheetCell,
+    Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
@@ -40,18 +40,8 @@ fn descriptor() -> Descriptor {
             PortSpec::required("max_difference", PortType::LReal),
         ],
         params: vec![
-            ParamSpec {
-                name: "threshold".to_owned(),
-                label: "Smallest difference (0 to 255)".to_owned(),
-                kind: ParamKind::Integer { min: 0, max: 255 },
-                default: ParamValue::Integer(30),
-            },
-            ParamSpec {
-                name: "tolerance".to_owned(),
-                label: "Edge tolerance (pixels)".to_owned(),
-                kind: ParamKind::Integer { min: 0, max: 10 },
-                default: ParamValue::Integer(1),
-            },
+            ParamSpec::integer("threshold", "Smallest difference (0 to 255)", 0, 255, 30),
+            ParamSpec::integer("tolerance", "Edge tolerance (pixels)", 0, 10, 1),
         ],
         sheet: vec![
             SheetCell {
@@ -203,6 +193,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

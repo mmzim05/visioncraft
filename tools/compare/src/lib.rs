@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType, SheetCell,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -34,32 +34,20 @@ fn descriptor() -> Descriptor {
         ],
         outputs: vec![PortSpec::required("result", PortType::Bool)],
         params: vec![
-            ParamSpec {
-                name: "operation".to_owned(),
-                label: "A is".to_owned(),
-                kind: ParamKind::Choice {
-                    options: [
-                        "equal to",
-                        "not equal to",
-                        "less than",
-                        "at most",
-                        "greater than",
-                        "at least",
-                    ]
-                    .map(str::to_owned)
-                    .to_vec(),
-                },
-                default: ParamValue::Choice("equal to".to_owned()),
-            },
-            ParamSpec {
-                name: "tolerance".to_owned(),
-                label: "Tolerance".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.0,
-                    max: 1.0e12,
-                },
-                default: ParamValue::Number(0.0),
-            },
+            ParamSpec::choice(
+                "operation",
+                "A is",
+                &[
+                    "equal to",
+                    "not equal to",
+                    "less than",
+                    "at most",
+                    "greater than",
+                    "at least",
+                ],
+                "equal to",
+            ),
+            ParamSpec::number("tolerance", "Tolerance", 0.0, 1.0e12, 0.0),
         ],
         sheet: vec![SheetCell {
             output: "result".to_owned(),
@@ -98,6 +86,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::execute;
 
     use super::*;

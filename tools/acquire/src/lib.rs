@@ -1,11 +1,10 @@
 //! Acquire: grabs an image from a camera of the runtime.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -30,18 +29,8 @@ fn descriptor() -> Descriptor {
         inputs: Vec::new(),
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            ParamSpec {
-                name: "device".to_owned(),
-                label: "Camera".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text("camera1".to_owned()),
-            },
-            ParamSpec {
-                name: "settings".to_owned(),
-                label: "Camera settings".to_owned(),
-                kind: ParamKind::Settings,
-                default: ParamValue::Map(BTreeMap::new()),
-            },
+            ParamSpec::text("device", "Camera", "camera1"),
+            ParamSpec::settings("settings", "Camera settings"),
         ],
         sheet: Vec::new(),
         changelog: "First version. The camera is named in the program and configured on the \
@@ -69,7 +58,9 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Mutex;
+    use tool_api::ParamValue;
 
     use tool_api::{Image, Layout, execute, execute_in};
 

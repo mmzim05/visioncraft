@@ -21,7 +21,7 @@ use driver_api::{BoundTag, DeviceStatus, DriverDescriptor, DriverError, Link, Pr
 use tokio_modbus::server::Service;
 use tokio_modbus::server::tcp::{Server, accept_tcp_connection};
 use tokio_modbus::{ExceptionCode, Request, Response};
-use tool_api::{ParamKind, ParamSpec, ParamValue, Params, Value};
+use tool_api::{ParamSpec, ParamValue, Params, Value};
 
 /// The driver id.
 pub const ID: &str = "vision.modbus-tcp";
@@ -43,40 +43,18 @@ fn descriptor() -> DriverDescriptor {
         version: 1,
         name: "Modbus TCP server".to_owned(),
         config: vec![
-            ParamSpec {
-                name: "listen".to_owned(),
-                label: "Listen on (address:port)".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text("127.0.0.1:5020".to_owned()),
-            },
-            ParamSpec {
-                name: "word_order".to_owned(),
-                label: "Words of 32 and 64 bit values".to_owned(),
-                kind: ParamKind::Choice {
-                    options: WORD_ORDERS.map(str::to_owned).to_vec(),
-                },
-                default: ParamValue::Choice(WORD_ORDERS[0].to_owned()),
-            },
+            ParamSpec::text("listen", "Listen on (address:port)", "127.0.0.1:5020"),
+            ParamSpec::choice(
+                "word_order",
+                "Words of 32 and 64 bit values",
+                &WORD_ORDERS,
+                WORD_ORDERS[0],
+            ),
         ],
         settings: Vec::new(),
         addresses: vec![
-            ParamSpec {
-                name: "area".to_owned(),
-                label: "Area".to_owned(),
-                kind: ParamKind::Choice {
-                    options: AREAS.map(str::to_owned).to_vec(),
-                },
-                default: ParamValue::Choice(AREAS[2].to_owned()),
-            },
-            ParamSpec {
-                name: "address".to_owned(),
-                label: "Address (from 0)".to_owned(),
-                kind: ParamKind::Integer {
-                    min: 0,
-                    max: 65_535,
-                },
-                default: ParamValue::Integer(0),
-            },
+            ParamSpec::choice("area", "Area", &AREAS, AREAS[2]),
+            ParamSpec::integer("address", "Address (from 0)", 0, 65_535, 0),
         ],
         changelog: "First version. Coils, discrete inputs, holding and input registers for BOOL, \
                     the integers, REAL and LREAL."

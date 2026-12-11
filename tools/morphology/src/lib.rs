@@ -5,8 +5,8 @@ use std::sync::Arc;
 use imageproc::distance_transform::Norm;
 use imageproc::morphology::{close, dilate, erode, open};
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
@@ -26,30 +26,14 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            ParamSpec {
-                name: "operation".to_owned(),
-                label: "Operation".to_owned(),
-                kind: ParamKind::Choice {
-                    options: ["erode", "dilate", "open", "close"]
-                        .map(str::to_owned)
-                        .to_vec(),
-                },
-                default: ParamValue::Choice("erode".to_owned()),
-            },
-            ParamSpec {
-                name: "radius".to_owned(),
-                label: "Radius (pixels)".to_owned(),
-                kind: ParamKind::Integer { min: 1, max: 100 },
-                default: ParamValue::Integer(1),
-            },
-            ParamSpec {
-                name: "shape".to_owned(),
-                label: "Shape".to_owned(),
-                kind: ParamKind::Choice {
-                    options: ["square", "diamond"].map(str::to_owned).to_vec(),
-                },
-                default: ParamValue::Choice("square".to_owned()),
-            },
+            ParamSpec::choice(
+                "operation",
+                "Operation",
+                &["erode", "dilate", "open", "close"],
+                "erode",
+            ),
+            ParamSpec::integer("radius", "Radius (pixels)", 1, 100, 1),
+            ParamSpec::choice("shape", "Shape", &["square", "diamond"], "square"),
         ],
         sheet: Vec::new(),
         changelog: "First version. Expects a black and white image: 255 is the foreground."
@@ -119,6 +103,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

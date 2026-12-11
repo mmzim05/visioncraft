@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use image::imageops::{FilterType, resize};
 use tool_api::{
-    Descriptor, Environment, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
-    PortType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Layout, ParamSpec, Params, PortSpec, PortType, Tool,
+    ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::{Gpu, ResizeFilter};
 use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
@@ -14,12 +14,7 @@ use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 pub const ID: &str = "vision.resize";
 
 fn descriptor() -> Descriptor {
-    let size = |name: &str, label: &str| ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Integer { min: 1, max: 16384 },
-        default: ParamValue::Integer(256),
-    };
+    let size = |name: &str, label: &str| ParamSpec::integer(name, label, 1, 16384, 256);
     Descriptor {
         id: ID.to_owned(),
         version: 1,
@@ -33,16 +28,12 @@ fn descriptor() -> Descriptor {
         params: vec![
             size("width", "Width (pixels)"),
             size("height", "Height (pixels)"),
-            ParamSpec {
-                name: "filter".to_owned(),
-                label: "Filter".to_owned(),
-                kind: ParamKind::Choice {
-                    options: ["nearest", "bilinear", "bicubic", "lanczos"]
-                        .map(str::to_owned)
-                        .to_vec(),
-                },
-                default: ParamValue::Choice("bilinear".to_owned()),
-            },
+            ParamSpec::choice(
+                "filter",
+                "Filter",
+                &["nearest", "bilinear", "bicubic", "lanczos"],
+                "bilinear",
+            ),
         ],
         sheet: Vec::new(),
         changelog: "First version. Works on 8-bit mono and RGB; other formats are converted first."
@@ -113,6 +104,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, execute};
 
     use super::*;

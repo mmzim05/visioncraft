@@ -322,7 +322,7 @@ pub fn execute_in(
 pub(crate) mod tests {
     use super::*;
     use crate::overlay::{OverlayRole, OverlayShape};
-    use crate::params::{ParamKind, ParamValue};
+    use crate::params::ParamValue;
     use crate::value::{Point, Value};
 
     /// Multiplies a number by a factor. Returns text instead when `broken` is set.
@@ -349,15 +349,7 @@ pub(crate) mod tests {
             keywords: vec!["multiply".to_owned()],
             inputs: vec![PortSpec::required("value", PortType::LReal)],
             outputs: vec![PortSpec::required("result", PortType::LReal)],
-            params: vec![ParamSpec {
-                name: "factor".to_owned(),
-                label: "Factor".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.0,
-                    max: 100.0,
-                },
-                default: ParamValue::Number(2.0),
-            }],
+            params: vec![ParamSpec::number("factor", "Factor", 0.0, 100.0, 2.0)],
             sheet: vec![SheetCell {
                 output: "result".to_owned(),
                 label: "Result".to_owned(),

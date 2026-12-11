@@ -4,24 +4,15 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
-    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamSpec,
+    Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
+    Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{PoseMatch, PoseSearch, match_zncc_pose, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match";
-
-fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Number { min, max },
-        default: ParamValue::Number(default),
-    }
-}
 
 fn range(params: &Params, low: &str, high: &str) -> Result<(f64, f64), ToolError> {
     let (first, second) = (params.number(low)?, params.number(high)?);
@@ -67,22 +58,12 @@ fn descriptor() -> Descriptor {
             PortSpec::required("count", PortType::Integer(IntKind::DInt)),
         ],
         params: vec![
-            ParamSpec {
-                name: "min_score".to_owned(),
-                label: "Smallest score (0 to 1)".to_owned(),
-                kind: ParamKind::Number { min: 0.0, max: 1.0 },
-                default: ParamValue::Number(0.8),
-            },
-            ParamSpec {
-                name: "max_matches".to_owned(),
-                label: "Most matches".to_owned(),
-                kind: ParamKind::Integer { min: 1, max: 1000 },
-                default: ParamValue::Integer(1),
-            },
-            number("angle_min", "Smallest angle (degrees)", -180.0, 180.0, 0.0),
-            number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 0.0),
-            number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
-            number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
+            ParamSpec::number("min_score", "Smallest score (0 to 1)", 0.0, 1.0, 0.8),
+            ParamSpec::integer("max_matches", "Most matches", 1, 1000, 1),
+            ParamSpec::number("angle_min", "Smallest angle (degrees)", -180.0, 180.0, 0.0),
+            ParamSpec::number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 0.0),
+            ParamSpec::number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
+            ParamSpec::number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
         ],
         sheet: vec![
             SheetCell {
@@ -248,6 +229,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

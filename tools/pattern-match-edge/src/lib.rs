@@ -5,24 +5,15 @@ use std::sync::Arc;
 
 use image::GrayImage;
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
-    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool,
-    ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamSpec,
+    Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
+    Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{Sense, ShapeMatch, ShapeSearch, match_shape, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match-edge";
-
-fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Number { min, max },
-        default: ParamValue::Number(default),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -60,45 +51,33 @@ fn descriptor() -> Descriptor {
             PortSpec::required("count", PortType::Integer(IntKind::DInt)),
         ],
         params: vec![
-            number("min_score", "Smallest score (0 to 1)", 0.0, 1.0, 0.7),
-            ParamSpec {
-                name: "max_matches".to_owned(),
-                label: "Most matches".to_owned(),
-                kind: ParamKind::Integer { min: 1, max: 1000 },
-                default: ParamValue::Integer(1),
-            },
-            number(
+            ParamSpec::number("min_score", "Smallest score (0 to 1)", 0.0, 1.0, 0.7),
+            ParamSpec::integer("max_matches", "Most matches", 1, 1000, 1),
+            ParamSpec::number(
                 "contrast",
                 "Smallest edge contrast (gray levels)",
                 1.0,
                 255.0,
                 12.0,
             ),
-            number(
+            ParamSpec::number(
                 "scene_contrast",
                 "Smallest edge contrast in the picture (0 = same)",
                 0.0,
                 255.0,
                 0.0,
             ),
-            number(
+            ParamSpec::number(
                 "angle_min",
                 "Smallest angle (degrees)",
                 -180.0,
                 180.0,
                 -15.0,
             ),
-            number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 15.0),
-            number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
-            number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
-            ParamSpec {
-                name: "polarity".to_owned(),
-                label: "Edge direction".to_owned(),
-                kind: ParamKind::Choice {
-                    options: vec!["same".to_owned(), "either".to_owned()],
-                },
-                default: ParamValue::Choice("same".to_owned()),
-            },
+            ParamSpec::number("angle_max", "Largest angle (degrees)", -180.0, 180.0, 15.0),
+            ParamSpec::number("scale_min", "Smallest scale", 0.25, 4.0, 1.0),
+            ParamSpec::number("scale_max", "Largest scale", 0.25, 4.0, 1.0),
+            ParamSpec::choice("polarity", "Edge direction", &["same", "either"], "same"),
         ],
         sheet: vec![
             SheetCell {
@@ -282,6 +261,7 @@ pub fn tool() -> Arc<dyn Tool> {
 #[cfg(test)]
 mod tests {
     use testkit::{PART_SIZE, part, paste_posed};
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

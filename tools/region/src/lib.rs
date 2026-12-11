@@ -3,9 +3,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamKind, ParamSpec, ParamValue,
-    Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
-    Values,
+    Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamSpec, Params, Point, PortSpec,
+    PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -35,12 +34,11 @@ fn descriptor() -> Descriptor {
             PortSpec::required("area", PortType::LReal),
             PortSpec::required("center", PortType::Point),
         ],
-        params: vec![ParamSpec {
-            name: "region".to_owned(),
-            label: "Region".to_owned(),
-            kind: ParamKind::Region,
-            default: ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 100.0, 100.0))),
-        }],
+        params: vec![ParamSpec::region(
+            "region",
+            "Region",
+            Region::Rect(Rect::axis_aligned(0.0, 0.0, 100.0, 100.0)),
+        )],
         sheet: vec![SheetCell {
             output: "area".to_owned(),
             label: "Area".to_owned(),
@@ -116,6 +114,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Ellipse, Transform, execute};
 
     use super::*;

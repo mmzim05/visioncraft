@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use driver_api::{Camera, CameraDriver, DeviceStatus, DriverDescriptor, DriverError};
 use image::DynamicImage;
-use tool_api::{Image, Layout, ParamKind, ParamSpec, ParamValue, Params};
+use tool_api::{Image, Layout, ParamSpec, Params};
 
 /// The driver id.
 pub const ID: &str = "vision.file-camera";
@@ -22,25 +22,10 @@ fn descriptor() -> DriverDescriptor {
         version: 1,
         name: "File or folder".to_owned(),
         config: vec![
-            ParamSpec {
-                name: "path".to_owned(),
-                label: "File or folder".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text(String::new()),
-            },
-            ParamSpec {
-                name: "repeat".to_owned(),
-                label: "Start over at the end".to_owned(),
-                kind: ParamKind::Bool,
-                default: ParamValue::Bool(true),
-            },
+            ParamSpec::text("path", "File or folder", ""),
+            ParamSpec::flag("repeat", "Start over at the end", true),
         ],
-        settings: vec![ParamSpec {
-            name: "gray".to_owned(),
-            label: "Convert to gray".to_owned(),
-            kind: ParamKind::Bool,
-            default: ParamValue::Bool(false),
-        }],
+        settings: vec![ParamSpec::flag("gray", "Convert to gray", false)],
         addresses: Vec::new(),
         changelog: "First version. PNG, JPEG, BMP and TIFF. Folders are read in name order."
             .to_owned(),
@@ -168,6 +153,7 @@ pub fn driver() -> Arc<dyn CameraDriver> {
 #[cfg(test)]
 mod tests {
     use image::{GrayImage, Luma, RgbImage};
+    use tool_api::ParamValue;
 
     use super::*;
 

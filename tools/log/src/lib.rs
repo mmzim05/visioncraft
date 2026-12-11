@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    SheetCell, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, SheetCell, Tool,
+    ToolError, ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -29,12 +29,11 @@ fn descriptor() -> Descriptor {
             PortSpec::optional("write", PortType::Bool),
         ],
         outputs: vec![PortSpec::required("written", PortType::Bool)],
-        params: vec![ParamSpec {
-            name: "file".to_owned(),
-            label: "File in the log folder".to_owned(),
-            kind: ParamKind::Text,
-            default: ParamValue::Text("visioncraft.log".to_owned()),
-        }],
+        params: vec![ParamSpec::text(
+            "file",
+            "File in the log folder",
+            "visioncraft.log",
+        )],
         sheet: vec![SheetCell {
             output: "written".to_owned(),
             label: "Logged".to_owned(),
@@ -75,6 +74,7 @@ pub fn tool() -> Arc<dyn Tool> {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use tool_api::ParamValue;
 
     use tool_api::execute_in;
 

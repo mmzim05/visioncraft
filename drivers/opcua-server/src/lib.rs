@@ -21,7 +21,7 @@ use opcua::server::diagnostics::NamespaceMetadata;
 use opcua::server::node_manager::memory::{SimpleNodeManager, simple_node_manager};
 use opcua::server::{ANONYMOUS_USER_TOKEN_ID, ServerBuilder, ServerHandle, ServerUserToken};
 use opcua::types::{DataValue, MessageSecurityMode, NodeId, ObjectId, StatusCode, Variant};
-use tool_api::{ParamKind, ParamSpec, ParamValue, Params, PortType, Value};
+use tool_api::{ParamSpec, Params, PortType, Value};
 
 /// The driver id.
 pub const ID: &str = "vision.opcua-server";
@@ -32,32 +32,30 @@ pub const NAMESPACE: &str = "urn:visioncraft";
 const USER_TOKEN: &str = "operator";
 
 fn descriptor() -> DriverDescriptor {
-    let text = |name: &str, label: &str, default: &str| ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Text,
-        default: ParamValue::Text(default.to_owned()),
-    };
     DriverDescriptor {
         id: ID.to_owned(),
         version: 1,
         name: "OPC UA server".to_owned(),
         config: vec![
-            text("listen", "Listen on (address:port)", "127.0.0.1:4840"),
-            text(
+            ParamSpec::text("listen", "Listen on (address:port)", "127.0.0.1:4840"),
+            ParamSpec::text(
                 "user",
                 "User name (needed to listen on other than the loopback address)",
                 "",
             ),
-            text("password", "Password", ""),
-            text(
+            ParamSpec::text("password", "Password", ""),
+            ParamSpec::text(
                 "pki_folder",
                 "Folder for the server's certificate",
                 "pki-opcua",
             ),
         ],
         settings: Vec::new(),
-        addresses: vec![text("name", "Display name (empty: the tag's own name)", "")],
+        addresses: vec![ParamSpec::text(
+            "name",
+            "Display name (empty: the tag's own name)",
+            "",
+        )],
         changelog: "First version. BOOL, the integers, REAL, LREAL and STRING tags as variables."
             .to_owned(),
     }

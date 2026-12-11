@@ -5,9 +5,8 @@ use std::sync::Arc;
 use vision_gpu::Gpu;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, Image, ParamKind, ParamSpec, ParamValue, Params, Point,
-    PortSpec, PortType, Rect, Region, Samples, SheetCell, Tool, ToolError, ToolOutput, Value,
-    Values,
+    Descriptor, Environment, FnTool, Image, ParamSpec, Params, Point, PortSpec, PortType, Rect,
+    Region, Samples, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
 
 /// The tool id.
@@ -27,12 +26,11 @@ fn descriptor() -> Descriptor {
             PortSpec::required("image", PortType::Image),
             PortSpec::required("offset", PortType::Point),
         ],
-        params: vec![ParamSpec {
-            name: "region".to_owned(),
-            label: "Region".to_owned(),
-            kind: ParamKind::Region,
-            default: ParamValue::Region(Region::Rect(Rect::axis_aligned(0.0, 0.0, 64.0, 64.0))),
-        }],
+        params: vec![ParamSpec::region(
+            "region",
+            "Region",
+            Region::Rect(Rect::axis_aligned(0.0, 0.0, 64.0, 64.0)),
+        )],
         sheet: vec![SheetCell {
             output: "offset".to_owned(),
             label: "Offset".to_owned(),
@@ -140,6 +138,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Layout, execute};
 
     use super::*;

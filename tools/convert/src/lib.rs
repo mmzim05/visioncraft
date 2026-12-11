@@ -3,25 +3,14 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, Image, Layout, ParamKind, ParamSpec, ParamValue, Params,
-    PortSpec, PortType, SampleType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Image, Layout, ParamSpec, Params, PortSpec, PortType,
+    SampleType, Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::to_unit;
 
 /// The tool id.
 pub const ID: &str = "vision.convert";
-
-fn choice(name: &str, label: &str, options: &[&str]) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Choice {
-            options: options.iter().map(|option| (*option).to_owned()).collect(),
-        },
-        default: ParamValue::Choice(options[0].to_owned()),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -43,14 +32,9 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            choice("layout", "Layout", &["mono", "rgb", "rgba"]),
-            choice("sample", "Sample type", &["u8", "u16", "f32"]),
-            ParamSpec {
-                name: "bit_depth".to_owned(),
-                label: "Bit depth (16-bit samples)".to_owned(),
-                kind: ParamKind::Integer { min: 9, max: 16 },
-                default: ParamValue::Integer(16),
-            },
+            ParamSpec::choice("layout", "Layout", &["mono", "rgb", "rgba"], "mono"),
+            ParamSpec::choice("sample", "Sample type", &["u8", "u16", "f32"], "u8"),
+            ParamSpec::integer("bit_depth", "Bit depth (16-bit samples)", 9, 16, 16),
         ],
         sheet: Vec::new(),
         changelog: "First version. Values keep their brightness: 8-bit and 16-bit samples are \
@@ -170,6 +154,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::execute;
 
     use super::*;

@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamKind,
-    ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Region, SheetCell, Tool, ToolError,
-    ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamSpec,
+    Params, Point, PortSpec, PortType, Region, SheetCell, Tool, ToolError, ToolOutput, Value,
+    Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{
@@ -14,35 +14,6 @@ use vision_ops::{
 
 /// The tool id.
 pub const ID: &str = "vision.find-circle";
-
-fn choice(name: &str, label: &str, options: &[&str], default: &str) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Choice {
-            options: options.iter().map(|option| (*option).to_owned()).collect(),
-        },
-        default: ParamValue::Choice(default.to_owned()),
-    }
-}
-
-fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Number { min, max },
-        default: ParamValue::Number(default),
-    }
-}
-
-fn integer(name: &str, label: &str, min: i64, max: i64, default: i64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Integer { min, max },
-        default: ParamValue::Integer(default),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -62,28 +33,27 @@ fn descriptor() -> Descriptor {
             PortSpec::required("used", PortType::Integer(IntKind::DInt)),
         ],
         params: vec![
-            ParamSpec {
-                name: "region".to_owned(),
-                label: "Search ring".to_owned(),
-                kind: ParamKind::Region,
-                default: ParamValue::Region(Region::Ring {
+            ParamSpec::region(
+                "region",
+                "Search ring",
+                Region::Ring {
                     center: Point::new(50.0, 50.0),
                     inner_radius: 10.0,
                     outer_radius: 40.0,
-                }),
-            },
-            integer("rays", "Rays", 3, 720, 36),
-            choice(
+                },
+            ),
+            ParamSpec::integer("rays", "Rays", 3, 720, 36),
+            ParamSpec::choice(
                 "polarity",
                 "Edges (going outward)",
                 &["any", "rising", "falling"],
                 "any",
             ),
-            choice("pick", "Keep", &["first", "last", "strongest"], "strongest"),
-            number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
-            integer("smoothing", "Smoothing (samples)", 1, 20, 2),
-            number("tolerance", "Outlier distance (pixels)", 0.1, 50.0, 1.5),
-            integer("min_points", "Fewest points for a circle", 3, 720, 8),
+            ParamSpec::choice("pick", "Keep", &["first", "last", "strongest"], "strongest"),
+            ParamSpec::number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
+            ParamSpec::integer("smoothing", "Smoothing (samples)", 1, 20, 2),
+            ParamSpec::number("tolerance", "Outlier distance (pixels)", 0.1, 50.0, 1.5),
+            ParamSpec::integer("min_points", "Fewest points for a circle", 3, 720, 8),
         ],
         sheet: vec![
             SheetCell {
@@ -180,6 +150,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

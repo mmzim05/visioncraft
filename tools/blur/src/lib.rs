@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use imageproc::filter::{gaussian_blur_f32, sharpen_gaussian};
 use tool_api::{
-    Descriptor, Environment, FnTool, ParamKind, ParamSpec, ParamValue, Params, PortSpec, PortType,
-    Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, to_gray8};
@@ -25,32 +25,9 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            ParamSpec {
-                name: "mode".to_owned(),
-                label: "Mode".to_owned(),
-                kind: ParamKind::Choice {
-                    options: vec!["blur".to_owned(), "sharpen".to_owned()],
-                },
-                default: ParamValue::Choice("blur".to_owned()),
-            },
-            ParamSpec {
-                name: "sigma".to_owned(),
-                label: "Sigma (pixels)".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.1,
-                    max: 50.0,
-                },
-                default: ParamValue::Number(1.5),
-            },
-            ParamSpec {
-                name: "amount".to_owned(),
-                label: "Amount (sharpen)".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.0,
-                    max: 10.0,
-                },
-                default: ParamValue::Number(1.0),
-            },
+            ParamSpec::choice("mode", "Mode", &["blur", "sharpen"], "blur"),
+            ParamSpec::number("sigma", "Sigma (pixels)", 0.1, 50.0, 1.5),
+            ParamSpec::number("amount", "Amount (sharpen)", 0.0, 10.0, 1.0),
         ],
         sheet: Vec::new(),
         changelog: "First version. Works on 8-bit mono; other formats are converted first."
@@ -107,6 +84,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

@@ -13,7 +13,7 @@ use std::time::Duration;
 use driver_api::{
     Camera, CameraDriver, DeviceStatus, DriverDescriptor, DriverError, DriverRegistry,
 };
-use tool_api::{Image, ParamKind, ParamSpec, ParamValue, Params};
+use tool_api::{Image, ParamSpec, Params};
 use viva_genicam::{GenicamError, StreamOptions, blocking};
 
 pub use convert::to_image;
@@ -27,41 +27,30 @@ fn descriptor() -> DriverDescriptor {
         version: 1,
         name: "GigE Vision camera".to_owned(),
         config: vec![
-            ParamSpec {
-                name: "address".to_owned(),
-                label: "Camera IP address".to_owned(),
-                kind: ParamKind::Text,
-                default: ParamValue::Text(String::new()),
-            },
-            ParamSpec {
-                name: "timeout_ms".to_owned(),
-                label: "Wait for the camera and for a frame (ms)".to_owned(),
-                kind: ParamKind::Integer {
-                    min: 50,
-                    max: 60_000,
-                },
-                default: ParamValue::Integer(2_000),
-            },
+            ParamSpec::text("address", "Camera IP address", ""),
+            ParamSpec::integer(
+                "timeout_ms",
+                "Wait for the camera and for a frame (ms)",
+                50,
+                60_000,
+                2_000,
+            ),
         ],
         settings: vec![
-            ParamSpec {
-                name: "exposure_us".to_owned(),
-                label: "Exposure time (µs, 0 keeps the camera's own)".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.0,
-                    max: 10_000_000.0,
-                },
-                default: ParamValue::Number(0.0),
-            },
-            ParamSpec {
-                name: "gain".to_owned(),
-                label: "Gain (negative keeps the camera's own)".to_owned(),
-                kind: ParamKind::Number {
-                    min: -1.0,
-                    max: 100.0,
-                },
-                default: ParamValue::Number(-1.0),
-            },
+            ParamSpec::number(
+                "exposure_us",
+                "Exposure time (µs, 0 keeps the camera's own)",
+                0.0,
+                10_000_000.0,
+                0.0,
+            ),
+            ParamSpec::number(
+                "gain",
+                "Gain (negative keeps the camera's own)",
+                -1.0,
+                100.0,
+                -1.0,
+            ),
         ],
         addresses: Vec::new(),
         changelog: "First version. Mono, 10 to 16 bit mono, RGB, BGR and Bayer (8 and 16 bit) \

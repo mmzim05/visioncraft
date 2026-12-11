@@ -4,25 +4,14 @@ use std::sync::Arc;
 
 use image::imageops::{flip_horizontal, flip_vertical, rotate90, rotate180, rotate270};
 use tool_api::{
-    Descriptor, Environment, FnTool, Layout, ParamKind, ParamSpec, ParamValue, Params, PortSpec,
-    PortType, Tool, ToolError, ToolOutput, Value, Values,
+    Descriptor, Environment, FnTool, Layout, ParamSpec, Params, PortSpec, PortType, Tool,
+    ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 
 /// The tool id.
 pub const ID: &str = "vision.rotate";
-
-fn choice(name: &str, label: &str, options: &[&str]) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Choice {
-            options: options.iter().map(|option| (*option).to_owned()).collect(),
-        },
-        default: ParamValue::Choice(options[0].to_owned()),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -36,12 +25,13 @@ fn descriptor() -> Descriptor {
         inputs: vec![PortSpec::required("image", PortType::Image)],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
-            choice(
+            ParamSpec::choice(
                 "rotate",
                 "Rotate clockwise (degrees)",
                 &["0", "90", "180", "270"],
+                "0",
             ),
-            choice("flip", "Flip", &["none", "horizontal", "vertical"]),
+            ParamSpec::choice("flip", "Flip", &["none", "horizontal", "vertical"], "none"),
         ],
         sheet: Vec::new(),
         changelog: "First version. Exact turns by multiples of 90 degrees, then an optional flip. \
@@ -119,6 +109,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, execute};
 
     use super::*;

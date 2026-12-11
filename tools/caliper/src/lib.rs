@@ -4,43 +4,14 @@ use std::sync::Arc;
 
 use tool_api::{
     Descriptor, Edge, Environment, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape,
-    ParamKind, ParamSpec, ParamValue, Params, Point, PortSpec, PortType, Rect, Region, SheetCell,
-    Tool, ToolError, ToolOutput, Value, Values,
+    ParamSpec, Params, Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError,
+    ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_ops::{Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.caliper";
-
-fn choice(name: &str, label: &str, options: &[&str], default: &str) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Choice {
-            options: options.iter().map(|option| (*option).to_owned()).collect(),
-        },
-        default: ParamValue::Choice(default.to_owned()),
-    }
-}
-
-fn number(name: &str, label: &str, min: f64, max: f64, default: f64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Number { min, max },
-        default: ParamValue::Number(default),
-    }
-}
-
-fn integer(name: &str, label: &str, min: i64, max: i64, default: i64) -> ParamSpec {
-    ParamSpec {
-        name: name.to_owned(),
-        label: label.to_owned(),
-        kind: ParamKind::Integer { min, max },
-        default: ParamValue::Integer(default),
-    }
-}
 
 fn descriptor() -> Descriptor {
     Descriptor {
@@ -58,18 +29,15 @@ fn descriptor() -> Descriptor {
             PortSpec::optional("width", PortType::LReal),
         ],
         params: vec![
-            ParamSpec {
-                name: "region".to_owned(),
-                label: "Region (the scan runs along its x axis)".to_owned(),
-                kind: ParamKind::Region,
-                default: ParamValue::Region(Region::Rect(Rect::axis_aligned(
-                    20.0, 20.0, 60.0, 20.0,
-                ))),
-            },
-            choice("polarity", "Edges", &["any", "rising", "falling"], "any"),
-            number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
-            integer("smoothing", "Smoothing (samples)", 1, 20, 2),
-            integer("max_edges", "Most edges to report", 1, 100, 10),
+            ParamSpec::region(
+                "region",
+                "Region (the scan runs along its x axis)",
+                Region::Rect(Rect::axis_aligned(20.0, 20.0, 60.0, 20.0)),
+            ),
+            ParamSpec::choice("polarity", "Edges", &["any", "rising", "falling"], "any"),
+            ParamSpec::number("contrast", "Smallest step (0 to 255)", 0.0, 255.0, 20.0),
+            ParamSpec::integer("smoothing", "Smoothing (samples)", 1, 20, 2),
+            ParamSpec::integer("max_edges", "Most edges to report", 1, 100, 10),
         ],
         sheet: vec![
             SheetCell {
@@ -179,6 +147,7 @@ pub fn tool() -> Arc<dyn Tool> {
 
 #[cfg(test)]
 mod tests {
+    use tool_api::ParamValue;
     use tool_api::{Image, Layout, execute};
 
     use super::*;

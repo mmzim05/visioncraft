@@ -579,8 +579,8 @@ mod tests {
     use std::sync::Arc;
 
     use tool_api::{
-        Descriptor, Environment, ParamKind, ParamSpec, ParamValue, Params, PortSpec, Tool,
-        ToolError, ToolOutput, Values,
+        Descriptor, Environment, ParamSpec, ParamValue, Params, PortSpec, Tool, ToolError,
+        ToolOutput, Values,
     };
 
     use super::*;
@@ -613,15 +613,7 @@ mod tests {
             keywords: Vec::new(),
             inputs: vec![PortSpec::required("value", PortType::LReal)],
             outputs: vec![PortSpec::required("result", PortType::LReal)],
-            params: vec![ParamSpec {
-                name: "factor".to_owned(),
-                label: "Factor".to_owned(),
-                kind: ParamKind::Number {
-                    min: 0.0,
-                    max: 10.0,
-                },
-                default: ParamValue::Number(1.0),
-            }],
+            params: vec![ParamSpec::number("factor", "Factor", 0.0, 10.0, 1.0)],
             sheet: Vec::new(),
             changelog: String::new(),
         })))?;

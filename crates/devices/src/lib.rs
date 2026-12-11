@@ -301,7 +301,7 @@ mod tests {
     use std::sync::Arc;
 
     use driver_api::{CameraDriver, DriverDescriptor, DriverError};
-    use tool_api::{Layout, ParamKind, ParamValue};
+    use tool_api::{Layout, ParamValue};
 
     use super::*;
 
@@ -338,24 +338,14 @@ mod tests {
     }
 
     fn registry() -> Result<DriverRegistry, DriverError> {
-        let flag = |name: &str| ParamSpec {
-            name: name.to_owned(),
-            label: name.to_owned(),
-            kind: ParamKind::Bool,
-            default: ParamValue::Bool(false),
-        };
+        let flag = |name: &str| ParamSpec::flag(name, name, false);
         let mut registry = DriverRegistry::new();
         registry.register(Arc::new(CountingDriver(DriverDescriptor {
             id: "test.counting".to_owned(),
             version: 1,
             name: "Counting".to_owned(),
             config: vec![flag("broken")],
-            settings: vec![ParamSpec {
-                name: "step".to_owned(),
-                label: "Step".to_owned(),
-                kind: ParamKind::Integer { min: 1, max: 10 },
-                default: ParamValue::Integer(1),
-            }],
+            settings: vec![ParamSpec::integer("step", "Step", 1, 10, 1)],
             addresses: Vec::new(),
             changelog: "Test driver.".to_owned(),
         })))?;

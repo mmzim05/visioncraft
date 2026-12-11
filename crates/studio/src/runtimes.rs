@@ -608,8 +608,8 @@ impl Runtimes {
                 );
                 self.spawn(ctx, "Deploying", move || {
                     // Compiling the kernels happens here, in the studio, never on the runtime.
-                    let (manifest, objects) =
-                        crate::deploy::package(&job).map_err(ClientError::Answer)?;
+                    let (manifest, objects) = crate::deploy::package(&job)
+                        .map_err(|error| ClientError::Answer(error.to_string()))?;
                     let id = client.deploy(&manifest, &objects, confirm)?;
                     Ok(Outcome::Deployed(id, probe(&client)?))
                 });

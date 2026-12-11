@@ -23,6 +23,26 @@ pub struct LocalRun {
     deployed: std::sync::Mutex<Option<visioncore::Job>>,
 }
 
+/// Why a local run could not start or run.
+#[derive(Debug, thiserror::Error)]
+pub enum LocalRunError {
+    /// A tool could not be registered.
+    #[error("tools: {0}")]
+    Tools(#[from] tool_api::ToolError),
+    /// A driver could not be registered.
+    #[error("drivers: {0}")]
+    Drivers(#[from] driver_api::DriverError),
+    /// The package could not be built.
+    #[error("{0}")]
+    Deploy(#[from] crate::deploy::DeployError),
+    /// The package could not be stored.
+    #[error("package: {0}")]
+    Package(#[from] package::PackageError),
+    /// The runtime refused or could not do what was asked.
+    #[error("{0}")]
+    Runtime(#[from] runtime::RuntimeError),
+}
+
 /// What a run produced.
 pub struct RunResult {
     /// The scan's totals.
@@ -41,13 +61,11 @@ impl LocalRun {
         data_dir: PathBuf,
         camera_folder: Option<PathBuf>,
         gpu: GpuChoice,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, LocalRunError> {
         let mut tools = Registry::new();
-        visiontools::register_all(&mut tools).map_err(|error| error.to_string())?;
+        visiontools::register_all(&mut tools)?;
         let mut drivers = DriverRegistry::new();
-        drivers
-            .register(driver_file_camera::driver())
-            .map_err(|error| error.to_string())?;
+        drivers.register(driver_file_camera::driver())?;
         let mut config = RuntimeConfig::new(data_dir);
         config.gpu = gpu;
         if let Some(folder) = camera_folder {
@@ -63,7 +81,7 @@ impl LocalRun {
                 },
             )]);
         }
-        let runtime = Runtime::open(config, tools, &drivers).map_err(|error| error.to_string())?;
+        let runtime = Runtime::open(config, tools, &drivers)?;
         Ok(Self {
             runtime,
             deployed: std::sync::Mutex::new(None),
@@ -108,7 +126,7 @@ impl LocalRun {
     /// # Errors
     ///
     /// The package could not be built or activated, or the scan could not run.
-    pub fn run_once(&self, job: &visioncore::Job) -> Result<RunResult, String> {
+    pub fn run_once(&self, job: &visioncore::Job) -> Result<RunResult, LocalRunError> {
         let mut deployed = self
             .deployed
             .lock()
@@ -116,18 +134,12 @@ impl LocalRun {
         if deployed.as_ref() != Some(job) {
             // The studio compiles the kernels; the runtime only loads them.
             let (manifest, objects) = crate::deploy::package(job)?;
-            let id = self
-                .runtime
-                .store()
-                .add_package(&manifest, &objects)
-                .map_err(|error| error.to_string())?;
-            self.runtime
-                .activate_package(&id)
-                .map_err(|error| error.to_string())?;
+            let id = self.runtime.store().add_package(&manifest, &objects)?;
+            self.runtime.activate_package(&id)?;
             *deployed = Some(job.clone());
         }
         drop(deployed);
-        let report = self.runtime.scan_now().map_err(|error| error.to_string())?;
+        let report = self.runtime.scan_now()?;
         Ok(RunResult {
             report,
             frame: self.runtime.last_frame(),

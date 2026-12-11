@@ -171,7 +171,7 @@ impl Studio {
     pub(crate) fn finish_run(
         &mut self,
         ctx: &egui::Context,
-        result: Result<local_run::RunResult, String>,
+        result: Result<local_run::RunResult, local_run::LocalRunError>,
         quiet: bool,
     ) {
         match result {

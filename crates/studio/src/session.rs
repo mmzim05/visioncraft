@@ -6,11 +6,11 @@ use std::sync::mpsc::Receiver;
 
 use runtime::GpuChoice;
 
-use crate::local_run::{LocalRun, RunResult};
+use crate::local_run::{LocalRun, LocalRunError, RunResult};
 
 /// A scan under way on its own thread.
 pub(crate) struct PendingRun {
-    pub(crate) done: Receiver<Result<RunResult, String>>,
+    pub(crate) done: Receiver<Result<RunResult, LocalRunError>>,
     pub(crate) quiet: bool,
 }
 

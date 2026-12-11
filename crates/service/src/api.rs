@@ -581,7 +581,7 @@ async fn last_image(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<R
         })?;
         let broken = |error: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, error);
         let image = frame.image().map_err(|error| broken(error.to_string()))?;
-        let rgb = vision_ops::to_rgb8(image).map_err(|error| broken(error.to_string()))?;
+        let rgb = vision_toolkit::to_rgb8(image).map_err(|error| broken(error.to_string()))?;
         let mut bytes = Vec::new();
         image::ImageEncoder::write_image(
             image::codecs::png::PngEncoder::new(&mut bytes),

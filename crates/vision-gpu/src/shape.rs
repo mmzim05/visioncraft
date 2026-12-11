@@ -1,4 +1,4 @@
-//! Edge-based shape matching on the GPU: the same search as `vision_ops::match_shape`, with the
+//! Edge-based shape matching on the GPU: the same search as `vision_toolkit::match_shape`, with the
 //! gradients and the scoring done by compute shaders.
 
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use image::GrayImage;
 use rayon::prelude::*;
-use vision_ops::{
+use vision_toolkit::{
     ModelPoint, PoseMatch, PoseScorer, PoseSearch, Request, Sense, ShapeMatch, ShapeSearch,
     model_radius, place_model, shape_coarse_threshold, shape_models,
 };
@@ -350,7 +350,7 @@ impl PoseScorer for GpuShaper<'_> {
 
 /// Finds `template` in `image` by the direction of its edges, on the GPU, best first.
 ///
-/// The same search and scores as `vision_ops::match_shape`, up to the rounding of 32-bit
+/// The same search and scores as `vision_toolkit::match_shape`, up to the rounding of 32-bit
 /// floats on the GPU. The image stays on the GPU.
 ///
 /// # Errors
@@ -403,7 +403,7 @@ pub fn match_shape(
         radius,
         error: Mutex::new(None),
     };
-    let found: Vec<PoseMatch> = vision_ops::search_poses(
+    let found: Vec<PoseMatch> = vision_toolkit::search_poses(
         &scorer,
         &PoseSearch {
             min_score: search.min_score,

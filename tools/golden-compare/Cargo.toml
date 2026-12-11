@@ -12,7 +12,7 @@ publish = false
 image = { version = "0.25", default-features = false }
 tool-api.workspace = true
 vision-gpu.workspace = true
-vision-ops.workspace = true
+vision-toolkit.workspace = true
 
 [dev-dependencies]
 vision-gpu = { workspace = true, features = ["compile"] }

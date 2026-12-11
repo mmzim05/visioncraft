@@ -22,7 +22,7 @@ package = { path = "crates/package" }
 runtime = { path = "crates/runtime" }
 tool-api = { path = "crates/tool-api" }
 vision-gpu = { path = "crates/vision-gpu", default-features = false }
-vision-ops = { path = "crates/vision-ops" }
+vision-toolkit = { path = "crates/vision-toolkit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -38,7 +38,7 @@ expect_used = "warn"
 [profile.dev.package."*"]
 opt-level = 2
 
-[profile.dev.package.vision-ops]
+[profile.dev.package.vision-toolkit]
 opt-level = 3
 
 [profile.dev.package.vision-gpu]

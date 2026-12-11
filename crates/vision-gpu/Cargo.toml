@@ -24,7 +24,7 @@ serde.workspace = true
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 thiserror.workspace = true
 tool-api.workspace = true
-vision-ops.workspace = true
+vision-toolkit.workspace = true
 wgpu = { version = "30", default-features = false, features = ["vulkan", "naga-ir", "std"] }
 
 [dev-dependencies]

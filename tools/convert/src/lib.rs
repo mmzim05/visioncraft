@@ -7,7 +7,7 @@ use tool_api::{
     SampleType, Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::to_unit;
+use vision_toolkit::to_unit;
 
 /// The tool id.
 pub const ID: &str = "vision.convert";

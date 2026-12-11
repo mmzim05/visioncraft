@@ -8,7 +8,7 @@ use tool_api::{
     ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{from_gray8, from_rgb8, to_gray8, to_rgb8};
+use vision_toolkit::{from_gray8, from_rgb8, to_gray8, to_rgb8};
 
 /// The tool id.
 pub const ID: &str = "vision.rotate";

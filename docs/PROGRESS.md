@@ -45,7 +45,7 @@ when done. Each vision tool has its own issue (#36 to #80, listed at the end of
 | Issue | Area | State |
 | --- | --- | --- |
 | #1 to #9 | Foundations, spikes, `tool-api`, `visioncore`, executor, tags | Done and closed. |
-| #10 | `vision-ops` and Tier 1 tools | Open: every tool is in Testing, see its own issue. |
+| #10 | `vision-toolkit` and Tier 1 tools | Open: every tool is in Testing, see its own issue. |
 | #11 | Package store | Done in code (store, delta upload, activation, history, log, bundles, retained manifests). Open items: rename tracking, a deploy refusal for a tool version the runtime lacks. (Tool libraries per OS and CPU were dropped: tools are built in.) |
 | #12 | Runtime service | Mostly done: states, API, accounts, HTTPS, crash reports, triggers, systemd unit. Open: WebSocket, supervisor, packages, log output. |
 | #13 | Drivers | File camera, Modbus TCP, OPC UA server and GigE (simulated camera) done. Open, last: V4L2, real GigE and USB3 cameras, a real PLC. |
@@ -147,11 +147,11 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
 
 ### Tier 1 tools (#10, in progress)
 
-- `crates/vision-ops`: shared image primitives (conversion of any image to 8-bit mono or
+- `crates/vision-toolkit`: shared image primitives (conversion of any image to 8-bit mono or
   RGB, to 0..1 floats, region masks). `image` and `imageproc` are used only here and in
   tool crates that need an algorithm from them.
 - One crate per tool in `tools/<name>`, each exporting `tool()` and an `ID`, built with
-  `tool_api::FnTool`. They depend only on `tool-api` and `vision-ops`. Tools are built in for good
+  `tool_api::FnTool`. They depend only on `tool-api` and `vision-toolkit`. Tools are built in for good
   (decided 2026-12-10): no tool plugins, no `abi_stable` (spike #2 is kept as a record).
 - `crates/visiontools::register_all` registers every built-in tool. A test checks that
   every descriptor is valid and has a changelog. **Add each new tool to its dependency
@@ -166,7 +166,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   (golden-template compare), native 16-bit and float processing, and a check of both pattern
   matches on real images.
 - Pattern match (correlation) has angle and scale ranges too (decided by the user: a pattern
-  match without rotation and scale is "virtually useless"). `vision-ops::match_zncc_pose`
+  match without rotation and scale is "virtually useless"). `vision-toolkit::match_zncc_pose`
   (`correlate.rs`): the template is rendered at each pose with a weight mask (pixels of the
   turned box outside the template do not count), every pose is scored on a shrunken copy
   (template at least 8 pixels on its short side, at most 4 levels), the best places are
@@ -176,7 +176,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   noisy image, 40 x 50 template: shift only 16 ms, +-15 deg 60 ms, +-180 deg 0.43 s,
   +-180 deg with scale 0.8 to 1.2 1.8 s. Not parallel yet: rayon over poses is the next step
   if it is too slow on real images.
-- Pattern match (edge-based, the PatMax RedLine counterpart): `vision-ops::match_shape` (`shape.rs`) and `tools/pattern-match-edge`.
+- Pattern match (edge-based, the PatMax RedLine counterpart): `vision-toolkit::match_shape` (`shape.rs`) and `tools/pattern-match-edge`.
   The model is the template's edge points with unit gradient directions (at most 400 points).
   A pose scores the mean dot product with the image's gradient directions under it, so
   brightness, contrast and hidden parts matter little. Search: every angle and scale on the
@@ -192,7 +192,7 @@ block interface), tag permissions and address mappings (runtime, #12 and #13).
   generated test pictures. 12 image tools have golden tests; the others (blob, caliper, find
   line and so on) return numbers and are covered by unit tests with synthetic images.
 - Note on correlation: `imageproc`'s normalized cross-correlation does not subtract the
-  mean and scores random bright noise above 0.75, so `vision-ops::match_zncc` implements the
+  mean and scores random bright noise above 0.75, so `vision-toolkit::match_zncc` implements the
   zero-mean version with a pyramid search.
 - Tools work on 8-bit data for now: other formats are converted to 8-bit first. Native
   16-bit and float processing is a later improvement.
@@ -364,7 +364,7 @@ Lavapipe (`vulkan-swrast`) is installed here, so GPU kernels can be tested witho
 The user's real-image rule: tests should use real images (CC0 or public domain only, never
 non-commercial datasets). Nothing is fetched yet.
 
-- Pose search (`vision-ops/src/pose.rs`): both pattern matches share one coarse-to-fine
+- Pose search (`vision-toolkit/src/pose.rs`): both pattern matches share one coarse-to-fine
   search over position, angle and scale. A matcher implements `PoseScorer` (pyramid sizes,
   `scan` of every pose at every top-level cell, `score` of a batch of requests, thresholds);
   `pose::search` does the rest in batches, so a GPU scorer scores a whole batch in one
@@ -376,7 +376,7 @@ non-commercial datasets). Nothing is fetched yet.
 - Pattern match (correlation) on the GPU: `vision_gpu::match_zncc_pose` (`vision-gpu/src/correlate.rs`)
   implements `PoseScorer` with WGSL kernels (`zncc_scan`: one thread per cell loops the poses;
   `zncc_score`: one thread per request), a gray pyramid built on the GPU (`pyramid.rs`) and
-  templates rendered on the CPU with `vision_ops::posed_template`. The tool
+  templates rendered on the CPU with `vision_toolkit::posed_template`. The tool
   (`vision.pattern-match`) is `FnTool::with_accelerator`: it uses the GPU from the environment,
   uses an image already on the GPU in place, crops there with `Gpu::crop`, and falls back to the
   CPU if the GPU path fails. GPU and CPU agree (tests on lavapipe). Measured on this machine's
@@ -387,13 +387,13 @@ non-commercial datasets). Nothing is fetched yet.
 
 - Pattern match (edge-based) on the GPU: `vision_gpu::match_shape` (`vision-gpu/src/shape.rs`):
   gradient kernel over the GPU pyramid, `shape_scan` and `shape_score` kernels, models built on
-  the CPU with `vision_ops::shape_models` and `place_model`. The tool uses it the same way as the
+  the CPU with `vision_toolkit::shape_models` and `place_model`. The tool uses it the same way as the
   correlation tool. Same answers as the CPU (tests on lavapipe). RTX 4080 SUPER, release,
   1280 x 960, warm: +-180 deg 12 ms (CPU 24 threads 255 ms), with scale 0.8 to 1.2 64 ms (CPU
   1.95 s). Both pattern matches are done on the GPU; the other tools are not.
 
 - GPU image filters (`vision-gpu/src/filters.rs`): `to_gray` (8-bit sources only; others run on the
-  CPU), `threshold`, `histogram` (atomics) with `vision_ops::otsu_from_histogram`, `gaussian_blur`,
+  CPU), `threshold`, `histogram` (atomics) with `vision_toolkit::otsu_from_histogram`, `gaussian_blur`,
   `sharpen`, `sobel_magnitude`. They cut values to whole gray levels the same way `imageproc`
   does (truncation, not rounding), so results match the CPU tools to within one gray level
   (threshold and Otsu exactly). Tools: `FnTool::with_accelerator`, GPU first, CPU if the GPU
@@ -420,10 +420,10 @@ non-commercial datasets). Nothing is fetched yet.
   of each photograph, turns and resizes the whole photograph by a known angle and scale, and checks
   that both pattern matches, on the CPU and the GPU, find the template at the exact place, angle
   and scale. They do. Add photos of real parts when the maintainer has some. The root `Cargo.toml`
-  builds `vision-ops`, `vision-gpu` and the dependencies optimised in debug builds, because these
+  builds `vision-toolkit`, `vision-gpu` and the dependencies optimised in debug builds, because these
   tests were 63 s without it and are 10 s with it.
 
-- Edge tools on the GPU: `vision_ops::Profiler` (a trait: brightness along scan lines and across
+- Edge tools on the GPU: `vision_toolkit::Profiler` (a trait: brightness along scan lines and across
   rectangles; the host `GrayImage` implements it, threaded with rayon, and `vision_gpu::GpuProfiler`
   does a whole batch of scan lines in one dispatch). `rect_profile`, `edge_points_in_rect` and
   `edge_points_on_rays` take any `Profiler` and return `Result`. Caliper, edge points, find line and
@@ -966,7 +966,7 @@ first, physical cameras and PLCs last.)
   function blocks and folders.
 - 2026-12-07: #9 done. Data types, tag table, System tags, tag store with end-of-scan
   publishing, retentive carry-over, tag validation, records in `tool-api`.
-- 2026-12-07: #10 started. `vision-ops`, `FnTool`, 12 tools with unit tests, the
+- 2026-12-07: #10 started. `vision-toolkit`, `FnTool`, 12 tools with unit tests, the
   `visiontools` registry crate.
 - 2026-12-07: #32 started. The user made the signing keys; public keys embedded. `updater` crate,
   `scripts/sign-release.sh` and the release workflow added.
@@ -980,6 +980,7 @@ first, physical cameras and PLCs last.)
   the user (node status, region checks, script messages) and foreign errors that are not `Clone`
   or `Eq` (OPC UA, minisign). User decision: a GPU is required, CPU tools stay as the test
   reference (DESIGN.md, #94).
+- 2026-12-10: `vision-ops` renamed `vision-toolkit` (#97): one crate, not split, so tools stay portable. Older log lines use the new name.
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

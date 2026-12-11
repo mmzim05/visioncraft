@@ -8,7 +8,9 @@ use tool_api::{
     Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{EdgeSearch, Pick, Polarity, Profiler, edge_points_in_rect, rect_of, to_gray8};
+use vision_toolkit::{
+    EdgeSearch, Pick, Polarity, Profiler, edge_points_in_rect, rect_of, to_gray8,
+};
 
 /// The tool id.
 pub const ID: &str = "vision.edge-points";

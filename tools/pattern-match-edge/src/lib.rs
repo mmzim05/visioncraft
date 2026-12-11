@@ -10,7 +10,7 @@ use tool_api::{
     Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{Sense, ShapeMatch, ShapeSearch, match_shape, to_gray8};
+use vision_toolkit::{Sense, ShapeMatch, ShapeSearch, match_shape, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match-edge";

@@ -4,12 +4,12 @@
 //! only the profiles come back, a few thousand numbers instead of the whole picture.
 
 use tool_api::{Point, Rect, ToolError};
-use vision_ops::{Profiler, rect_axes};
+use vision_toolkit::{Profiler, rect_axes};
 
 use crate::{Gpu, GpuError, GpuImage};
 
 /// The two sampling kernels share this: bilinear brightness at an image coordinate, with the
-/// border pixels repeated, exactly like `vision_ops::sample`.
+/// border pixels repeated, exactly like `vision_toolkit::sample`.
 #[cfg(feature = "compile")]
 const SAMPLE: &str = r"
 fn sample(x: f32, y: f32) -> f32 {

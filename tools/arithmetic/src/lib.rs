@@ -7,7 +7,7 @@ use tool_api::{
     ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{from_gray8, to_gray8};
+use vision_toolkit::{from_gray8, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.arithmetic";

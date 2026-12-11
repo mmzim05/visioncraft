@@ -87,7 +87,7 @@ impl ImageViewer {
         overlay: Vec<OverlayItem>,
         scan: u64,
     ) -> Result<(), tool_api::ToolError> {
-        let rgb = vision_ops::to_rgb8(image)?;
+        let rgb = vision_toolkit::to_rgb8(image)?;
         let (width, height) = rgb.dimensions();
         self.set_rgb(
             ctx,

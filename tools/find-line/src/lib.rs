@@ -8,7 +8,7 @@ use tool_api::{
     Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{
+use vision_toolkit::{
     EdgeSearch, Pick, Polarity, Profiler, edge_points_in_rect, rect_of, robust_line, to_gray8,
 };
 

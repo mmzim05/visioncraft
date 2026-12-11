@@ -6,7 +6,7 @@ use image::GrayImage;
 use testkit::{PART_SIZE, part, paste_posed};
 use tool_api::{Image, Layout};
 use vision_gpu::{Gpu, Preference};
-use vision_ops::{Sense, ShapeMatch, ShapeSearch, match_shape};
+use vision_toolkit::{Sense, ShapeMatch, ShapeSearch, match_shape};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

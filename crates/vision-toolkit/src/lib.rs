@@ -1,4 +1,4 @@
-//! Image primitives shared by the VisionCraft tools.
+//! The functions the VisionCraft tools share: template matching, edge finding, fitting, conversion.
 //!
 //! The tools depend only on `tool-api` and on this crate. `image` and `imageproc` are used
 //! only in here, so they can be replaced without touching a tool.

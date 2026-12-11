@@ -7,7 +7,7 @@ use tool_api::{
     ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{Mask, to_gray8};
+use vision_toolkit::{Mask, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.region-stats";

@@ -9,7 +9,7 @@ use tool_api::{
 };
 use tool_api::{Image, Layout};
 use vision_gpu::Gpu;
-use vision_ops::to_gray8;
+use vision_toolkit::to_gray8;
 
 /// The tool id.
 pub const ID: &str = "vision.sobel";

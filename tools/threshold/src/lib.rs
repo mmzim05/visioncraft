@@ -8,7 +8,7 @@ use tool_api::{
     Tool, ToolError, ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{from_gray8, otsu_from_histogram, to_gray8};
+use vision_toolkit::{from_gray8, otsu_from_histogram, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.threshold";

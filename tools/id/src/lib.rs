@@ -9,7 +9,7 @@ use tool_api::{
     ParamValue, Params, Point, PortSpec, PortType, SheetCell, Tool, ToolError, ToolOutput, Value,
     Values,
 };
-use vision_ops::to_gray8;
+use vision_toolkit::to_gray8;
 
 /// The tool id.
 pub const ID: &str = "vision.id";

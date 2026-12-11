@@ -6,7 +6,7 @@ use image::GrayImage;
 use testkit::{PART_SIZE, part, paste_posed};
 use tool_api::{Image, Layout};
 use vision_gpu::{Gpu, Preference};
-use vision_ops::{PoseSearch, match_zncc_pose};
+use vision_toolkit::{PoseSearch, match_zncc_pose};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -61,7 +61,7 @@ fn on_gpu(gpu: &Gpu, gray: &GrayImage) -> Result<vision_gpu::GpuImage, Box<dyn E
     Ok(gpu.upload(&image)?)
 }
 
-fn same(gpu_hit: &vision_ops::PoseMatch, cpu_hit: &vision_ops::PoseMatch) -> bool {
+fn same(gpu_hit: &vision_toolkit::PoseMatch, cpu_hit: &vision_toolkit::PoseMatch) -> bool {
     (gpu_hit.x - cpu_hit.x).hypot(gpu_hit.y - cpu_hit.y) < 0.7
         && (gpu_hit.angle_deg - cpu_hit.angle_deg).abs() < 2.0
         && (gpu_hit.scale - cpu_hit.scale).abs() < 0.05

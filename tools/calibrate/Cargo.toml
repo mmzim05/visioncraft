@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 tool-api.workspace = true
-vision-ops.workspace = true
+vision-toolkit.workspace = true
 
 [lints]
 workspace = true

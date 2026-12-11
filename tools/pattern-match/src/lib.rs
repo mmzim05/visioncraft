@@ -9,7 +9,7 @@ use tool_api::{
     Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{PoseMatch, PoseSearch, match_zncc_pose, to_gray8};
+use vision_toolkit::{PoseMatch, PoseSearch, match_zncc_pose, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.pattern-match";

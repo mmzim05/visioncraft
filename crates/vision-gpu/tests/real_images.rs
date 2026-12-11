@@ -11,7 +11,7 @@ use image::GrayImage;
 use testkit::{paste_posed, real_gray};
 use tool_api::{Image, Layout};
 use vision_gpu::{Gpu, Preference};
-use vision_ops::{PoseSearch, Sense, ShapeSearch, match_shape, match_zncc_pose};
+use vision_toolkit::{PoseSearch, Sense, ShapeSearch, match_shape, match_zncc_pose};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

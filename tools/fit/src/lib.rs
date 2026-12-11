@@ -6,7 +6,7 @@ use tool_api::{
     Descriptor, FnTool, OverlayItem, OverlayRole, OverlayShape, ParamSpec, Params, PortSpec,
     PortType, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
-use vision_ops::{fit_circle, fit_ellipse, fit_line};
+use vision_toolkit::{fit_circle, fit_ellipse, fit_line};
 
 /// The tool id.
 pub const ID: &str = "vision.fit";

@@ -8,7 +8,7 @@ use tool_api::{
     ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
+use vision_toolkit::{Polarity, Profiler, find_edges, rect_axes, rect_of, rect_profile, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.caliper";

@@ -26,7 +26,7 @@ sha2 = "0.11"
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
 tool-api.workspace = true
-vision-ops.workspace = true
+vision-toolkit.workspace = true
 visioncore.workspace = true
 
 [dev-dependencies]

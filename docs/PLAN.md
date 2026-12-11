@@ -38,7 +38,7 @@ written result and a go or no-go decision recorded in [DESIGN.md](DESIGN.md).
    `visioncore` (graph, permanent IDs, JSON format, validation), the executor
    (scans, events, failure handling, enable modes, function blocks, folders) and
    tags.
-4. **Vision tools.** `vision-ops` and the Tier 1 tools, each with unit tests and
+4. **Vision tools.** `vision-toolkit` and the Tier 1 tools, each with unit tests and
    golden-image tests.
 5. **Runtime.** The service, states, API, accounts and roles, HTTPS, package store
    and deploy, drivers (file and folder camera, V4L2, Modbus TCP, OPC UA server),

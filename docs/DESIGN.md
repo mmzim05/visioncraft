@@ -630,7 +630,7 @@ Ommata, and the studio can update runtimes.
 
 - All code is AGPL-3.0-only except the `tool-api` and `driver-api` crates, which are
   Apache-2.0 (`driver-api` decided by the user on 2026-12-07). Third parties can then
-  write closed tools and drivers against them without the AGPL reaching their code. The studio, runtime, `visioncore`, `vision-ops` and the
+  write closed tools and drivers against them without the AGPL reaching their code. The studio, runtime, `visioncore`, `vision-toolkit` and the
   built-in tools stay AGPL, so a closed fork of the product is not possible.
 - `tool-api` and `driver-api` may depend only on crates with Apache-2.0 compatible
   licenses (MIT, Apache-2.0, BSD). Neither may depend on an AGPL crate of this project.

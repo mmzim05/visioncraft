@@ -8,7 +8,7 @@ use tool_api::{
     Value, Values,
 };
 use vision_gpu::Gpu;
-use vision_ops::{equalize_lut, from_gray8, to_gray8};
+use vision_toolkit::{equalize_lut, from_gray8, to_gray8};
 
 /// The tool id.
 pub const ID: &str = "vision.equalize";

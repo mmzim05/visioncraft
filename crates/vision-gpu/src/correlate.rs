@@ -1,4 +1,4 @@
-//! Correlation matching on the GPU: the same search as `vision_ops::match_zncc_pose`, with the
+//! Correlation matching on the GPU: the same search as `vision_toolkit::match_zncc_pose`, with the
 //! scoring done by compute shaders.
 
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use image::GrayImage;
 use rayon::prelude::*;
-use vision_ops::{
+use vision_toolkit::{
     PoseMatch, PoseScorer, PoseSearch, PosedTemplate, Request, correlation_thresholds,
     correlation_top_level, posed_extent, posed_template,
 };
@@ -186,7 +186,7 @@ impl GpuCorrelator<'_> {
             level.width,
             level.height,
             count,
-            (vision_ops::FLAT_WINDOW as f32).to_bits(),
+            (vision_toolkit::FLAT_WINDOW as f32).to_bits(),
         ])
         .to_vec()
     }
@@ -342,7 +342,7 @@ impl PoseScorer for GpuCorrelator<'_> {
 
 /// Finds `template` in `image` turned and resized, on the GPU, best first.
 ///
-/// The same search and scores as `vision_ops::match_zncc_pose`, up to the rounding of
+/// The same search and scores as `vision_toolkit::match_zncc_pose`, up to the rounding of
 /// 32-bit floats on the GPU. The image stays on the GPU: only the best score of each cell
 /// and the scores of the candidates come back.
 ///
@@ -372,7 +372,7 @@ pub fn match_zncc_pose(
         radius: f64::from(template.width()).hypot(f64::from(template.height())) / 2.0,
         error: Mutex::new(None),
     };
-    let found = vision_ops::search_poses(&scorer, wanted);
+    let found = vision_toolkit::search_poses(&scorer, wanted);
     let error = scorer
         .error
         .lock()

@@ -36,7 +36,7 @@ visioncore.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tool-api.workspace = true
-vision-ops.workspace = true
+vision-toolkit.workspace = true
 visiontools = { path = "../visiontools" }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 

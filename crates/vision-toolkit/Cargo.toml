@@ -1,6 +1,6 @@
 [package]
-name = "vision-ops"
-description = "Image primitives shared by the VisionCraft tools"
+name = "vision-toolkit"
+description = "Image functions shared by the VisionCraft tools: matching, edge finding, fitting, conversion"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

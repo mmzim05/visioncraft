@@ -5706,7 +5706,7 @@ dependencies = [
  "tool-threshold",
  "tower",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
  "visioncore",
 ]
 
@@ -6031,7 +6031,7 @@ dependencies = [
  "tool-api",
  "updater",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
  "visioncore",
  "visiontools",
 ]
@@ -6435,7 +6435,7 @@ name = "tool-acquire"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6455,7 +6455,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6467,7 +6467,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6478,7 +6478,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6486,7 +6486,7 @@ name = "tool-calibrate"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6496,7 +6496,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6504,7 +6504,7 @@ name = "tool-compare"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6514,7 +6514,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6525,7 +6525,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6535,7 +6535,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6545,7 +6545,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6556,7 +6556,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6566,7 +6566,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6576,7 +6576,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6584,7 +6584,7 @@ name = "tool-fit"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6592,7 +6592,7 @@ name = "tool-fixture"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6603,7 +6603,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6612,7 +6612,7 @@ version = "0.0.1"
 dependencies = [
  "rxing",
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6627,7 +6627,7 @@ name = "tool-logic"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6635,7 +6635,7 @@ name = "tool-math"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6646,7 +6646,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6657,7 +6657,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6668,7 +6668,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6678,7 +6678,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6686,7 +6686,7 @@ name = "tool-region"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6696,7 +6696,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6707,7 +6707,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6718,7 +6718,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6729,7 +6729,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6740,7 +6740,7 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -6748,7 +6748,7 @@ name = "tool-transform"
 version = "0.0.1"
 dependencies = [
  "tool-api",
- "vision-ops",
+ "vision-toolkit",
 ]
 
 [[package]]
@@ -7095,12 +7095,12 @@ dependencies = [
  "thiserror 2.0.21",
  "tool-api",
  "vision-gpu",
- "vision-ops",
+ "vision-toolkit",
  "wgpu",
 ]
 
 [[package]]
-name = "vision-ops"
+name = "vision-toolkit"
 version = "0.0.1"
 dependencies = [
  "image",

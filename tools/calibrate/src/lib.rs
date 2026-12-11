@@ -6,7 +6,7 @@ use tool_api::{
     Descriptor, FnTool, Params, PortSpec, PortType, SheetCell, Tool, ToolError, ToolOutput, Value,
     Values,
 };
-use vision_ops::fit_affine;
+use vision_toolkit::fit_affine;
 
 /// The tool id.
 pub const ID: &str = "vision.calibrate";

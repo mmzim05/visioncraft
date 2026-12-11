@@ -29,6 +29,31 @@ impl Background {
     }
 }
 
+/// When the program runs again after the user changed a tool's parameters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LiveEdit {
+    /// Once, when the edit ends: the edited tool and the tools after it run.
+    #[default]
+    WhenDone,
+    /// The edited tool runs over and over while the user drags or types, and the tools after it
+    /// run when the edit ends.
+    WhileEditing,
+}
+
+impl LiveEdit {
+    /// Every choice, in the order the Preferences page lists them.
+    pub const ALL: [Self; 2] = [Self::WhenDone, Self::WhileEditing];
+
+    /// The choice's name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::WhenDone => "When the edit ends",
+            Self::WhileEditing => "While editing, and the tools after it when the edit ends",
+        }
+    }
+}
+
 /// The node editor's background, whether nodes snap to it, and whether they show pictures.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,6 +66,8 @@ pub struct EditorPrefs {
     pub spacing: f32,
     /// Whether each node shows a small picture of its output under it.
     pub previews: bool,
+    /// When the program runs again after a change.
+    pub live_edit: LiveEdit,
 }
 
 impl Default for EditorPrefs {
@@ -50,6 +77,7 @@ impl Default for EditorPrefs {
             snap: false,
             spacing: 25.0,
             previews: true,
+            live_edit: LiveEdit::default(),
         }
     }
 }

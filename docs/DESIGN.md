@@ -103,6 +103,17 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   order, so a run reports the same whatever the threads did; tag writes of a level are taken
   over in the same order. A scan that may stop at a breakpoint or a step
   (`ScanOptions::serial`) runs one node at a time and reports a node before it runs.
+- Live editing (decided by the user, 2026-12-11): after the user changes a tool's parameters
+  (including dragging a region on the image) only the edited tool and the tools after it run
+  again; the tools before it, a camera included, keep their results. The executor keeps its
+  per-node results in a `Memory` that the runtime hands to the executor of the next version of
+  the program, and a result is used only for the same tool and version with equal inputs and
+  parameters. A scan of scope `Edited` lets a device tool give its last result again; a scan of
+  scope `UpTo(node)` runs only that node and the nodes it reads from. Edits are saved on release:
+  the studio runs again when the mouse button is up and no text field has the keyboard.
+  Preferences > Editing chooses between "when the edit ends" (default: one run of the edited
+  tool and the tools after it) and "while editing" (the edited tool runs over and over while the
+  user drags or types, the tools after it run when the edit ends). Only local runs do this.
 - A trigger starts the whole job. Run modes: continuous, triggered (hardware
   input, tag edge, network command or timer) and manual one-shot. There is no
   built-in handshake: users build one from tags, function blocks or scripts.

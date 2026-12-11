@@ -30,6 +30,7 @@ impl Studio {
     /// Deploys the program to the local runtime and runs one scan, then shows the result.
     pub fn run_once(&mut self, ctx: &egui::Context) {
         self.run(ctx, false);
+        self.run.downstream_due = false;
     }
 
     /// The result of the last run as one line, for the toolbar.
@@ -51,7 +52,7 @@ impl Studio {
 
     /// Runs the program once and steps through it: the scan stops before the first node.
     pub fn step_once(&mut self, ctx: &egui::Context) {
-        self.run_with(ctx, false, true);
+        self.run_with(ctx, false, true, runtime::ScanScope::Everything);
     }
 
     /// Whether a scan is under way on its own thread (it may be stopped at a breakpoint).
@@ -94,10 +95,16 @@ impl Studio {
 
     /// One run. A continuous run does not write a log line for every scan, only for failures.
     pub(crate) fn run(&mut self, ctx: &egui::Context, quiet: bool) {
-        self.run_with(ctx, quiet, false);
+        self.run_with(ctx, quiet, false, runtime::ScanScope::Everything);
     }
 
-    pub(crate) fn run_with(&mut self, ctx: &egui::Context, quiet: bool, step: bool) {
+    pub(crate) fn run_with(
+        &mut self,
+        ctx: &egui::Context,
+        quiet: bool,
+        step: bool,
+        scope: runtime::ScanScope,
+    ) {
         if self.run.pending.is_some() {
             return;
         }
@@ -136,13 +143,13 @@ impl Studio {
             std::thread::spawn(move || {
                 // The window may be closed by the time the scan ends, and nobody then waits for
                 // the answer.
-                let _ = send.send(local.run_once(&job));
+                let _ = send.send(local.run(&job, scope));
                 ctx.request_repaint();
             });
             self.run.pending = Some(PendingRun { done, quiet });
             return;
         }
-        let result = local.run_once(&self.behavior.project.job);
+        let result = local.run(&self.behavior.project.job, scope);
         self.finish_run(ctx, result, quiet);
     }
 
@@ -178,6 +185,7 @@ impl Studio {
     ) {
         match result {
             Ok(result) => {
+                self.run.following = true;
                 if let Some(local) = &self.run.local {
                     self.behavior.tag_values = local.tags();
                 }
@@ -205,6 +213,35 @@ impl Studio {
         }
     }
 
+    /// Runs the program again after the user changed it, once it has run. The tools that did not
+    /// change keep their results (a camera keeps its picture), so only the edited tool and the
+    /// tools after it run. While the user still drags or types, and chose to see it, the scan
+    /// stops at the selected node; the tools after it run when the edit ends.
+    pub(crate) fn follow_edits(&mut self, ctx: &egui::Context, editing: bool) {
+        if !self.run.following || self.run.continuous || self.run.pending.is_some() {
+            return;
+        }
+        let Some(local) = self.run.local.clone() else {
+            return;
+        };
+        let changed = !local.is_deployed(&self.behavior.project.job);
+        if editing {
+            if !changed || self.behavior.editor.live_edit != crate::LiveEdit::WhileEditing {
+                return;
+            }
+            let Some(node) = self.behavior.graph.selected else {
+                return;
+            };
+            let mut path = self.behavior.project.scope().to_vec();
+            path.push(node);
+            self.run_with(ctx, true, false, runtime::ScanScope::UpTo(path));
+            self.run.downstream_due = true;
+        } else if changed || self.run.downstream_due {
+            self.run.downstream_due = false;
+            self.run_with(ctx, true, false, runtime::ScanScope::Edited);
+        }
+    }
+
     /// Shows in the image pane the image of the selected node, with that node's overlay. With no
     /// node selected, or when the node made no image, it shows the image of the last node that
     /// made one. Done when a scan ends and when the selection changes.
@@ -215,7 +252,7 @@ impl Studio {
         let selected = self.behavior.viewer_pin.or(self.behavior.graph.selected);
         let last = local.last_frame();
         let scan = last.as_ref().map_or(0, |frame| frame.scan);
-        self.refresh_previews(ctx, &local, scan);
+        self.refresh_previews(ctx, &local, scan, scan_ended);
         if !scan_ended && self.run.shown == (selected, scan) {
             return;
         }
@@ -244,7 +281,13 @@ impl Studio {
 
     /// Makes the pictures under the nodes of the folder on show, or drops them when the user hid
     /// them or a function block is open.
-    fn refresh_previews(&mut self, ctx: &egui::Context, local: &local_run::LocalRun, scan: u64) {
+    fn refresh_previews(
+        &mut self,
+        ctx: &egui::Context,
+        local: &local_run::LocalRun,
+        scan: u64,
+        force: bool,
+    ) {
         let behavior = &mut self.behavior;
         if !behavior.editor.previews || behavior.project.open_block().is_some() {
             behavior.previews.clear();
@@ -255,8 +298,11 @@ impl Studio {
             local,
             behavior.project.scope(),
             behavior.project.graph().nodes.keys().copied(),
-            scan,
-            self.run.continuous,
+            crate::previews::Refresh {
+                scan,
+                force,
+                continuous: self.run.continuous,
+            },
         );
     }
 }

@@ -128,6 +128,26 @@ impl LocalRun {
     ///
     /// The package could not be built or activated, or the scan could not run.
     pub fn run_once(&self, job: &visioncore::Job) -> Result<RunResult, LocalRunError> {
+        self.run(job, runtime::ScanScope::Everything)
+    }
+
+    /// Whether the runtime runs this program: the next scan will not deploy anything.
+    #[must_use]
+    pub fn is_deployed(&self, job: &visioncore::Job) -> bool {
+        self.deployed.lock().as_ref() == Some(job)
+    }
+
+    /// Like [`Self::run_once`], but a scan of another scope: for a program that was edited and
+    /// runs again, the tools that did not change keep their results.
+    ///
+    /// # Errors
+    ///
+    /// The package could not be built or activated, or the scan could not run.
+    pub fn run(
+        &self,
+        job: &visioncore::Job,
+        scope: runtime::ScanScope,
+    ) -> Result<RunResult, LocalRunError> {
         let mut deployed = self.deployed.lock();
         if deployed.as_ref() != Some(job) {
             // The studio compiles the kernels; the runtime only loads them.
@@ -137,7 +157,7 @@ impl LocalRun {
             *deployed = Some(job.clone());
         }
         drop(deployed);
-        let report = self.runtime.scan_now()?;
+        let report = self.runtime.scan_scope(scope)?;
         Ok(RunResult { report })
     }
 }

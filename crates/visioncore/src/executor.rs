@@ -84,6 +84,11 @@ pub struct ScanOptions {
     /// before it runs. A person stepping through a scan needs this: with several threads the
     /// listener hears of a level of nodes after it ran.
     pub serial: bool,
+    /// Let a tool that reads from a device (such as Acquire) give its last result again when its
+    /// inputs and parameters are the same, as a tool that does not read from a device always does.
+    /// A person editing a parameter needs this: the picture must stay while the tools after it run
+    /// again.
+    pub reuse_devices: bool,
 }
 
 /// The tag values a scan reads. They are a snapshot taken at the start of the scan.
@@ -97,6 +102,16 @@ struct NodeState {
     cache: Option<(Values, Params, tool_api::ToolOutput)>,
     /// The scan in which the node last ran or was found unchanged.
     used: u64,
+    /// Which tool made `cache`: a result is not used for another tool or another version.
+    tool: String,
+}
+
+/// What an executor remembers of its nodes. A program that is loaded again gets it back, so the
+/// nodes that did not change do not run again.
+#[derive(Default)]
+pub struct Memory {
+    states: BTreeMap<NodePath, NodeState>,
+    scans: u64,
 }
 
 impl NodeState {
@@ -164,6 +179,8 @@ struct Got {
 struct Scan<'s> {
     tags: &'s TagSnapshot,
     options: ScanOptions,
+    /// When set, only the node at this path and the nodes it reads from run.
+    until: Option<&'s [NodeId]>,
     /// Where events go at once. A node on a worker thread has none: its events wait in `got`
     /// until its level is done, and the scan then hands them on in wire order.
     sink: Option<&'s mut dyn FnMut(&Event)>,
@@ -171,10 +188,11 @@ struct Scan<'s> {
 }
 
 impl<'s> Scan<'s> {
-    fn worker(tags: &'s TagSnapshot, options: ScanOptions) -> Self {
+    fn worker(tags: &'s TagSnapshot, options: ScanOptions, until: Option<&'s [NodeId]>) -> Self {
         Self {
             tags,
             options,
+            until,
             sink: None,
             got: Got::default(),
         }
@@ -213,6 +231,23 @@ impl<'a> Executor<'a> {
             threads: Threads::All,
             scans: 0,
             device_budget: DEFAULT_DEVICE_BUDGET,
+        }
+    }
+
+    /// Starts with what an earlier executor of the same program remembered.
+    #[must_use]
+    pub fn with_memory(mut self, memory: Memory) -> Self {
+        self.state = Mutex::new(memory.states);
+        self.scans = memory.scans;
+        self
+    }
+
+    /// What this executor remembers, to give to the executor of the next version of the program.
+    #[must_use]
+    pub fn into_memory(self) -> Memory {
+        Memory {
+            states: self.state.into_inner(),
+            scans: self.scans,
         }
     }
 
@@ -313,11 +348,25 @@ impl<'a> Executor<'a> {
         options: ScanOptions,
         sink: &mut dyn FnMut(&Event),
     ) -> ScanSummary {
+        self.scan_until(tags, options, None, sink)
+    }
+
+    /// Runs one scan that goes no further than the node at `until` (a path from the top graph):
+    /// that node and the nodes it reads from run, the others do not and are not reported. A person
+    /// who drags a parameter sees the node's result change without the tools after it running.
+    pub fn scan_until(
+        &mut self,
+        tags: &TagSnapshot,
+        options: ScanOptions,
+        until: Option<&[NodeId]>,
+        sink: &mut dyn FnMut(&Event),
+    ) -> ScanSummary {
         let started = Instant::now();
         self.scans += 1;
         let mut scan = Scan {
             tags,
             options,
+            until,
             sink: Some(sink),
             got: Got::default(),
         };
@@ -351,16 +400,24 @@ impl<'a> Executor<'a> {
             path.push(id);
             path
         };
+        let wanted = scan
+            .until
+            .filter(|target| target.starts_with(prefix))
+            .and_then(|target| target.get(prefix.len()))
+            .map(|first| upstream_of(graph, *first));
         let mut outcomes = Outcomes::new();
-        for level in wire_levels(graph) {
+        for mut level in wire_levels(graph) {
+            if let Some(wanted) = &wanted {
+                level.retain(|id| wanted.contains(id));
+            }
             if level.len() > 1 && self.runs_in_parallel(scan) {
-                let (tags, options) = (scan.tags, scan.options);
+                let (tags, options, until) = (scan.tags, scan.options, scan.until);
                 let ran: Vec<(NodeId, Outcome, Got)> = self.on_pool(|| {
                     level
                         .par_iter()
                         .filter_map(|id| {
                             let node = graph.nodes.get(id)?;
-                            let mut worker = Scan::worker(tags, options);
+                            let mut worker = Scan::worker(tags, options, until);
                             let outcome =
                                 self.node(node, path_of(*id), &outcomes, pins, &mut worker);
                             Some((*id, outcome, worker.got))
@@ -520,13 +577,18 @@ impl<'a> Executor<'a> {
             }
         }
         let cacheable = found.cacheable();
+        let reusable = cacheable || scan.options.reuse_devices;
+        let key = format!("{}@{}", tool.tool, tool.version);
         let now = self.scans;
         let overlays = scan.options.overlays;
         let hit = self.with_state(path, |state| {
             state.used = now;
             match &state.cache {
                 Some((old_inputs, old_params, output))
-                    if cacheable && *old_inputs == inputs && *old_params == params =>
+                    if reusable
+                        && state.tool == key
+                        && *old_inputs == inputs
+                        && *old_params == params =>
                 {
                     let overlay = if overlays {
                         output.overlay.clone()
@@ -557,9 +619,10 @@ impl<'a> Executor<'a> {
             Vec::new()
         };
         let values = output.values.clone();
-        if cacheable {
-            self.with_state(path, |state| state.cache = Some((inputs, params, output)));
-        }
+        self.with_state(path, |state| {
+            state.cache = Some((inputs, params, output));
+            state.tool = key;
+        });
         Ok(Done {
             outputs: Some(values),
             overlay,
@@ -600,12 +663,14 @@ impl<'a> Executor<'a> {
             given.insert(pin.name.clone(), value);
         }
         let params = Params::new();
+        // A result is the script's own: another code gives another result.
+        let key = format!("script:{}", script.code);
         let now = self.scans;
         let hit = self.with_state(path, |state| {
             state.used = now;
             match &state.cache {
                 Some((old_inputs, old_params, output))
-                    if *old_inputs == inputs && *old_params == params =>
+                    if state.tool == key && *old_inputs == inputs && *old_params == params =>
                 {
                     Some(output.values.clone())
                 }
@@ -654,6 +719,7 @@ impl<'a> Executor<'a> {
                     overlay: Vec::new(),
                 },
             ));
+            state.tool = key;
         });
         Ok(Done {
             outputs: Some(values),
@@ -859,6 +925,23 @@ fn param_from_value(spec: &ParamSpec, value: &Value) -> Result<ParamValue, Strin
         }
     };
     Ok(converted)
+}
+
+/// `id` and every node of the graph it reads from, directly or not.
+fn upstream_of(graph: &Graph, id: NodeId) -> BTreeSet<NodeId> {
+    let mut found = BTreeSet::from([id]);
+    let mut open = vec![id];
+    while let Some(next) = open.pop() {
+        let Some(node) = graph.nodes.get(&next) else {
+            continue;
+        };
+        for source in node.wire_sources() {
+            if graph.nodes.contains_key(&source) && found.insert(source) {
+                open.push(source);
+            }
+        }
+    }
+    found
 }
 
 /// The node ids in levels: every node reads only from nodes in earlier levels, so the nodes of
@@ -1378,6 +1461,121 @@ mod tests {
         assert_eq!(sum(&first["source"]), Some(1.0));
         assert_eq!(sum(&second["source"]), Some(2.0));
         assert!(!second["source"].cached);
+        Ok(())
+    }
+
+    #[test]
+    fn a_device_tool_gives_its_last_result_when_the_scan_says_so() -> Result<(), ToolError> {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let mut descriptor = fixture()?
+            .registry
+            .descriptors()
+            .next()
+            .cloned()
+            .ok_or(ToolError::UnknownTool("add".to_owned()))?;
+        descriptor.id = "test.counter".to_owned();
+        descriptor.inputs.clear();
+        let mut registry = Registry::new();
+        registry.register(Arc::new(Counter(descriptor, runs.clone())))?;
+        let mut job = Job::new("source");
+        let tool = ToolNode {
+            tool: "test.counter".to_owned(),
+            version: 1,
+            ..ToolNode::default()
+        };
+        job.graph.add(Node::new("source", NodeKind::Tool(tool)));
+        let mut executor = Executor::new(&job, &registry);
+        let held = ScanOptions {
+            reuse_devices: true,
+            ..ScanOptions::default()
+        };
+        for _ in 0..3 {
+            executor.scan(&TagSnapshot::new(), held, &mut |_| {});
+        }
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        // A plain scan still reads the device again.
+        executor.scan(&TagSnapshot::new(), ScanOptions::default(), &mut |_| {});
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn an_edited_program_runs_the_edited_node_first_and_the_nodes_after_it_later()
+    -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let build = |middle: f64| {
+            let mut job = Job::new("chain");
+            let first = add("first", number(1.0), number(2.0));
+            let second = add("second", wire(first.id), number(middle));
+            let third = add("third", wire(second.id), number(100.0));
+            let ids = (first.id, second.id, third.id);
+            job.graph.add(first);
+            job.graph.add(second);
+            job.graph.add(third);
+            (job, ids)
+        };
+        let (job, (_, second, _)) = build(10.0);
+        let mut executor = Executor::new(&job, &fixture.registry);
+        let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert_eq!(sum(&reports["third"]), Some(113.0));
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 3);
+        let memory = executor.into_memory();
+
+        // The user changes the middle node: the new program starts with what the old one knew.
+        let mut edited = job.clone();
+        let Some(node) = edited.graph.nodes.get_mut(&second) else {
+            return Err(ToolError::UnknownTool("second".to_owned()));
+        };
+        if let NodeKind::Tool(tool) = &mut node.kind {
+            tool.inputs.insert("b".to_owned(), number(20.0));
+        }
+        let mut executor = Executor::new(&edited, &fixture.registry).with_memory(memory);
+        let mut seen = Vec::new();
+        executor.scan_until(
+            &TagSnapshot::new(),
+            ScanOptions::default(),
+            Some(&[second]),
+            &mut |event| {
+                if let Event::NodeFinished(report) = event {
+                    seen.push((report.name.clone(), report.cached, sum(report)));
+                }
+            },
+        );
+        // Only the nodes up to the edited one are reported: the first is cached, the second ran.
+        assert_eq!(
+            seen,
+            vec![
+                ("first".to_owned(), true, Some(3.0)),
+                ("second".to_owned(), false, Some(23.0))
+            ]
+        );
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 4);
+
+        // When the edit is done, the whole program runs and only the third node runs again.
+        let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert!(reports["first"].cached);
+        assert!(reports["second"].cached);
+        assert!(!reports["third"].cached);
+        assert_eq!(sum(&reports["third"]), Some(123.0));
+        assert_eq!(fixture.runs.load(Ordering::SeqCst), 5);
+        Ok(())
+    }
+
+    #[test]
+    fn a_result_is_not_used_for_another_tool_at_the_same_path() -> Result<(), ToolError> {
+        let fixture = fixture()?;
+        let mut job = Job::new("swap");
+        job.graph.add(add("sum", number(1.0), number(2.0)));
+        let mut executor = Executor::new(&job, &fixture.registry);
+        scan(&mut executor, &TagSnapshot::new());
+        let mut memory = executor.into_memory();
+        // The same node, remembered as made by another tool, runs again.
+        for state in memory.states.values_mut() {
+            state.tool = "other.tool@1".to_owned();
+        }
+        let mut executor = Executor::new(&job, &fixture.registry).with_memory(memory);
+        let (_, reports, _) = scan(&mut executor, &TagSnapshot::new());
+        assert!(!reports["sum"].cached);
         Ok(())
     }
 

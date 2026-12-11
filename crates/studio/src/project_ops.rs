@@ -16,6 +16,7 @@ impl Studio {
             .graph
             .rebuild(&project, &placed.into_iter().collect());
         self.history.reset(&project.job, false);
+        self.run.following = false;
         self.behavior.timings.clear();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
@@ -66,6 +67,7 @@ impl Studio {
         self.behavior.graph.rebuild(&project, &positions);
         self.behavior.graph.selected = None;
         self.history.reset(&project.job, true);
+        self.run.following = false;
         self.behavior.timings.clear();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
@@ -118,6 +120,11 @@ impl Studio {
     #[must_use]
     pub const fn project(&self) -> &Project {
         &self.behavior.project
+    }
+
+    /// The program being edited, for a change that does not come from the window.
+    pub const fn project_mut(&mut self) -> &mut Project {
+        &mut self.behavior.project
     }
 
     /// The tag values the last run left, by tag.

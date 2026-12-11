@@ -6,7 +6,7 @@
 use eframe::egui;
 
 use crate::menu::Command;
-use crate::{Background, Binding, Button, Chord, Control, EditorPrefs, Studio};
+use crate::{Background, Binding, Button, Chord, Control, EditorPrefs, LiveEdit, Studio};
 
 const CONTROLS_FILE: &str = "controls.json";
 const EDITOR_FILE: &str = "editor.json";
@@ -275,5 +275,13 @@ fn editor_section(ui: &mut egui::Ui, editor: &mut EditorPrefs) -> bool {
         &mut editor.previews,
         "Show a small picture of its output under each node",
     );
+    ui.separator();
+    ui.heading("Editing");
+    ui.label(
+        "After a change to a tool, the program runs again. Tools before it keep their results.",
+    );
+    for choice in LiveEdit::ALL {
+        ui.radio_value(&mut editor.live_edit, choice, choice.label());
+    }
     *editor != before
 }

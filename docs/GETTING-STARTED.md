@@ -26,6 +26,10 @@ Moving around:
 - In the node editor and the image pane the scroll wheel zooms. The middle mouse button pans the
   node editor, and the left button pans the image pane. Edit > Preferences changes these and every key (Undo, Redo, Save), and sets the node
   editor's background (plain, grid or points) and whether nodes snap to it.
+- After a first run, a change to a tool (a parameter, a region dragged on the image) runs the
+  program again by itself. The tools before the changed one keep their results, a camera keeps
+  its picture, so only the changed tool and the tools after it run. Edit > Preferences >
+  Editing chooses when: when the edit ends, or also while you drag.
 - After a run, each node that made an image shows a small picture of it under the node (local
   runs only). Edit > Preferences hides them.
 - Click a node to see its image in the image pane; "Pin" keeps one node's image on show. When an

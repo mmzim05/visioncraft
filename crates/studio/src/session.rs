@@ -30,6 +30,12 @@ pub(crate) struct Session {
     /// The node whose image the viewer shows, and the scan it comes from; `None` for the image of
     /// the last node that made one.
     pub(crate) shown: (Option<visioncore::NodeId>, u64),
+    /// Whether the program on show is the one that ran, so a change to it runs it again. False
+    /// until the first run, and again after another project is opened.
+    pub(crate) following: bool,
+    /// Set when a scan that stopped at the edited node left the nodes after it for the end of the
+    /// edit.
+    pub(crate) downstream_due: bool,
 }
 
 impl Session {
@@ -44,6 +50,8 @@ impl Session {
             continuous: false,
             last_run: None,
             shown: (None, 0),
+            following: false,
+            downstream_due: false,
         }
     }
 }

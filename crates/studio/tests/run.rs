@@ -199,7 +199,8 @@ fn the_test_pictures_are_chosen_on_the_acquire_node() -> Result<(), Box<dyn std:
     harness
         .get_by_role_and_label(Role::TextInput, "Picture folder")
         .type_text(&folder.display().to_string());
-    harness.run();
+    // The text cursor blinks, so the window never settles: draw a few frames.
+    harness.run_steps(8);
     harness.get_by_label("Run once").click();
     harness.run_steps(8);
     assert!(harness.state().has_image(), "{:?}", harness.state().log());
@@ -512,6 +513,120 @@ fn picking_a_picture_on_the_film_strip_runs_the_program_with_it()
         .filter(|line| line.starts_with("Scan "))
         .count();
     assert_eq!(scans, 2, "{:?}", harness.state().log());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+/// The node of the example program with this name.
+fn node_named(studio: &Studio, name: &str) -> visioncore::NodeId {
+    studio
+        .project()
+        .graph()
+        .nodes
+        .iter()
+        .find(|(_, node)| node.name == name)
+        .map(|(id, _)| *id)
+        .unwrap_or_else(|| panic!("no node named {name}"))
+}
+
+fn timing_of(studio: &Studio, name: &str) -> runtime::NodeTiming {
+    studio
+        .timings()
+        .of(&node_named(studio, name))
+        .cloned()
+        .unwrap_or_else(|| panic!("no timing for {name}"))
+}
+
+fn edit_level(harness: &mut Harness<'static, Studio>, level: i64) {
+    let threshold = node_named(harness.state(), "Threshold");
+    harness.state_mut().project_mut().set_param(
+        threshold,
+        "level",
+        tool_api::ParamValue::Integer(level),
+    );
+}
+
+#[test]
+fn a_change_runs_the_edited_tool_and_the_tools_after_it_but_not_the_camera()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("edit-runs")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    // Before the first run, a change does not run anything.
+    edit_level(&mut harness, 90);
+    harness.run();
+    assert_eq!(harness.state().timings().scan_average_ms(), 0.0);
+    harness.get_by_label("Run once").click();
+    harness.run();
+    assert!(!timing_of(harness.state(), "Acquire").cached);
+    // The change runs at once, with the camera's picture as it was.
+    edit_level(&mut harness, 200);
+    harness.run();
+    assert!(timing_of(harness.state(), "Acquire").cached);
+    assert!(!timing_of(harness.state(), "Threshold").cached);
+    assert!(!timing_of(harness.state(), "Blob").cached);
+    // Nothing changed since: no new scan.
+    let before = timing_of(harness.state(), "Blob");
+    harness.run();
+    assert_eq!(timing_of(harness.state(), "Blob"), before);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn while_the_user_drags_only_the_edited_tool_runs_and_the_tools_after_it_run_at_the_end()
+-> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::{Event, Modifiers, PointerButton, pos2};
+    let folder = pictures("edit-live")?;
+    std::fs::create_dir_all(folder.join("settings"))?;
+    std::fs::write(
+        folder.join("settings").join("editor.json"),
+        r#"{"live_edit":"WhileEditing"}"#,
+    )?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_settings_dir(folder.join("settings"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    // The Threshold node is the one being edited.
+    common::click_at(&mut harness, eframe::egui::pos2(780.0, 329.0));
+    let blob_before = timing_of(harness.state(), "Blob");
+    let threshold_before = timing_of(harness.state(), "Threshold");
+    // The mouse button is down, as when a slider is dragged.
+    let at = pos2(350.0, 700.0);
+    harness.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    edit_level(&mut harness, 200);
+    harness.run();
+    assert_ne!(timing_of(harness.state(), "Threshold"), threshold_before);
+    assert_eq!(timing_of(harness.state(), "Blob"), blob_before);
+    // Let go: the tools after the edited one run.
+    harness.event(Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+    assert_ne!(timing_of(harness.state(), "Blob"), blob_before);
+    assert!(timing_of(harness.state(), "Acquire").cached);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

@@ -140,6 +140,21 @@ fn problem_text(problems: &[visioncore::Problem]) -> String {
         .join("; ")
 }
 
+/// How much of the program a requested scan runs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ScanScope {
+    /// Every node. A tool that reads from a device reads it again.
+    #[default]
+    Everything,
+    /// Every node, but a tool that reads from a device gives its last result again when its inputs
+    /// and parameters are the same. For a person who edited a parameter: the picture stays, and
+    /// only the edited tool and the tools after it run.
+    Edited,
+    /// Only the node at this path (from the top graph) and the nodes it reads from. For a person
+    /// who is still dragging a parameter: the tools after the node wait for the end of the edit.
+    UpTo(Vec<visioncore::NodeId>),
+}
+
 /// What one scan did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScanReport {
@@ -204,7 +219,7 @@ struct Program {
 
 enum Command {
     Load(Box<Program>, Sender<()>),
-    Scan(Sender<Result<ScanReport, RuntimeError>>),
+    Scan(ScanScope, Sender<Result<ScanReport, RuntimeError>>),
     SetTag(TagId, Value, Sender<Result<(), RuntimeError>>),
     /// The devices or links were replaced: start the program again with them.
     Reconfigured(Sender<()>),
@@ -551,12 +566,21 @@ impl Runtime {
     ///
     /// No program is active, or the runtime is deactivated and manual scans are not allowed.
     pub fn scan_now(&self) -> Result<ScanReport, RuntimeError> {
+        self.scan_scope(ScanScope::Everything)
+    }
+
+    /// Runs one scan of the given scope now and waits for it. Otherwise like [`Self::scan_now`].
+    ///
+    /// # Errors
+    ///
+    /// No program is active, or the runtime is deactivated and manual scans are not allowed.
+    pub fn scan_scope(&self, scope: ScanScope) -> Result<ScanReport, RuntimeError> {
         if self.state() == State::Deactivated && !self.config.manual_scans_while_deactivated {
             return Err(RuntimeError::Deactivated);
         }
         let (reply, wait) = mpsc::channel();
         self.commands
-            .send(Command::Scan(reply))
+            .send(Command::Scan(scope, reply))
             .map_err(|_| RuntimeError::Stopped)?;
         wait.recv().map_err(|_| RuntimeError::Stopped)?
     }
@@ -728,12 +752,15 @@ fn scan_thread(
     // Until a program arrives, the only things that matter are loading one and shutting down.
     let mut next: Option<(Box<Program>, Sender<()>)> = None;
     let mut kept: Option<(Job, BTreeMap<TagId, Value>)> = None;
+    // What the nodes of the last program remember: a program loaded again with a few nodes changed
+    // runs only those, and the nodes after them.
+    let mut memory: Option<visioncore::Memory> = None;
     loop {
         let (program, done) = match next.take() {
             Some(pair) => pair,
             None => match inbox.recv() {
                 Ok(Command::Load(program, done)) => (program, done),
-                Ok(Command::Scan(reply)) => {
+                Ok(Command::Scan(_, reply)) => {
                     // A caller that gave up waiting is no longer there to read the answer.
                     let _ = reply.send(Err(RuntimeError::NoProgram));
                     continue;
@@ -784,6 +811,7 @@ fn scan_thread(
             let exit = serve(
                 &job,
                 &mut tags,
+                &mut memory,
                 World {
                     tools,
                     devices: &devices,
@@ -796,6 +824,8 @@ fn scan_thread(
             );
             match exit {
                 Exit::Reconfigured(done) => {
+                    // The nodes' results come from the devices that went away.
+                    memory = None;
                     // A caller that gave up waiting is no longer there to read the answer.
                     let _ = done.send(());
                 }
@@ -878,8 +908,20 @@ enum Wait {
 
 /// Runs one program: scans on request, and back to back while continuous scanning is on and the
 /// runtime is activated.
-fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
-    let mut state = ScanLoop::new(job, tags, world);
+fn serve(
+    job: &Job,
+    tags: &mut TagStore,
+    memory: &mut Option<visioncore::Memory>,
+    world: World<'_>,
+) -> Exit {
+    let mut state = ScanLoop::new(job, tags, world, memory.take().unwrap_or_default());
+    let exit = serve_requests(&mut state);
+    *memory = Some(state.executor.into_memory());
+    exit
+}
+
+/// Obeys requests and runs scans until something ends the program.
+fn serve_requests(state: &mut ScanLoop<'_>) -> Exit {
     loop {
         let now = Instant::now();
         state.save_retentive_if_due(now);
@@ -921,8 +963,14 @@ struct ScanLoop<'a> {
 }
 
 impl<'a> ScanLoop<'a> {
-    fn new(job: &'a Job, tags: &'a mut TagStore, world: World<'a>) -> Self {
+    fn new(
+        job: &'a Job,
+        tags: &'a mut TagStore,
+        world: World<'a>,
+        memory: visioncore::Memory,
+    ) -> Self {
         let executor = Executor::new(job, world.tools)
+            .with_memory(memory)
             .with_environment(world.devices)
             .with_script_engine(&world.settings.scripts)
             .with_device_budget(world.settings.device_budget);
@@ -954,7 +1002,7 @@ impl<'a> ScanLoop<'a> {
     }
 
     /// Runs one scan and publishes its tags and last image.
-    fn run_scan(&mut self) -> ScanReport {
+    fn run_scan(&mut self, scope: &ScanScope) -> ScanReport {
         let World {
             debugger, shared, ..
         } = self.world;
@@ -966,12 +1014,18 @@ impl<'a> ScanLoop<'a> {
         let mut nodes: Vec<NodeTiming> = Vec::new();
         // Breakpoints and steps stop before a node, so a scan that may stop runs one node at a time.
         let serial = debugger.armed() && !self.is_activated();
-        let summary = self.executor.scan(
+        let until = match scope {
+            ScanScope::UpTo(path) => Some(path.as_slice()),
+            ScanScope::Everything | ScanScope::Edited => None,
+        };
+        let summary = self.executor.scan_until(
             self.tags.snapshot(),
             ScanOptions {
                 overlays: true,
                 serial,
+                reuse_devices: *scope != ScanScope::Everything,
             },
+            until,
             &mut |event| match event {
                 Event::NodeStarted(path) => {
                     crash::note(format!("scan {number}, node {path:?}"));
@@ -1008,16 +1062,22 @@ impl<'a> ScanLoop<'a> {
         {
             let mut shared = shared.lock();
             shared.tags = self.tags.snapshot().clone();
-            if previews {
+            // A scan that stops at one node leaves the pictures of the other nodes as they were.
+            if previews && until.is_some() {
+                shared.node_frames.extend(node_frames);
+            } else if previews {
                 shared.node_frames = node_frames;
             }
-            shared.frame = image.map(|image| {
+            let frame = image.map(|image| {
                 Arc::new(Frame {
                     scan: number,
                     image: Values::new().with("image", image),
                     overlay,
                 })
             });
+            if frame.is_some() || until.is_none() {
+                shared.frame = frame;
+            }
         }
         ScanReport {
             number,
@@ -1071,7 +1131,7 @@ impl<'a> ScanLoop<'a> {
         self.world.links.lock().publish(&values);
         self.publish_tags();
         if rose && activated {
-            self.run_scan();
+            self.run_scan(&ScanScope::Everything);
         }
     }
 
@@ -1094,7 +1154,7 @@ impl<'a> ScanLoop<'a> {
         if now < due {
             return false;
         }
-        self.run_scan();
+        self.run_scan(&ScanScope::Everything);
         // A period that passed while the scan ran is a trigger that was dropped.
         let end = Instant::now();
         let mut due = due + period;
@@ -1115,7 +1175,7 @@ impl<'a> ScanLoop<'a> {
             return match inbox.try_recv() {
                 Ok(command) => Wait::Command(command),
                 Err(mpsc::TryRecvError::Empty) => {
-                    self.run_scan();
+                    self.run_scan(&ScanScope::Everything);
                     Wait::Idle
                 }
                 Err(mpsc::TryRecvError::Disconnected) => Wait::Shutdown,
@@ -1139,9 +1199,9 @@ impl<'a> ScanLoop<'a> {
         match command {
             Command::Load(program, done) => Some(Exit::Reload(program, done)),
             Command::Reconfigured(done) => Some(Exit::Reconfigured(done)),
-            Command::Scan(reply) => {
+            Command::Scan(scope, reply) => {
                 // A caller that gave up waiting is no longer there to read the answer.
-                let _ = reply.send(Ok(self.run_scan()));
+                let _ = reply.send(Ok(self.run_scan(&scope)));
                 None
             }
             Command::SetTag(id, value, reply) => {
@@ -1151,7 +1211,7 @@ impl<'a> ScanLoop<'a> {
                 // its answer.
                 let _ = reply.send(result);
                 if rose && activated {
-                    self.run_scan();
+                    self.run_scan(&ScanScope::Everything);
                 }
                 None
             }

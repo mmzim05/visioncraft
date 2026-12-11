@@ -37,7 +37,7 @@ mod viewer;
 mod workspace;
 
 pub use controls::{Binding, Button, Chord, Control, Controls};
-pub use editor_prefs::{Background, EditorPrefs};
+pub use editor_prefs::{Background, EditorPrefs, LiveEdit};
 pub use feedback::{ISSUES_URL, install_crash_hook};
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
@@ -296,6 +296,9 @@ impl Studio {
         self.show_menu_bar(ui);
         let (run, step) = self.show_toolbar(ui);
         self.drive_runs(&ui.ctx().clone(), run, step);
+        let editing =
+            ui.input(|input| input.pointer.any_down()) || ui.ctx().egui_wants_keyboard_input();
+        self.follow_edits(&ui.ctx().clone(), editing);
         self.sync_viewer(&ui.ctx().clone(), false);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))

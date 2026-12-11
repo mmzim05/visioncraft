@@ -15,7 +15,7 @@ mod types;
 mod validate;
 
 pub use executor::{
-    DEFAULT_DEVICE_BUDGET, Event, Executor, NodePath, NodeReport, NodeStatus, ScanOptions,
+    DEFAULT_DEVICE_BUDGET, Event, Executor, Memory, NodePath, NodeReport, NodeStatus, ScanOptions,
     ScanSummary, TagSnapshot,
 };
 pub use graph::{

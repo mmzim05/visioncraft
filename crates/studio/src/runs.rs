@@ -190,23 +190,48 @@ impl Studio {
                 if !quiet || report.failed_nodes > 0 {
                     self.behavior.log.push(line);
                 }
-                if let Some(frame) = result.frame {
-                    let shown = frame.image().and_then(|image| {
-                        self.behavior
-                            .viewer
-                            .set(ctx, image, frame.overlay.clone(), frame.scan)
-                    });
-                    if let Err(error) = shown {
-                        self.behavior
-                            .log
-                            .push(format!("Cannot show the image: {error}"));
-                    }
-                }
+                self.sync_viewer(ctx, true);
             }
             Err(error) => {
                 self.behavior.log.push(format!("Run failed: {error}"));
                 self.run.continuous = false;
             }
+        }
+    }
+
+    /// Shows in the image pane the image of the selected node, with that node's overlay. With no
+    /// node selected, or when the node made no image, it shows the image of the last node that
+    /// made one. Done when a scan ends and when the selection changes.
+    pub(crate) fn sync_viewer(&mut self, ctx: &egui::Context, scan_ended: bool) {
+        let Some(local) = self.run.local.clone() else {
+            return;
+        };
+        let selected = self.behavior.graph.selected;
+        let last = local.last_frame();
+        let scan = last.as_ref().map_or(0, |frame| frame.scan);
+        if !scan_ended && self.run.shown == (selected, scan) {
+            return;
+        }
+        let of_node = selected
+            .filter(|_| self.behavior.project.open_block().is_none())
+            .and_then(|id| {
+                let mut path = self.behavior.project.scope().to_vec();
+                path.push(id);
+                local.node_frame(&path)
+            });
+        self.run.shown = (selected, scan);
+        let Some(frame) = of_node.or(last) else {
+            return;
+        };
+        let shown = frame.image().and_then(|image| {
+            self.behavior
+                .viewer
+                .set(ctx, image, frame.overlay.clone(), frame.scan)
+        });
+        if let Err(error) = shown {
+            self.behavior
+                .log
+                .push(format!("Cannot show the image: {error}"));
         }
     }
 }

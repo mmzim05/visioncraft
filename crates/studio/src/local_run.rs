@@ -48,8 +48,6 @@ pub enum LocalRunError {
 pub struct RunResult {
     /// The scan's totals.
     pub report: ScanReport,
-    /// The last image and the overlays.
-    pub frame: Option<Arc<Frame>>,
 }
 
 impl LocalRun {
@@ -85,10 +83,24 @@ impl LocalRun {
             })
             .collect();
         let runtime = Runtime::open(config, tools, &drivers)?;
+        // The window shows the image of the node the user selected.
+        runtime.set_previews(true);
         Ok(Self {
             runtime,
             deployed: Mutex::new(None),
         })
+    }
+
+    /// The image a node produced in the last scan, with that node's overlay.
+    #[must_use]
+    pub fn node_frame(&self, path: &[visioncore::NodeId]) -> Option<Arc<Frame>> {
+        self.runtime.node_frame(path)
+    }
+
+    /// The last image of the last scan, and the overlays of all nodes.
+    #[must_use]
+    pub fn last_frame(&self) -> Option<Arc<Frame>> {
+        self.runtime.last_frame()
     }
 
     /// Sets the nodes a scan stops before.
@@ -140,9 +152,6 @@ impl LocalRun {
         }
         drop(deployed);
         let report = self.runtime.scan_now()?;
-        Ok(RunResult {
-            report,
-            frame: self.runtime.last_frame(),
-        })
+        Ok(RunResult { report })
     }
 }

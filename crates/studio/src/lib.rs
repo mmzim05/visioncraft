@@ -290,6 +290,7 @@ impl Studio {
         self.show_menu_bar(ui);
         let (run, step) = self.show_toolbar(ui);
         self.drive_runs(&ui.ctx().clone(), run, step);
+        self.sync_viewer(&ui.ctx().clone(), false);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))
             .show(ui, |ui| {

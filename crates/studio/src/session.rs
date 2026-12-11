@@ -27,6 +27,9 @@ pub(crate) struct Session {
     /// Whether the runtime scans again and again.
     pub(crate) continuous: bool,
     pub(crate) last_run: Option<std::time::Instant>,
+    /// The node whose image the viewer shows, and the scan it comes from; `None` for the image of
+    /// the last node that made one.
+    pub(crate) shown: (Option<visioncore::NodeId>, u64),
 }
 
 impl Session {
@@ -40,6 +43,7 @@ impl Session {
             gpu: GpuChoice::Fastest,
             continuous: false,
             last_run: None,
+            shown: (None, 0),
         }
     }
 }

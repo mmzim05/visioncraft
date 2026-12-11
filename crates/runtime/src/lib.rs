@@ -218,6 +218,10 @@ struct Shared {
     tags: BTreeMap<TagId, Value>,
     kernels_prepared: bool,
     frame: Option<Arc<Frame>>,
+    /// Whether scans keep the image of every node (for a studio that shows any node's image).
+    previews: bool,
+    /// The image each node produced in the last scan, when `previews` is on.
+    node_frames: BTreeMap<visioncore::NodePath, Arc<Frame>>,
     tag_names: BTreeMap<TagId, String>,
     fault: Option<String>,
     /// What is wrong with the tag mappings of the protocol links, for the running program.
@@ -559,6 +563,24 @@ impl Runtime {
     #[must_use]
     pub fn tag_names(&self) -> BTreeMap<TagId, String> {
         self.shared.lock().tag_names.clone()
+    }
+
+    /// Switches on keeping the image of every node from each scan, for a viewer that shows the
+    /// image of the node the user selected. Off by default: a deployed runtime keeps only the last
+    /// image.
+    pub fn set_previews(&self, on: bool) {
+        let mut shared = self.shared.lock();
+        shared.previews = on;
+        if !on {
+            shared.node_frames.clear();
+        }
+    }
+
+    /// The image and overlays a node produced in the last scan, when previews are on and the node
+    /// has an image output.
+    #[must_use]
+    pub fn node_frame(&self, path: &[visioncore::NodeId]) -> Option<Arc<Frame>> {
+        self.shared.lock().node_frames.get(path).cloned()
     }
 
     /// The last image and overlays, if a scan produced an image.
@@ -937,6 +959,8 @@ impl<'a> ScanLoop<'a> {
         let number = self.scans + 1;
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
+        let previews = shared.lock().previews;
+        let mut node_frames: BTreeMap<visioncore::NodePath, Arc<Frame>> = BTreeMap::new();
         let mut nodes: Vec<NodeTiming> = Vec::new();
         // Breakpoints and steps stop before a node, so a scan that may stop runs one node at a time.
         let serial = debugger.armed() && !self.is_activated();
@@ -957,6 +981,16 @@ impl<'a> ScanLoop<'a> {
                     nodes.push(node_timing(report));
                     if let Some(found) = drawn_image(report) {
                         image = Some(found.clone());
+                        if previews {
+                            node_frames.insert(
+                                report.path.clone(),
+                                Arc::new(Frame {
+                                    scan: number,
+                                    image: Values::new().with("image", found.clone()),
+                                    overlay: report.overlay.clone(),
+                                }),
+                            );
+                        }
                     }
                     overlay.extend(report.overlay.iter().cloned());
                 }
@@ -972,6 +1006,9 @@ impl<'a> ScanLoop<'a> {
         {
             let mut shared = shared.lock();
             shared.tags = self.tags.snapshot().clone();
+            if previews {
+                shared.node_frames = node_frames;
+            }
             shared.frame = image.map(|image| {
                 Arc::new(Frame {
                     scan: number,

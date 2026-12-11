@@ -76,7 +76,10 @@ pub const ADMIN_ROLE: &str = "administrator";
 pub enum AccountError {
     /// The accounts file could not be read or written.
     #[error("accounts file: {0}")]
-    Io(String),
+    Io(#[from] std::io::Error),
+    /// The accounts file is not valid JSON, or does not have the shape of one.
+    #[error("accounts file: {0}")]
+    Format(#[from] serde_json::Error),
     /// The first account already exists.
     #[error("the first account already exists")]
     AlreadySetUp,
@@ -124,11 +127,9 @@ impl Accounts {
     /// [`AccountError::Io`] when the file exists and cannot be read.
     pub fn open(path: &Path) -> Result<Self, AccountError> {
         let data = match fs::read_to_string(path) {
-            Ok(text) => {
-                serde_json::from_str(&text).map_err(|error| AccountError::Io(error.to_string()))?
-            }
+            Ok(text) => serde_json::from_str(&text)?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Data::default(),
-            Err(error) => return Err(AccountError::Io(error.to_string())),
+            Err(error) => return Err(error.into()),
         };
         Ok(Self {
             path: path.to_owned(),
@@ -138,14 +139,13 @@ impl Accounts {
     }
 
     fn save(&self) -> Result<(), AccountError> {
-        let text = serde_json::to_string_pretty(&self.data)
-            .map_err(|error| AccountError::Io(error.to_string()))?;
+        let text = serde_json::to_string_pretty(&self.data)?;
         let temporary = self.path.with_extension("tmp");
         if let Some(folder) = self.path.parent() {
-            fs::create_dir_all(folder).map_err(|error| AccountError::Io(error.to_string()))?;
+            fs::create_dir_all(folder)?;
         }
-        fs::write(&temporary, text).map_err(|error| AccountError::Io(error.to_string()))?;
-        fs::rename(&temporary, &self.path).map_err(|error| AccountError::Io(error.to_string()))
+        fs::write(&temporary, text)?;
+        Ok(fs::rename(&temporary, &self.path)?)
     }
 
     /// Whether there are no accounts yet. Until there is one, everything is denied.

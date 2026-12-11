@@ -75,7 +75,7 @@ impl From<AccountError> for ApiError {
             AccountError::AlreadySetUp => StatusCode::CONFLICT,
             AccountError::Unknown(_) => StatusCode::NOT_FOUND,
             AccountError::Invalid(_) => StatusCode::BAD_REQUEST,
-            AccountError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            AccountError::Io(_) | AccountError::Format(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self(status, error.to_string())
     }

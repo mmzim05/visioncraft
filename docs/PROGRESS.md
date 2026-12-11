@@ -927,6 +927,10 @@ first, physical cameras and PLCs last.)
 9. **Housekeeping (#25, #30):** CLA, trademark, license section 7, Re-check the RSA advisory now and then (#34).
 10. **Hardware, last:** the GigE and USB3 cameras (`vision.gige-vision` against the real camera, then
     USB3 Vision with `viva-u3v` or `cameleon`), V4L2 for webcams, OPC UA with a real PLC or UaExpert.
+11. **Maintainability audit (2026-12-10):** #92 drivers built into one list like the tools, #93 errors
+    keep the real error (started), #94 a GPU is required and the CPU tools become the test
+    reference. Not yet opened as issues: split `Studio::show` into data-driven menus and
+    `runtime::serve` into phases, find the lavapipe crash behind `RUST_TEST_THREADS=1`, shorten this file.
 
 ## Log
 
@@ -970,3 +974,9 @@ first, physical cameras and PLCs last.)
   Apache-2.0, the runtime uses `axum` on `tokio` with `rustls`. Edge-based pattern match added.
 - 2026-12-07: pattern match (correlation) gained angle and scale ranges (user: a pattern match
   without them is useless). `match_zncc_pose`, faster kernel, hill-climbing refinement.
+- 2026-12-10: errors (#93): `RuntimeError`, `StartError`, `DriverError`, `PackageError`,
+  `AccountError` and the studio's new `DeployError` and `LocalRunError` keep the real error
+  (`#[from]`) instead of its text. Left as text on purpose: errors that are only a message for
+  the user (node status, region checks, script messages) and foreign errors that are not `Clone`
+  or `Eq` (OPC UA, minisign). User decision: a GPU is required, CPU tools stay as the test
+  reference (DESIGN.md, #94).

@@ -8,37 +8,10 @@ use visioncore::{DataType, TagId};
 
 use studio_core::project::Project;
 
-/// The types a pin of a folder can have besides an image: the elementary types.
-fn offered() -> Vec<PortType> {
-    let mut types = vec![PortType::Bool];
-    types.extend(
-        [
-            IntKind::SInt,
-            IntKind::Int,
-            IntKind::DInt,
-            IntKind::LInt,
-            IntKind::USInt,
-            IntKind::UInt,
-            IntKind::UDInt,
-            IntKind::ULInt,
-        ]
-        .map(PortType::Integer),
-    );
-    types.extend([
-        PortType::Real,
-        PortType::LReal,
-        PortType::Text,
-        PortType::Point,
-        PortType::Line,
-        PortType::Circle,
-    ]);
-    types
-}
-
 /// The types a pin of a folder can have: those of a tag, and an image.
 pub(crate) fn pin_types() -> Vec<PortType> {
     let mut types = vec![PortType::Image];
-    types.extend(offered());
+    types.extend(crate::data_types::scalar_types());
     types
 }
 

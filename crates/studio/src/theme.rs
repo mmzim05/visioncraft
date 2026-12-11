@@ -125,12 +125,7 @@ impl Palette {
 /// system ships and the user's own. They are read only when the user picks a theme to import.
 #[must_use]
 pub fn omarchy_theme_dirs() -> Vec<std::path::PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
-        })
-        .unwrap_or_default();
+    let config = crate::xdg_dir("XDG_CONFIG_HOME", ".config").unwrap_or_default();
     vec![
         std::path::PathBuf::from("/usr/share/omarchy/themes"),
         config.join("omarchy/themes"),

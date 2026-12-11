@@ -394,56 +394,50 @@ pub fn default_studio_dir() -> std::path::PathBuf {
         .join("studio")
 }
 
+/// A folder of the user's, by the XDG variable that names it, or under the home folder when the
+/// variable is not set.
+pub(crate) fn xdg_dir(variable: &str, under_home: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os(variable)
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(under_home))
+        })
+}
+
 /// Where the local runtime keeps its files: the user's data folder.
 fn default_data_dir() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".local/share"))
-        })
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("visioncraft-studio").join("local-runtime")
+    xdg_dir("XDG_DATA_HOME", ".local/share")
+        .unwrap_or_else(std::env::temp_dir)
+        .join("visioncraft-studio")
+        .join("local-runtime")
 }
 
-/// Where the studio saves named workspaces: a folder next to the saved runtimes.
-#[must_use]
-pub fn default_workspaces_dir() -> std::path::PathBuf {
-    default_runtimes_file().parent().map_or_else(
-        || std::path::PathBuf::from("workspaces"),
-        |dir| dir.join("workspaces"),
-    )
-}
-
-/// The folder of the studio's settings files (the controls, the node editor preferences, the
-/// remembered theme and its themes): next to the saved runtimes.
+/// The folder of the studio's settings: the saved runtimes, the controls, the node editor
+/// preferences, the remembered theme and its themes, and the named workspaces.
 #[must_use]
 pub fn default_settings_dir() -> std::path::PathBuf {
-    default_runtimes_file().parent().map_or_else(
-        || std::path::PathBuf::from("."),
-        std::path::Path::to_path_buf,
-    )
+    xdg_dir("XDG_CONFIG_HOME", ".config")
+        .unwrap_or_else(std::env::temp_dir)
+        .join("visioncraft-studio")
 }
 
-/// Where the studio remembers the theme the user chose: next to the saved runtimes.
+/// Where the studio saves named workspaces.
+#[must_use]
+pub fn default_workspaces_dir() -> std::path::PathBuf {
+    default_settings_dir().join("workspaces")
+}
+
+/// Where the studio remembers the theme the user chose.
 #[must_use]
 pub fn default_theme_file() -> std::path::PathBuf {
-    default_runtimes_file().parent().map_or_else(
-        || std::path::PathBuf::from("theme"),
-        |dir| dir.join("theme"),
-    )
+    default_settings_dir().join("theme")
 }
 
-/// Where the studio saves the runtimes it knows: a file in the user's config folder. The real
-/// window passes it to [`Studio::with_runtimes_file`]; tests leave it out and start empty.
+/// Where the studio saves the runtimes it knows. The real window passes it to
+/// [`Studio::with_runtimes_file`]; tests leave it out and start empty.
 #[must_use]
 pub fn default_runtimes_file() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
-        })
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("visioncraft-studio").join("runtimes.json")
+    default_settings_dir().join("runtimes.json")
 }
 
 /// Where new projects are suggested: a folder in the user's home.

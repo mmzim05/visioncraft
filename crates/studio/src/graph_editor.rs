@@ -740,25 +740,11 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         }
         ui.separator();
         ui.label("Add a tool");
-        let mut by_category: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
-        for descriptor in self.project.tools.descriptors() {
-            by_category
-                .entry(descriptor.category.clone())
-                .or_default()
-                .push((descriptor.name.clone(), descriptor.id.clone()));
-        }
-        for (category, mut tools) in by_category {
-            tools.sort();
-            ui.menu_button(category, |ui| {
-                for (name, id) in tools {
-                    if ui.button(name).clicked() {
-                        if let Ok(node) = self.project.add_tool(&id) {
-                            snarl.insert_node(pos, node);
-                        }
-                        ui.close();
-                    }
-                }
-            });
+        let tools = crate::menu::tool_items(&self.project.tools);
+        if let Some(id) = crate::menu::show_items(ui, &tools)
+            && let Ok(node) = self.project.add_tool(&id)
+        {
+            snarl.insert_node(pos, node);
         }
     }
 

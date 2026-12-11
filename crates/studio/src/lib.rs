@@ -13,6 +13,7 @@ mod dialogs;
 mod feedback;
 mod graph_editor;
 mod local_run;
+mod menu;
 mod panes;
 mod picker;
 mod project_ops;
@@ -191,200 +192,8 @@ impl Studio {
         self.behavior.timings.record_remote(&frame.scan_answer);
     }
 
-    /// Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, Ctrl+S. Not while a text field has the keyboard, where
-    /// Ctrl+Z belongs to the field.
-    fn shortcuts(&mut self, ui: &egui::Ui) {
-        if ui.ctx().egui_wants_keyboard_input() {
-            return;
-        }
-        let (undo, redo, save) = ui.input_mut(|input| {
-            let ctrl = egui::Modifiers::COMMAND;
-            let shifted = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-            // The shifted combination is taken first so it is not read as a plain Ctrl+Z.
-            let redo =
-                input.consume_key(shifted, egui::Key::Z) | input.consume_key(ctrl, egui::Key::Y);
-            let undo = input.consume_key(ctrl, egui::Key::Z);
-            (undo, redo, input.consume_key(ctrl, egui::Key::S))
-        });
-        if undo {
-            self.undo();
-        }
-        if redo {
-            self.redo();
-        }
-        if save {
-            if self.behavior.folder.is_some() {
-                let saved = self.save_project();
-                self.report(saved);
-            } else {
-                self.chrome.dialog = Some(self.dialog_for(DialogKind::SaveAs));
-            }
-        }
-    }
-
-    /// Draws one frame into `ui`: the menu bar, and the panes below it.
-    pub fn show(&mut self, ui: &mut egui::Ui) {
-        self.refresh_theme();
-        if self.look.follow_theme.is_some() {
-            // Look at the file again in a second even when nothing else moves.
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs(1));
-        }
-        self.look.palette.apply(&ui.ctx().clone());
-        self.behavior.set_palette(&self.look.palette);
-        egui::Panel::top("menu").show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-                ui.menu_button("File", |ui| {
-                    if ui.button("New project").clicked() {
-                        self.new_project();
-                        ui.close();
-                    }
-                    if ui.button("Open project...").clicked() {
-                        self.chrome.dialog = Some(self.dialog_for(DialogKind::Open));
-                        ui.close();
-                    }
-                    if ui.button("Save").clicked() {
-                        match self.behavior.folder {
-                            Some(_) => {
-                                let saved = self.save_project();
-                                self.report(saved);
-                            }
-                            None => self.chrome.dialog = Some(self.dialog_for(DialogKind::SaveAs)),
-                        }
-                        ui.close();
-                    }
-                    if ui.button("Save as...").clicked() {
-                        self.chrome.dialog = Some(self.dialog_for(DialogKind::SaveAs));
-                        ui.close();
-                    }
-                    ui.separator();
-                    let blocks: Vec<_> = self
-                        .behavior
-                        .project
-                        .job
-                        .blocks
-                        .values()
-                        .map(|block| (block.id, block.name.clone()))
-                        .collect();
-                    if !blocks.is_empty() {
-                        ui.menu_button("Export function block", |ui| {
-                            for (id, name) in blocks {
-                                if ui.button(name).clicked() {
-                                    self.chrome.dialog =
-                                        Some(self.dialog_for(DialogKind::ExportBlock(id)));
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                    if ui.button("Import function block...").clicked() {
-                        self.chrome.dialog = Some(self.dialog_for(DialogKind::ImportBlock));
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Quit").clicked() {
-                        self.chrome.quit = true;
-                        ui.close();
-                    }
-                });
-                ui.menu_button("Edit", |ui| {
-                    if ui
-                        .add_enabled(self.history.can_undo(), egui::Button::new("Undo"))
-                        .clicked()
-                    {
-                        self.undo();
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(self.history.can_redo(), egui::Button::new("Redo"))
-                        .clicked()
-                    {
-                        self.redo();
-                        ui.close();
-                    }
-                });
-                ui.menu_button("View", |ui| {
-                    if ui.button("Dark theme").clicked() {
-                        self.stop_following_theme();
-                        self.set_mode(Mode::Dark);
-                        self.remember_theme("dark");
-                    }
-                    if ui.button("Light theme").clicked() {
-                        self.stop_following_theme();
-                        self.set_mode(Mode::Light);
-                        self.remember_theme("light");
-                    }
-                    if ui.button("Follow the Omarchy theme").clicked() {
-                        self.look.follow_theme = Some((omarchy_colors_path(), None));
-                        self.refresh_theme();
-                        self.remember_theme("omarchy");
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui.button("Reset layout").clicked() {
-                        self.tree = default_workspace();
-                    }
-                    if ui.button("Save layout as workspace...").clicked() {
-                        self.chrome.dialog = Some(Dialog {
-                            kind: DialogKind::SaveWorkspace,
-                            path: String::new(),
-                        });
-                        ui.close();
-                    }
-                    let names = self
-                        .workspaces
-                        .as_ref()
-                        .map(Workspaces::names)
-                        .unwrap_or_default();
-                    if !names.is_empty() {
-                        ui.menu_button("Workspaces", |ui| {
-                            for name in &names {
-                                if ui.button(name).clicked() {
-                                    if let Some(tree) =
-                                        self.workspaces.as_ref().and_then(|w| w.load(name))
-                                    {
-                                        self.tree = tree;
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        });
-                        ui.menu_button("Delete workspace", |ui| {
-                            for name in &names {
-                                if ui.button(name).clicked() {
-                                    let deleted = self
-                                        .workspaces
-                                        .as_ref()
-                                        .map(|workspaces| workspaces.delete(name));
-                                    if let Some(Err(error)) = deleted {
-                                        self.behavior.log.push(format!(
-                                            "Cannot delete workspace {name}: {error}"
-                                        ));
-                                    }
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                });
-                ui.menu_button("Help", |ui| {
-                    if ui.button("Report a problem...").clicked() {
-                        self.write_problem_report();
-                        ui.close();
-                    }
-                    if ui.button("Check for updates...").clicked() {
-                        if let Some(updater) = &mut self.updater {
-                            updater.check_now(ui.ctx());
-                        }
-                        ui.close();
-                    }
-                    if ui.button("About VisionCraft").clicked() {
-                        self.chrome.about_open = true;
-                        ui.close();
-                    }
-                });
-            });
-        });
+    /// The run buttons and the status line. Says whether Run once or Step was pressed.
+    fn show_toolbar(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
         let mut run = false;
         let mut step = false;
         egui::Panel::top("toolbar").show(ui, |ui| {
@@ -425,26 +234,60 @@ impl Studio {
                 }
             });
         });
-        let ctx = ui.ctx().clone();
-        self.poll_pending(&ctx);
+        (run, step)
+    }
+
+    /// Takes the result of a scan that ran on its own thread, and starts the scan that was asked
+    /// for (or, while running continuously, the next one).
+    fn drive_runs(&mut self, ctx: &egui::Context, run: bool, step: bool) {
+        self.poll_pending(ctx);
         self.behavior.graph.paused = if self.run.pending.is_some() {
             self.paused_path()
         } else {
             None
         };
         if step {
-            self.step_once(&ctx);
+            self.step_once(ctx);
         } else if run {
-            self.run_once(&ctx);
+            self.run_once(ctx);
         } else if self.run.continuous {
             // About 30 scans a second at most.
             let wait = std::time::Duration::from_millis(33);
             let due = self.run.last_run.is_none_or(|last| last.elapsed() >= wait);
             if due {
-                self.run(&ctx, true);
+                self.run(ctx, true);
             }
             ctx.request_repaint_after(wait);
         }
+    }
+
+    /// The window title: the project name, starred while there are unsaved changes.
+    fn update_title(&mut self, ctx: &egui::Context) {
+        let title = format!(
+            "{}{} - VisionCraft studio",
+            if self.unsaved() { "* " } else { "" },
+            self.behavior.project.job.name
+        );
+        // Only when it changes: a viewport command makes the window repaint.
+        if title != self.chrome.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.chrome.title = title;
+        }
+    }
+
+    /// Draws one frame into `ui`: the menu bar, and the panes below it.
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.refresh_theme();
+        if self.look.follow_theme.is_some() {
+            // Look at the file again in a second even when nothing else moves.
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        self.look.palette.apply(&ui.ctx().clone());
+        self.behavior.set_palette(&self.look.palette);
+        self.show_menu_bar(ui);
+        let (run, step) = self.show_toolbar(ui);
+        self.drive_runs(&ui.ctx().clone(), run, step);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))
             .show(ui, |ui| {
@@ -465,17 +308,7 @@ impl Studio {
         let pointer_down = ui.input(|input| input.pointer.any_down());
         self.history
             .observe(&self.behavior.project.job, pointer_down);
-        let title = format!(
-            "{}{} - VisionCraft studio",
-            if self.unsaved() { "* " } else { "" },
-            self.behavior.project.job.name
-        );
-        // Only when it changes: a viewport command makes the window repaint.
-        if title != self.chrome.title {
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.chrome.title = title;
-        }
+        self.update_title(ui.ctx());
         if let Some(frame) = self.behavior.runtimes.take_frame() {
             self.show_remote_frame(ui.ctx(), frame);
         }

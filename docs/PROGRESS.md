@@ -929,8 +929,8 @@ first, physical cameras and PLCs last.)
     USB3 Vision with `viva-u3v` or `cameleon`), V4L2 for webcams, OPC UA with a real PLC or UaExpert.
 11. **Maintainability audit (2026-12-10):** #92 drivers built into one list like the tools, #93 errors
     keep the real error (started), #94 a GPU is required and the CPU tools become the test
-    reference. Not yet opened as issues: split `Studio::show` into data-driven menus and
-    `runtime::serve` into phases, find the lavapipe crash behind `RUST_TEST_THREADS=1`, shorten this file.
+    reference. #95 removes repeated code (menus and `serve` done on 2026-12-10, the rest open).
+    Not yet opened as issues: find the lavapipe crash behind `RUST_TEST_THREADS=1`, shorten this file.
 
 ## Log
 
@@ -980,3 +980,10 @@ first, physical cameras and PLCs last.)
   the user (node status, region checks, script messages) and foreign errors that are not `Clone`
   or `Eq` (OPC UA, minisign). User decision: a GPU is required, CPU tools stay as the test
   reference (DESIGN.md, #94).
+- 2026-12-10: `runtime::serve` is a `ScanLoop` with one method per job (#96). The studio menus are
+  data (`crates/studio/src/menu.rs`): an `Item` list, one `show_items` that draws any list, one
+  `run_command` match, and one shortcut table that feeds both the key handler and the labels. The
+  add-tool menus of the graph editor and the sheet use the same `tool_items` list. `Studio::show`
+  went from about 260 to 39 lines. Menu items now show their shortcut, so tests find "Undo" with
+  `get_by_label_contains`. `a_plc_over_modbus...` once failed and did not repeat: it picks its port by
+  binding and releasing it, which can race with other test binaries.

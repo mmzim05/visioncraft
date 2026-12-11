@@ -218,12 +218,12 @@ fn undo_and_redo_step_through_edits_and_the_title_shows_unsaved_changes()
     // Undo through the Edit menu, then redo.
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Undo").click();
+    harness.get_by_label_contains("Undo").click();
     harness.run();
     assert_eq!(nodes(&harness), 3);
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Redo").click();
+    harness.get_by_label_contains("Redo").click();
     harness.run();
     assert_eq!(nodes(&harness), 4);
     // Undo and redo are not edits themselves: the redo line survives looking at the result.

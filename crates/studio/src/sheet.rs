@@ -227,24 +227,9 @@ fn bar(ui: &mut Ui, project: &Project, state: &State, action: &mut Option<Action
 
 fn empty_actions(ui: &mut Ui, project: &Project, action: &mut Option<Action>) {
     ui.menu_button("Add a tool here", |ui| {
-        let mut by_category: std::collections::BTreeMap<String, Vec<(String, String)>> =
-            std::collections::BTreeMap::new();
-        for descriptor in project.tools.descriptors() {
-            by_category
-                .entry(descriptor.category.clone())
-                .or_default()
-                .push((descriptor.name.clone(), descriptor.id.clone()));
-        }
-        for (category, mut tools) in by_category {
-            tools.sort();
-            ui.menu_button(category, |ui| {
-                for (name, id) in tools {
-                    if ui.button(name).clicked() {
-                        *action = Some(Action::AddTool(id));
-                        ui.close();
-                    }
-                }
-            });
+        let tools = crate::menu::tool_items(&project.tools);
+        if let Some(id) = crate::menu::show_items(ui, &tools) {
+            *action = Some(Action::AddTool(id));
         }
     });
     if ui.button("Add a calculation here").clicked() {

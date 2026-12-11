@@ -5353,10 +5353,9 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "service",
  "sha2 0.11.0",
+ "testserver",
  "thiserror 2.0.21",
- "tokio",
  "tool-api",
  "visioncore",
 ]
@@ -6049,7 +6048,6 @@ dependencies = [
  "devices",
  "driver-api",
  "driver-file-camera",
- "driver-modbus-tcp",
  "eframe",
  "egui-snarl",
  "egui_extras",
@@ -6064,11 +6062,10 @@ dependencies = [
  "scripting",
  "serde",
  "serde_json",
- "service",
  "studio-core",
  "testkit",
+ "testserver",
  "thiserror 2.0.21",
- "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tool-api",
  "updater",
@@ -6189,6 +6186,19 @@ name = "testkit"
 version = "0.0.1"
 dependencies = [
  "image",
+ "tool-api",
+]
+
+[[package]]
+name = "testserver"
+version = "0.0.1"
+dependencies = [
+ "driver-api",
+ "driver-file-camera",
+ "driver-modbus-tcp",
+ "runtime",
+ "service",
+ "tokio",
  "tool-api",
 ]
 

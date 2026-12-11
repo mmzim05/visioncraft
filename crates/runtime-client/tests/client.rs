@@ -1,56 +1,13 @@
 //! The client against a real service over HTTPS on a loopback port.
 
 use std::error::Error;
-use std::sync::Arc;
 
 use package::PackageBuilder;
-use runtime::{GpuChoice, Runtime, RuntimeConfig};
 use runtime_client::{Client, ClientError, fetch_fingerprint};
-use service::{App, Handle, TlsIdentity, serve_tls};
 use visioncore::Job;
 
-/// A service on its own thread and Tokio runtime; the test thread uses the blocking client.
-struct Server {
-    data: std::path::PathBuf,
-    address: String,
-    handle: Handle<std::net::SocketAddr>,
-    fingerprint: String,
-}
-
-fn start(name: &str) -> Result<Server, Box<dyn Error>> {
-    let base = std::env::temp_dir().join(format!("client-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let mut config = RuntimeConfig::new(base.join("data"));
-    config.gpu = GpuChoice::Software;
-    let mut drivers = driver_api::DriverRegistry::new();
-    drivers.register(driver_file_camera::driver())?;
-    drivers.register_protocol(driver_modbus_tcp::driver())?;
-    let runtime = Runtime::open(config, tool_api::Registry::new(), &drivers)?;
-    let app = App::new(runtime, &base.join("data"))?;
-    let identity = TlsIdentity::load_or_create(&base.join("tls"), &["localhost".to_owned()])?;
-    let fingerprint = identity.fingerprint().to_owned();
-    let handle = Handle::new();
-    let (serving, wanted) = (handle.clone(), "127.0.0.1:0".parse()?);
-    std::thread::spawn(move || {
-        if let Ok(tokio) = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-        {
-            let _ = tokio.block_on(serve_tls(Arc::clone(&app), wanted, &identity, serving));
-        }
-    });
-    let waiter = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let address = waiter
-        .block_on(handle.listening())
-        .ok_or("the server did not start")?;
-    Ok(Server {
-        data: base.join("data"),
-        address: address.to_string(),
-        handle,
-        fingerprint,
-    })
+fn start(name: &str) -> Result<testserver::Server, Box<dyn Error>> {
+    testserver::start(&format!("client-{name}"), tool_api::Registry::new())
 }
 
 #[test]

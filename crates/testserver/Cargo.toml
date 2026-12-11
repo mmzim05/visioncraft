@@ -1,0 +1,21 @@
+[package]
+name = "testserver"
+description = "A runtime behind its HTTPS service on a loopback port, for tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
+runtime.workspace = true
+service = { path = "../service" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+tool-api.workspace = true
+
+[lints]
+workspace = true

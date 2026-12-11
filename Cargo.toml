@@ -21,6 +21,7 @@ driver-api = { path = "crates/driver-api" }
 uuid = { version = "1", default-features = false, features = ["v4"] }
 visioncore = { path = "crates/visioncore" }
 testkit = { path = "crates/testkit" }
+testserver = { path = "crates/testserver" }
 package = { path = "crates/package" }
 runtime = { path = "crates/runtime" }
 tool-api = { path = "crates/tool-api" }

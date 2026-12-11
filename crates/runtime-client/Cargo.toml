@@ -26,9 +26,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 driver-file-camera = { path = "../../drivers/file-camera" }
 driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 runtime.workspace = true
-service = { path = "../service" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tool-api.workspace = true
+testserver.workspace = true
 visioncore.workspace = true
 
 [lints]

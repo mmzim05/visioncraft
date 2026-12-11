@@ -37,7 +37,7 @@ pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
 pub use studio_core::{EditError, FileError, Project, type_name_in};
 pub use tags::value_text;
-pub use theme::{Mode, Palette, omarchy_colors_path};
+pub use theme::{Mode, Palette, omarchy_theme_dirs};
 pub use timings::Timings;
 pub use update::{Fetch, curl_latest};
 pub use workspace::Workspaces;
@@ -277,12 +277,6 @@ impl Studio {
 
     /// Draws one frame into `ui`: the menu bar, and the panes below it.
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        self.refresh_theme();
-        if self.look.follow_theme.is_some() {
-            // Look at the file again in a second even when nothing else moves.
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs(1));
-        }
         self.look.palette.apply(&ui.ctx().clone());
         self.behavior.set_palette(&self.look.palette);
         self.show_menu_bar(ui);

@@ -121,33 +121,34 @@ impl Palette {
     }
 }
 
-/// Where Omarchy keeps the colors of the theme in use.
+/// The folders where Omarchy keeps its themes, each a folder with a `colors.toml`: the ones the
+/// system ships and the user's own. They are read only when the user picks a theme to import.
 #[must_use]
-pub fn omarchy_colors_path() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
+pub fn omarchy_theme_dirs() -> Vec<std::path::PathBuf> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
             std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
         })
         .unwrap_or_default();
-    base.join("omarchy/current/theme/colors.toml")
+    vec![
+        std::path::PathBuf::from("/usr/share/omarchy/themes"),
+        config.join("omarchy/themes"),
+    ]
 }
 
-/// The colors in use, and the theme file they follow.
+/// The colors in use, and where the studio keeps its themes.
 pub(crate) struct Appearance {
     pub(crate) palette: Palette,
-    /// The Omarchy colors file being followed, and its modification time when last read.
-    pub(crate) follow_theme: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
     /// The file that remembers which theme the user chose.
     pub(crate) theme_file: Option<std::path::PathBuf>,
 }
 
 impl Appearance {
-    /// These colors, following no theme file.
+    /// These colors, with no file that remembers the choice.
     pub(crate) const fn new(palette: Palette) -> Self {
         Self {
             palette,
-            follow_theme: None,
             theme_file: None,
         }
     }

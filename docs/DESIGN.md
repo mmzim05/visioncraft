@@ -316,6 +316,10 @@ first, and it must be very fast.
   roles, status colors, node colors) from the palette. All the Omarchy themes ship
   to start, with the credit each palette's upstream license requires. VisionCraft
   also ships its own default pair, a blue dark theme and a blue light theme.
+  The studio does not follow or sync with the Omarchy theme in use (decided by the user,
+  2026-12-10): picking an installed Omarchy theme copies its palette into the studio's themes
+  folder once, and the studio reads only its own copy after that. Shipping every Omarchy palette
+  with the studio (credits included) is still open (see issue #100).
 - **Node editor:** nodes are added from a searchable palette (right-click or a
   shortcut) and from a dockable tool-list pane. The search is forgiving: it
   tolerates typos and partial words and matches name, category and keywords. Each

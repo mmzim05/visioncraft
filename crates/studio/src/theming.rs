@@ -1,42 +1,128 @@
-//! Colors and the theme file the studio follows.
+//! Colors and the themes the user can pick.
+//!
+//! A theme is an Omarchy `colors.toml` palette. The studio keeps its own copy of every theme the
+//! user picked in a folder next to the remembered choice, so it never reads Omarchy's files again
+//! and does not follow what Omarchy shows.
 
 use super::*;
 
-impl Studio {
-    /// Follows the colors in an Omarchy `colors.toml`: they are applied now and again whenever the
-    /// file changes (Omarchy rewrites it when the user picks another theme). A file that cannot be
-    /// read leaves the colors as they are.
-    #[must_use]
-    pub fn following_theme(mut self, path: std::path::PathBuf) -> Self {
-        self.look.follow_theme = Some((path, None));
-        self.refresh_theme();
-        self
-    }
+/// A theme found in a folder: its name and its `colors.toml`.
+pub(crate) type FoundTheme = (String, std::path::PathBuf);
 
-    /// Where the choice of theme is remembered. The saved choice is applied now: `dark`, `light` or
-    /// `omarchy`. With no saved choice the studio follows the Omarchy theme when the system has
-    /// one,
-    /// and is dark otherwise. A choice made in the View menu is saved again.
+impl Studio {
+    /// Where the choice of theme is remembered. The saved choice is applied now: `dark`, `light`,
+    /// or the name of a theme in the studio's themes folder (next to this file). A name that is
+    /// not there any more gives the dark theme. A choice made in the View menu is saved again.
     #[must_use]
     pub fn with_theme_file(mut self, file: std::path::PathBuf) -> Self {
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
-        let choice = match saved.trim() {
-            "dark" => "dark",
-            "light" => "light",
-            "omarchy" => "omarchy",
-            _ if omarchy_colors_path().is_file() => "omarchy",
-            _ => "dark",
-        };
         self.look.theme_file = Some(file);
-        match choice {
+        let name = saved.trim();
+        match name {
             "light" => self.set_mode(Mode::Light),
-            "omarchy" => {
-                self.look.follow_theme = Some((omarchy_colors_path(), None));
-                self.refresh_theme();
+            "dark" | "" => self.set_mode(Mode::Dark),
+            other => {
+                if self.use_saved_theme(other).is_err() {
+                    self.set_mode(Mode::Dark);
+                }
             }
-            _ => self.set_mode(Mode::Dark),
         }
         self
+    }
+
+    /// The folder of the themes the user picked or added by hand.
+    fn themes_dir(&self) -> Option<std::path::PathBuf> {
+        self.look
+            .theme_file
+            .as_ref()?
+            .parent()
+            .map(|dir| dir.join("themes"))
+    }
+
+    /// The themes in the studio's folder, by name. Every `*.toml` file there is one, so a custom
+    /// theme is a file the user drops in.
+    #[must_use]
+    pub fn saved_themes(&self) -> Vec<String> {
+        let Some(dir) = self.themes_dir() else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                (path.extension()? == "toml")
+                    .then(|| path.file_stem()?.to_str().map(str::to_owned))
+                    .flatten()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The Omarchy themes installed on this PC, by name, to pick from.
+    #[must_use]
+    pub fn omarchy_themes(&self) -> Vec<String> {
+        let mut found: Vec<String> = find_omarchy_themes(&omarchy_theme_dirs())
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    /// Applies a theme from the studio's folder and remembers it.
+    ///
+    /// # Errors
+    ///
+    /// The theme is not in the folder, or its file is not a palette.
+    pub fn use_saved_theme(&mut self, name: &str) -> Result<(), String> {
+        let dir = self.themes_dir().ok_or("the studio has no themes folder")?;
+        if !Workspaces::valid_name(name) {
+            return Err(format!("'{name}' is not a theme name"));
+        }
+        let text = std::fs::read_to_string(dir.join(format!("{name}.toml")))
+            .map_err(|error| format!("theme {name}: {error}"))?;
+        self.look.palette =
+            Palette::from_omarchy(&text).map_err(|error| format!("theme {name}: {error}"))?;
+        self.remember_theme(name);
+        Ok(())
+    }
+
+    /// Copies an installed Omarchy theme into the studio's folder, once, and applies it. Omarchy
+    /// is not read again, so changing Omarchy's theme later changes nothing here.
+    ///
+    /// # Errors
+    ///
+    /// The theme is not installed, is not a palette, or cannot be copied.
+    pub fn import_omarchy_theme(&mut self, name: &str) -> Result<(), String> {
+        self.import_theme_from(&omarchy_theme_dirs(), name)
+    }
+
+    /// Like [`Studio::import_omarchy_theme`], looking for the theme in `dirs`.
+    ///
+    /// # Errors
+    ///
+    /// The theme is not in `dirs`, is not a palette, or cannot be copied.
+    pub fn import_theme_from(
+        &mut self,
+        dirs: &[std::path::PathBuf],
+        name: &str,
+    ) -> Result<(), String> {
+        let dir = self.themes_dir().ok_or("the studio has no themes folder")?;
+        let (_, source) = find_omarchy_themes(dirs)
+            .into_iter()
+            .find(|(found, _)| found == name)
+            .ok_or_else(|| format!("no Omarchy theme '{name}'"))?;
+        let text = std::fs::read_to_string(&source)
+            .map_err(|error| format!("{}: {error}", source.display()))?;
+        Palette::from_omarchy(&text).map_err(|error| format!("theme {name}: {error}"))?;
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        std::fs::write(dir.join(format!("{name}.toml")), text)
+            .map_err(|error| error.to_string())?;
+        self.use_saved_theme(name)
     }
 
     /// Saves the theme the user chose, when a file for it is set. A failure goes to the log: the
@@ -57,41 +143,6 @@ impl Studio {
         }
     }
 
-    /// Stops following the Omarchy theme.
-    pub fn stop_following_theme(&mut self) {
-        self.look.follow_theme = None;
-    }
-
-    /// Whether the colors follow an Omarchy theme.
-    #[must_use]
-    pub const fn follows_theme(&self) -> bool {
-        self.look.follow_theme.is_some()
-    }
-
-    /// Reads the followed colors file when it changed.
-    pub(crate) fn refresh_theme(&mut self) {
-        let Some((path, seen)) = &mut self.look.follow_theme else {
-            return;
-        };
-        let modified = std::fs::metadata(&*path)
-            .and_then(|meta| meta.modified())
-            .ok();
-        if modified == *seen {
-            return;
-        }
-        *seen = modified;
-        let loaded = std::fs::read_to_string(&*path)
-            .map_err(|error| error.to_string())
-            .and_then(|text| Palette::from_omarchy(&text));
-        match loaded {
-            Ok(palette) => self.look.palette = palette,
-            Err(error) => self.behavior.log.push(format!(
-                "Cannot follow the theme in {}: {error}",
-                path.display()
-            )),
-        }
-    }
-
     /// The colors in use.
     #[must_use]
     pub const fn palette(&self) -> &Palette {
@@ -102,4 +153,17 @@ impl Studio {
     pub fn set_mode(&mut self, mode: Mode) {
         self.look.palette = Palette::visioncraft(mode);
     }
+}
+
+/// The folders in `dirs` that hold a `colors.toml`, by the folder's name.
+fn find_omarchy_themes(dirs: &[std::path::PathBuf]) -> Vec<FoundTheme> {
+    dirs.iter()
+        .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten())
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let colors = entry.path().join("colors.toml");
+            let name = entry.file_name().to_str()?.to_owned();
+            (colors.is_file() && Workspaces::valid_name(&name)).then_some((name, colors))
+        })
+        .collect()
 }

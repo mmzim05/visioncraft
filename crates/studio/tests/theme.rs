@@ -40,43 +40,37 @@ fn an_omarchy_palette_gives_the_studio_its_colors() -> Result<(), Box<dyn Error>
 }
 
 #[test]
-fn the_studio_follows_a_theme_file_and_notices_when_it_changes() -> Result<(), Box<dyn Error>> {
-    let dir = std::env::temp_dir().join(format!("studio-theme-{}", std::process::id()));
+fn an_omarchy_theme_is_copied_once_and_not_followed() -> Result<(), Box<dyn Error>> {
+    let dir = std::env::temp_dir().join(format!("studio-theme-import-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)?;
-    let file = dir.join("colors.toml");
-    std::fs::write(&file, DARK)?;
-    let studio = Studio::new().following_theme(file.clone());
-    assert!(studio.follows_theme());
+    let omarchy = dir.join("omarchy");
+    std::fs::create_dir_all(omarchy.join("nordic"))?;
+    std::fs::write(omarchy.join("nordic/colors.toml"), DARK)?;
+    let file = dir.join("settings").join("theme");
+    let mut studio = Studio::new().with_theme_file(file.clone());
+    studio.import_theme_from(std::slice::from_ref(&omarchy), "nordic")?;
     assert_eq!(studio.palette().accent, Color32::from_rgb(0x3d, 0x7b, 0xff));
-    let mut harness = egui_kittest::Harness::builder()
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
-    harness.step();
-    // The user picks another theme: Omarchy rewrites the file.
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(&file, DARK.replace("#3d7bff", "#ff7b3d"))?;
-    harness.step();
-    assert_eq!(
-        harness.state().palette().accent,
-        Color32::from_rgb(0xff, 0x7b, 0x3d)
-    );
-    // A broken file leaves the colors and says so in the log.
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    std::fs::write(&file, "mode = ")?;
-    harness.step();
-    assert_eq!(
-        harness.state().palette().accent,
-        Color32::from_rgb(0xff, 0x7b, 0x3d)
-    );
+    assert_eq!(studio.saved_themes(), vec!["nordic".to_owned()]);
+    assert_eq!(std::fs::read_to_string(&file)?, "nordic");
+    // Omarchy changes its theme: the studio keeps the colors it copied.
+    std::fs::write(
+        omarchy.join("nordic/colors.toml"),
+        DARK.replace("#3d7bff", "#ff7b3d"),
+    )?;
+    let next = Studio::new().with_theme_file(file.clone());
+    assert_eq!(next.palette().accent, Color32::from_rgb(0x3d, 0x7b, 0xff));
+    // A theme that is not installed, or a name that leaves the folder, is an error.
+    let mut studio = next;
     assert!(
-        harness
-            .state()
-            .log()
-            .iter()
-            .any(|line| line.contains("Cannot follow the theme"))
+        studio
+            .import_theme_from(std::slice::from_ref(&omarchy), "missing")
+            .is_err()
     );
-    harness.state_mut().stop_following_theme();
-    assert!(!harness.state().follows_theme());
+    assert!(studio.use_saved_theme("../x").is_err());
+    // A saved name whose file is gone gives the dark theme.
+    std::fs::remove_dir_all(dir.join("settings/themes"))?;
+    let gone = Studio::new().with_theme_file(file);
+    assert_eq!(gone.palette().mode, Mode::Dark);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
@@ -92,7 +86,6 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     std::fs::write(&file, "light")?;
     let studio = Studio::new().with_theme_file(file.clone());
     assert_eq!(studio.palette().mode, Mode::Light);
-    assert!(!studio.follows_theme());
 
     // The choice in the View menu is saved, also into a folder that does not exist yet.
     std::fs::remove_dir_all(dir.join("settings"))?;
@@ -101,7 +94,9 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     harness.step();
     harness.get_by_label("View").click();
     harness.run();
-    harness.get_by_label("Dark theme").click();
+    harness.get_by_label("Theme").click();
+    harness.run();
+    harness.get_by_label("VisionCraft dark").click();
     harness.run();
     assert_eq!(harness.state().palette().mode, Mode::Dark);
     assert_eq!(std::fs::read_to_string(&file)?, "dark");

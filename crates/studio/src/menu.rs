@@ -6,7 +6,7 @@ use eframe::egui;
 use visioncore::BlockId;
 
 use crate::chrome::{Dialog, DialogKind};
-use crate::{Mode, Pane, Studio, Workspaces, default_workspace, omarchy_colors_path};
+use crate::{Mode, Pane, Studio, Workspaces, default_workspace};
 
 /// One line of a menu. `C` is what choosing it asks for.
 pub(crate) enum Item<C> {
@@ -154,7 +154,8 @@ pub(crate) enum Command {
     Redo,
     DarkTheme,
     LightTheme,
-    FollowOmarchyTheme,
+    UseTheme(String),
+    ImportOmarchyTheme(String),
     ResetLayout,
     TogglePane(Pane),
     SaveWorkspace,
@@ -245,9 +246,7 @@ impl Studio {
 
     fn view_menu(&self) -> Vec<Item<Command>> {
         let mut items = vec![
-            Item::command("Dark theme", Command::DarkTheme).keep_open(),
-            Item::command("Light theme", Command::LightTheme).keep_open(),
-            Item::command("Follow the Omarchy theme", Command::FollowOmarchyTheme),
+            Item::submenu("Theme", self.theme_items()),
             Item::Separator,
             Item::submenu(
                 "Panes",
@@ -344,10 +343,13 @@ impl Studio {
             Command::Redo => self.redo(),
             Command::DarkTheme => self.choose_theme(Mode::Dark, "dark"),
             Command::LightTheme => self.choose_theme(Mode::Light, "light"),
-            Command::FollowOmarchyTheme => {
-                self.look.follow_theme = Some((omarchy_colors_path(), None));
-                self.refresh_theme();
-                self.remember_theme("omarchy");
+            Command::UseTheme(name) => {
+                let used = self.use_saved_theme(&name);
+                self.report_theme(used);
+            }
+            Command::ImportOmarchyTheme(name) => {
+                let imported = self.import_omarchy_theme(&name);
+                self.report_theme(imported);
             }
             Command::ResetLayout => self.tree = default_workspace(),
             Command::TogglePane(pane) => self.toggle_pane(pane),
@@ -410,8 +412,41 @@ impl Studio {
         self.chrome.dialog = Some(self.dialog_for(kind));
     }
 
+    fn report_theme(&mut self, result: Result<(), String>) {
+        if let Err(error) = result {
+            self.behavior.log.push(error);
+        }
+    }
+
+    fn theme_items(&self) -> Vec<Item<Command>> {
+        let mut items = vec![
+            Item::command("VisionCraft dark", Command::DarkTheme).keep_open(),
+            Item::command("VisionCraft light", Command::LightTheme).keep_open(),
+        ];
+        let saved = self.saved_themes();
+        if !saved.is_empty() {
+            items.push(Item::Separator);
+            items.extend(
+                saved
+                    .into_iter()
+                    .map(|name| Item::command(&name, Command::UseTheme(name.clone())).keep_open()),
+            );
+        }
+        let omarchy = self.omarchy_themes();
+        if !omarchy.is_empty() {
+            items.push(Item::Separator);
+            items.push(Item::submenu(
+                "Add an Omarchy theme",
+                omarchy
+                    .into_iter()
+                    .map(|name| Item::command(&name, Command::ImportOmarchyTheme(name.clone())))
+                    .collect(),
+            ));
+        }
+        items
+    }
+
     fn choose_theme(&mut self, mode: Mode, name: &str) {
-        self.stop_following_theme();
         self.set_mode(mode);
         self.remember_theme(name);
     }

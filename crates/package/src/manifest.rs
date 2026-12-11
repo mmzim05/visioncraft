@@ -48,13 +48,12 @@ impl Manifest {
                 text.push('\n');
                 text
             })
-            .map_err(|error| PackageError::Invalid(error.to_string()))
+            .map_err(PackageError::from)
     }
 
     /// Reads a manifest and checks its version and its paths.
     pub fn from_json(text: &str) -> Result<Self, PackageError> {
-        let invalid = |error: serde_json::Error| PackageError::Invalid(error.to_string());
-        let raw: serde_json::Value = serde_json::from_str(text).map_err(invalid)?;
+        let raw: serde_json::Value = serde_json::from_str(text)?;
         if let Some(found) = raw
             .get("schema_version")
             .and_then(serde_json::Value::as_u64)
@@ -65,7 +64,7 @@ impl Manifest {
                 supported: MANIFEST_VERSION,
             });
         }
-        let manifest: Self = serde_json::from_value(raw).map_err(invalid)?;
+        let manifest: Self = serde_json::from_value(raw)?;
         for path in manifest.files.keys() {
             check_path(path)?;
         }
@@ -99,9 +98,7 @@ impl PackageBuilder {
 
     /// Adds the job as `job.json`.
     pub fn add_job(&mut self, job: &Job) -> Result<&mut Self, PackageError> {
-        let text = job
-            .to_json()
-            .map_err(|error| PackageError::Invalid(error.to_string()))?;
+        let text = job.to_json()?;
         self.add_file(JOB_PATH, text.into_bytes())
     }
 

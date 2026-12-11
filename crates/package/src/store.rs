@@ -149,9 +149,8 @@ impl Store {
     /// The job of a package.
     pub fn job(&self, manifest: &Manifest) -> Result<Job, PackageError> {
         let hash = manifest.files.get(JOB_PATH).ok_or(PackageError::NoJob)?;
-        let text = String::from_utf8(self.get(hash)?)
-            .map_err(|error| PackageError::Invalid(error.to_string()))?;
-        Job::from_json(&text).map_err(|error| PackageError::Invalid(error.to_string()))
+        let text = String::from_utf8(self.get(hash)?)?;
+        Ok(Job::from_json(&text)?)
     }
 
     fn append_log(&self, event: &str, id: &Hash) -> Result<(), PackageError> {
@@ -281,36 +280,32 @@ impl Store {
     /// per content under `objects/<hash>`.
     pub fn export_bundle<W: Write + Seek>(&self, id: &Hash, writer: W) -> Result<(), PackageError> {
         let manifest = self.manifest(id)?;
-        let invalid = |error: zip::result::ZipError| PackageError::Invalid(error.to_string());
         let mut zip = zip::ZipWriter::new(writer);
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("manifest.json", options).map_err(invalid)?;
+        zip.start_file("manifest.json", options)?;
         zip.write_all(manifest.to_json()?.as_bytes())?;
         let wanted: BTreeSet<Hash> = manifest.files.values().copied().collect();
         for hash in wanted {
-            zip.start_file(format!("objects/{hash}"), options)
-                .map_err(invalid)?;
+            zip.start_file(format!("objects/{hash}"), options)?;
             zip.write_all(&self.get(&hash)?)?;
         }
-        zip.finish().map_err(invalid)?;
+        zip.finish()?;
         Ok(())
     }
 
     /// Reads an offline bundle into the store and returns the package identity. Every file
     /// is checked against its hash, and the bundle must hold every file its manifest names.
     pub fn import_bundle<R: Read + Seek>(&self, reader: R) -> Result<Hash, PackageError> {
-        let invalid = |error: zip::result::ZipError| PackageError::Invalid(error.to_string());
-        let mut zip = zip::ZipArchive::new(reader).map_err(invalid)?;
+        let mut zip = zip::ZipArchive::new(reader)?;
         let mut text = String::new();
-        zip.by_name("manifest.json")
-            .map_err(invalid)?
+        zip.by_name("manifest.json")?
             .take(1024 * 1024)
             .read_to_string(&mut text)?;
         let manifest = Manifest::from_json(&text)?;
         for index in 0..zip.len() {
-            let mut entry = zip.by_index(index).map_err(invalid)?;
-            let name = entry.name().map_err(invalid)?.into_owned();
+            let mut entry = zip.by_index(index)?;
+            let name = entry.name()?.into_owned();
             let Some(hash) = name
                 .strip_prefix("objects/")
                 .and_then(|name| name.parse::<Hash>().ok())

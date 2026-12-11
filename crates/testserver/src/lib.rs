@@ -33,8 +33,7 @@ pub fn start(name: &str, tools: Registry) -> Result<Server, Box<dyn Error>> {
     let mut config = RuntimeConfig::new(base.join("data"));
     config.gpu = GpuChoice::Software;
     let mut drivers = driver_api::DriverRegistry::new();
-    drivers.register(driver_file_camera::driver())?;
-    drivers.register_protocol(driver_modbus_tcp::driver())?;
+    visiondrivers::register_all(&mut drivers)?;
     let runtime = Runtime::open(config, tools, &drivers)?;
     let app = App::new(runtime, &base.join("data"))?;
     let identity = TlsIdentity::load_or_create(&base.join("tls"), &["localhost".to_owned()])?;

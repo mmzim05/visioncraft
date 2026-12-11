@@ -6072,6 +6072,7 @@ dependencies = [
  "vision-gpu",
  "vision-toolkit",
  "visioncore",
+ "visiondrivers",
  "visiontools",
 ]
 
@@ -6194,12 +6195,11 @@ name = "testserver"
 version = "0.0.1"
 dependencies = [
  "driver-api",
- "driver-file-camera",
- "driver-modbus-tcp",
  "runtime",
  "service",
  "tokio",
  "tool-api",
+ "visiondrivers",
 ]
 
 [[package]]
@@ -7184,10 +7184,6 @@ version = "0.0.1"
 dependencies = [
  "devices",
  "driver-api",
- "driver-file-camera",
- "driver-gige-vision",
- "driver-modbus-tcp",
- "driver-opcua-server",
  "runtime",
  "serde",
  "service",
@@ -7195,7 +7191,19 @@ dependencies = [
  "tokio",
  "toml 0.9.12+spec-1.1.0",
  "tool-api",
+ "visiondrivers",
  "visiontools",
+]
+
+[[package]]
+name = "visiondrivers"
+version = "0.0.1"
+dependencies = [
+ "driver-api",
+ "driver-file-camera",
+ "driver-gige-vision",
+ "driver-modbus-tcp",
+ "driver-opcua-server",
 ]
 
 [[package]]

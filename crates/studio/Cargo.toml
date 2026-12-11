@@ -25,6 +25,7 @@ egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
 driver-api.workspace = true
+visiondrivers = { path = "../visiondrivers" }
 driver-file-camera = { path = "../../drivers/file-camera" }
 runtime.workspace = true
 runtime-client = { path = "../runtime-client" }

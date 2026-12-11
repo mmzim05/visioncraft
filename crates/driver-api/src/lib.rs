@@ -157,6 +157,27 @@ pub trait ProtocolDriver: Send + Sync {
     fn open(&self, config: &Params) -> Result<Box<dyn Link>, DriverError>;
 }
 
+/// A driver of either kind, so one list can hold them all.
+#[derive(Clone)]
+pub enum Driver {
+    /// A driver for one kind of camera.
+    Camera(std::sync::Arc<dyn CameraDriver>),
+    /// A driver for one protocol.
+    Protocol(std::sync::Arc<dyn ProtocolDriver>),
+}
+
+impl From<std::sync::Arc<dyn CameraDriver>> for Driver {
+    fn from(driver: std::sync::Arc<dyn CameraDriver>) -> Self {
+        Self::Camera(driver)
+    }
+}
+
+impl From<std::sync::Arc<dyn ProtocolDriver>> for Driver {
+    fn from(driver: std::sync::Arc<dyn ProtocolDriver>) -> Self {
+        Self::Protocol(driver)
+    }
+}
+
 /// The installed drivers, keyed by id and version.
 #[derive(Clone, Default)]
 pub struct DriverRegistry {
@@ -170,7 +191,16 @@ impl DriverRegistry {
         Self::default()
     }
 
-    /// Adds a driver. Fails on an invalid descriptor or when the id and version exist.
+    /// Adds a driver of either kind. Fails on an invalid descriptor or when the id and version
+    /// exist.
+    pub fn add(&mut self, driver: Driver) -> Result<(), DriverError> {
+        match driver {
+            Driver::Camera(driver) => self.register(driver),
+            Driver::Protocol(driver) => self.register_protocol(driver),
+        }
+    }
+
+    /// Adds a camera driver. Fails on an invalid descriptor or when the id and version exist.
     pub fn register(
         &mut self,
         driver: std::sync::Arc<dyn CameraDriver>,

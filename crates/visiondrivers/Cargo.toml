@@ -1,0 +1,19 @@
+[package]
+name = "visiondrivers"
+description = "Registers the built-in VisionCraft drivers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+driver-gige-vision = { path = "../../drivers/gige-vision" }
+driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
+driver-opcua-server = { path = "../../drivers/opcua-server" }
+
+[lints]
+workspace = true

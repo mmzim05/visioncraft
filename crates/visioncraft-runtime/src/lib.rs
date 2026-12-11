@@ -186,10 +186,7 @@ pub fn open_runtime(settings: &Settings) -> Result<runtime::Runtime, StartError>
     let mut tools = tool_api::Registry::new();
     visiontools::register_all(&mut tools)?;
     let mut drivers = driver_api::DriverRegistry::new();
-    drivers.register(driver_file_camera::driver())?;
-    driver_gige_vision::register(&mut drivers)?;
-    drivers.register_protocol(driver_modbus_tcp::driver())?;
-    drivers.register_protocol(driver_opcua_server::driver())?;
+    visiondrivers::register_all(&mut drivers)?;
     Ok(runtime::Runtime::open(
         settings.runtime_config(),
         tools,

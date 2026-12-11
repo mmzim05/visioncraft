@@ -384,6 +384,24 @@ impl Behavior {
             .collect()
     }
 
+    /// The cameras of a local run: each one reads its test pictures with the file camera.
+    pub fn test_cameras(&self) -> std::collections::BTreeMap<String, devices::CameraConfig> {
+        self.camera_folders()
+            .into_iter()
+            .map(|(name, path)| {
+                let camera = devices::CameraConfig {
+                    driver: driver_file_camera::ID.to_owned(),
+                    version: 1,
+                    config: tool_api::Params::new().with(
+                        "path",
+                        tool_api::ParamValue::Text(path.to_string_lossy().into_owned()),
+                    ),
+                };
+                (name, camera)
+            })
+            .collect()
+    }
+
     /// The camera the film strip shows: the one the selected Acquire node names, else the first
     /// camera that has test pictures.
     fn strip_camera(&self) -> Option<String> {

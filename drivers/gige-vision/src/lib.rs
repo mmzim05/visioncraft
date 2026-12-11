@@ -10,9 +10,7 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use driver_api::{
-    Camera, CameraDriver, DeviceStatus, DriverDescriptor, DriverError, DriverRegistry,
-};
+use driver_api::{Camera, CameraDriver, DeviceStatus, DriverDescriptor, DriverError};
 use tool_api::{Image, ParamSpec, Params};
 use viva_genicam::{GenicamError, StreamOptions, blocking};
 
@@ -180,13 +178,4 @@ pub fn open_at(address: Ipv4Addr, timeout: Duration) -> Result<Box<dyn Camera>, 
 #[must_use]
 pub fn driver() -> Arc<dyn CameraDriver> {
     Arc::new(Driver(descriptor()))
-}
-
-/// Registers the driver.
-///
-/// # Errors
-///
-/// The driver is registered already.
-pub fn register(registry: &mut DriverRegistry) -> Result<(), DriverError> {
-    registry.register(driver())
 }

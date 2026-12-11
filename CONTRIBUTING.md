@@ -20,8 +20,10 @@ tests use `egui_kittest`, so they run without a display.
   `crates/runtime` and `crates/service`: the runtime and its HTTPS API.
   `crates/visioncore`: the program model and the executor. `crates/scripting`: the Python engine.
   `crates/tool-api` and `crates/driver-api`: the interfaces for tools and drivers.
+- `drivers/*`: the device drivers, one crate each. `scripts/new-driver.sh camera|protocol <name>` makes
+  a new one and registers it in `visiondrivers`.
 - `tools/*`: the vision tools, one crate each. `scripts/new-tool.sh <name>` makes a new one; nothing
-  else in the code changes. `drivers/*`: cameras and protocols.
+  else in the code changes.
 - `docs/`: design, plan, progress, the tool list and the scripting guide.
 
 ## Rules

@@ -10,12 +10,11 @@ publish = false
 
 [dependencies]
 driver-api.workspace = true
-driver-file-camera = { path = "../../drivers/file-camera" }
-driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 runtime.workspace = true
 service = { path = "../service" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 tool-api.workspace = true
+visiondrivers = { path = "../visiondrivers" }
 
 [lints]
 workspace = true

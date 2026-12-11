@@ -12,7 +12,7 @@ use devices::CameraConfig;
 use driver_api::DriverRegistry;
 use parking_lot::Mutex;
 use runtime::{Frame, GpuChoice, Runtime, RuntimeConfig, ScanReport};
-use tool_api::{ParamValue, Params, Registry};
+use tool_api::Registry;
 
 /// The name programs use for the camera of a local run.
 pub const CAMERA: &str = "cam";
@@ -51,37 +51,23 @@ pub struct RunResult {
 }
 
 impl LocalRun {
-    /// Starts the runtime. `cameras` gives, by camera name, the folder each camera reads its
-    /// pictures from.
+    /// Starts the runtime. `cameras` says, by camera name, how each camera is reached.
     ///
     /// # Errors
     ///
     /// The runtime could not start, or the kernels could not be compiled.
     pub fn start(
         data_dir: PathBuf,
-        cameras: &BTreeMap<String, PathBuf>,
+        cameras: &BTreeMap<String, CameraConfig>,
         gpu: GpuChoice,
     ) -> Result<Self, LocalRunError> {
         let mut tools = Registry::new();
         visiontools::register_all(&mut tools)?;
         let mut drivers = DriverRegistry::new();
-        drivers.register(driver_file_camera::driver())?;
+        visiondrivers::register_all(&mut drivers)?;
         let mut config = RuntimeConfig::new(data_dir);
         config.gpu = gpu;
-        config.cameras = cameras
-            .iter()
-            .map(|(name, folder)| {
-                let camera = CameraConfig {
-                    driver: driver_file_camera::ID.to_owned(),
-                    version: 1,
-                    config: Params::new().with(
-                        "path",
-                        ParamValue::Text(folder.to_string_lossy().into_owned()),
-                    ),
-                };
-                (name.clone(), camera)
-            })
-            .collect();
+        config.cameras.clone_from(cameras);
         let runtime = Runtime::open(config, tools, &drivers)?;
         // The window shows the image of the node the user selected.
         runtime.set_previews(true);

@@ -20,7 +20,7 @@ pub(crate) struct Session {
     /// A run that may stop at a breakpoint is made on its own thread so the window stays alive.
     pub(crate) pending: Option<PendingRun>,
     /// The camera folders the local runtime was started with.
-    pub(crate) started_with: std::collections::BTreeMap<String, PathBuf>,
+    pub(crate) started_with: std::collections::BTreeMap<String, devices::CameraConfig>,
     /// Where the local runtime keeps its files.
     pub(crate) data_dir: PathBuf,
     pub(crate) gpu: GpuChoice,

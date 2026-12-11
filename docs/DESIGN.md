@@ -456,6 +456,17 @@ first, and it must be very fast.
   each, behind a small driver contract with a descriptor, configuration schema
   and address schema. The contract is separate from `tool-api` because drivers are
   stateful and do I/O.
+- **A driver is built in, like a tool** (no plugins, no stable ABI, decided 2026-12-10): adding
+  or updating one is a runtime rebuild but no change to core code. Every driver crate in
+  `drivers/` has a `driver()` that gives an `Arc<dyn CameraDriver>` or an
+  `Arc<dyn ProtocolDriver>`; `driver_api::Driver` holds either, and one call,
+  `visiondrivers::register_all`, registers them all. The list comes from the `driver-*`
+  dependencies of `crates/visiondrivers` (a `build.rs` writes it), and a test fails when a crate in
+  `drivers/` is not in it. `scripts/new-driver.sh camera|protocol <name>` makes the crate and adds
+  that one dependency line. The runtime, the studio and the tests call `register_all` and name no
+  driver. There are two kinds of driver. A third (serial, digital I/O, a light controller) is
+  added when a real driver needs it: a variant of `Driver`, a map in `DriverRegistry` and the
+  runtime code that opens it. Not before (decision 9 in issue #112).
 - Cameras are referenced by device name in the program, so the program stays
   portable.
 - **Devices pane:** one studio pane that edits the configuration of the connected

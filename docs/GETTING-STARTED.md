@@ -33,7 +33,8 @@ Moving around:
   picture alone, "All" to go through them again.
 - Every pane has a tab bar: drag it to move the pane to another tile. View > Panes switches panes
   on and off, and View > Reset layout brings the default back.
-- Edit > Settings picks the theme (VisionCraft dark or light, or an Omarchy theme copied in).
+- Edit > Preferences picks the theme (VisionCraft dark or light, or an Omarchy theme copied in).
+  Edit > Settings shows where the studio keeps its files.
 
 To open the example project that ships with the repository, use File, Open project..., and type the
 path of `examples/count-blobs`. File, Save as... writes a project folder you can keep in git.

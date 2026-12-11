@@ -453,6 +453,31 @@ fn the_film_strip_shows_the_test_pictures_of_the_selected_acquire_node()
 }
 
 #[test]
+fn the_film_strip_stays_on_the_pictures_while_another_node_is_selected()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("film-strip-stays")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
+    common::click_at(&mut harness, common::BLOB_TITLE);
+    // The Blob node is selected, and the strip still offers the Acquire node's pictures.
+    for _ in 0..50 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    harness.get_by_label("All");
+    harness.get_by_label("Properties");
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
 fn an_output_offers_a_new_tag_of_its_type() -> Result<(), Box<dyn std::error::Error>> {
     use eframe::egui::accesskit::Role;
     let mut harness = Harness::builder()

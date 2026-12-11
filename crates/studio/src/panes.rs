@@ -102,6 +102,9 @@ pub struct Behavior {
     /// The test picture each camera is set to read alone, picked on the film strip.
     pub picked: std::collections::BTreeMap<String, std::path::PathBuf>,
     strip: crate::filmstrip::FilmStrip,
+    /// The camera of the Acquire node selected last: the film strip stays on it while the user
+    /// works on the parameters of other nodes.
+    strip_camera: Option<String>,
     /// The node whose image the image pane keeps showing whatever is selected.
     pub viewer_pin: Option<visioncore::NodeId>,
     /// What each key, mouse button and the wheel does.
@@ -149,6 +152,7 @@ impl Behavior {
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
+            strip_camera: None,
             viewer_pin: None,
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
@@ -408,10 +412,13 @@ impl Behavior {
             .collect()
     }
 
-    /// The camera the film strip shows: the one the selected Acquire node names, else the first
-    /// camera that has test pictures.
-    fn strip_camera(&self) -> Option<String> {
-        self.selected_camera().or_else(|| {
+    /// The camera the film strip shows: the one the selected Acquire node names, else the one of
+    /// the Acquire node selected last, else the first camera that has test pictures.
+    fn strip_camera(&mut self) -> Option<String> {
+        if let Some(camera) = self.selected_camera() {
+            self.strip_camera = Some(camera);
+        }
+        self.strip_camera.clone().or_else(|| {
             self.test_pictures
                 .iter()
                 .find(|(_, folder)| !folder.trim().is_empty())

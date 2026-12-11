@@ -94,7 +94,7 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     harness.step();
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Settings...").click();
+    harness.get_by_label("Preferences...").click();
     harness.run();
     harness.get_by_label("VisionCraft dark").click();
     harness.run();

@@ -1,7 +1,7 @@
 //! The Settings and Preferences windows (Edit menu).
 //!
-//! Settings are studio-wide choices (the theme). Preferences are personal behaviour: what each
-//! key, mouse button and the wheel does.
+//! Settings show where the studio keeps its files. Preferences are personal choices: the theme,
+//! what each key, mouse button and the wheel does, and the node editor.
 
 use eframe::egui;
 
@@ -32,41 +32,61 @@ impl Studio {
             return;
         }
         let mut open = true;
-        let mut chosen = None;
         egui::Window::new("Settings")
             .open(&mut open)
             .collapsible(false)
-            .default_width(320.0)
+            .default_width(420.0)
             .show(ctx, |ui| {
-                ui.heading("Theme");
-                if ui.button("VisionCraft dark").clicked() {
-                    chosen = Some(Command::DarkTheme);
-                }
-                if ui.button("VisionCraft light").clicked() {
-                    chosen = Some(Command::LightTheme);
-                }
-                for name in self.saved_themes() {
-                    if ui.button(&name).clicked() {
-                        chosen = Some(Command::UseTheme(name));
-                    }
-                }
-                let omarchy = self.omarchy_themes();
-                if !omarchy.is_empty() {
-                    ui.menu_button("Add an Omarchy theme", |ui| {
-                        for name in omarchy {
-                            if ui.button(&name).clicked() {
-                                chosen = Some(Command::ImportOmarchyTheme(name));
-                                ui.close();
-                            }
-                        }
+                ui.heading("Where things are kept");
+                egui::Grid::new("settings folders")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        let none = "not set".to_owned();
+                        let show = |path: Option<&std::path::Path>| {
+                            path.map_or_else(|| none.clone(), |path| path.display().to_string())
+                        };
+                        ui.label("Preferences");
+                        ui.label(show(self.settings_dir.as_deref()));
+                        ui.end_row();
+                        ui.label("Studio files");
+                        ui.label(show(Some(&self.behavior.studio_dir)));
+                        ui.end_row();
+                        ui.label("Project");
+                        ui.label(show(self.behavior.folder.as_deref()));
+                        ui.end_row();
                     });
-                }
-                ui.weak("A theme added from Omarchy is copied once; the studio does not follow Omarchy.");
             });
         self.chrome.settings_open = open;
-        if let Some(command) = chosen {
-            self.run_command(command, ctx);
+    }
+
+    /// The theme choices. Gives the command of the one the user clicked.
+    fn theme_section(&self, ui: &mut egui::Ui) -> Option<Command> {
+        let mut chosen = None;
+        ui.heading("Theme");
+        if ui.button("VisionCraft dark").clicked() {
+            chosen = Some(Command::DarkTheme);
         }
+        if ui.button("VisionCraft light").clicked() {
+            chosen = Some(Command::LightTheme);
+        }
+        for name in self.saved_themes() {
+            if ui.button(&name).clicked() {
+                chosen = Some(Command::UseTheme(name));
+            }
+        }
+        let omarchy = self.omarchy_themes();
+        if !omarchy.is_empty() {
+            ui.menu_button("Add an Omarchy theme", |ui| {
+                for name in omarchy {
+                    if ui.button(&name).clicked() {
+                        chosen = Some(Command::ImportOmarchyTheme(name));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        ui.weak("A theme added from Omarchy is copied once; the studio does not follow Omarchy.");
+        chosen
     }
 
     fn show_preferences(&mut self, ctx: &egui::Context) {
@@ -78,11 +98,14 @@ impl Studio {
         }
         let mut open = true;
         let mut changed = false;
+        let mut chosen = None;
         egui::Window::new("Preferences")
             .open(&mut open)
             .collapsible(false)
             .default_width(480.0)
             .show(ctx, |ui| {
+                chosen = self.theme_section(ui);
+                ui.separator();
                 ui.heading("Controls");
                 egui::Grid::new("controls")
                     .num_columns(4)
@@ -119,6 +142,9 @@ impl Studio {
         }
         if changed {
             self.save_controls();
+        }
+        if let Some(command) = chosen {
+            self.run_command(command, ctx);
         }
     }
 

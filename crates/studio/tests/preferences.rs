@@ -97,13 +97,22 @@ fn the_pan_button_is_pressed_in_and_kept() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn settings_open_from_the_edit_menu_and_offer_the_themes() {
+fn the_theme_is_a_preference_and_settings_show_the_folders() {
     let mut harness = harness(Studio::new());
     harness.run();
     harness.get_by_label("Edit").click();
     harness.run();
     harness.get_by_label("Settings...").click();
     harness.run();
+    assert!(harness.query_by_label("Studio files").is_some());
+    assert!(harness.query_by_label("VisionCraft dark").is_none());
+    let harness = harness_with_preferences();
     assert!(harness.query_by_label("VisionCraft light").is_some());
     assert!(harness.query_by_label("VisionCraft dark").is_some());
+}
+
+fn harness_with_preferences() -> Harness<'static, Studio> {
+    let mut harness = harness(Studio::new());
+    open_preferences(&mut harness);
+    harness
 }

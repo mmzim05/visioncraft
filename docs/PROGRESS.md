@@ -1000,6 +1000,9 @@ first, physical cameras and PLCs last.)
   #112: wire anchors are waypoints on the wire (#109, still to build), egui-snarl stays vendored,
   Settings and Preferences stay two windows, the film strip shows the test pictures, and the image
   pane pans with the left button by default (the node editor keeps the middle button).
+- 2026-12-11: the theme moved from Settings to Preferences (a theme is a preference); Settings now
+  shows the folders the studio uses. The film strip pane stays on the camera of the Acquire node
+  selected last, so the test picture can be changed while another node's parameters are open.
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

@@ -6,7 +6,7 @@ use tool_api::{Image, Layout, Params, PortType, Registry, Value, Values};
 use vision_gpu::GpuOnly;
 
 /// The tools whose pixels are processed on the GPU, by id.
-const PIXEL_TOOLS: [&str; 12] = [
+const PIXEL_TOOLS: [&str; 13] = [
     "vision.arithmetic",
     "vision.blur",
     "vision.convert",
@@ -19,6 +19,7 @@ const PIXEL_TOOLS: [&str; 12] = [
     "vision.resize",
     "vision.rotate",
     "vision.sobel",
+    "vision.threshold",
 ];
 
 fn pictures() -> Result<Vec<(&'static str, Image)>, Box<dyn Error>> {

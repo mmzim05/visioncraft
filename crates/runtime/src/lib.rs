@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 pub use debug::Debugger;
 use std::time::Duration;
@@ -839,226 +840,395 @@ struct ScanSettings {
     scripts: scripting::MontyEngine,
 }
 
+/// How often the retentive tag values reach the disk while scans change them.
+const SAVE_EVERY: Duration = Duration::from_secs(1);
+/// The heartbeat has a timer of its own: it must tick when scans are far apart.
+const BEAT_EVERY: Duration = Duration::from_secs(1);
+/// How often the protocol links exchange tags with the outside.
+const LINK_EVERY: Duration = Duration::from_millis(20);
+
+/// What `next_command` found.
+enum Wait {
+    /// A request for the scan thread.
+    Command(Command),
+    /// Nothing to handle: a scan ran, or the wait ended with nothing to do.
+    Idle,
+    /// The runtime is gone.
+    Shutdown,
+}
+
 /// Runs one program: scans on request, and back to back while continuous scanning is on and the
 /// runtime is activated.
 fn serve(job: &Job, tags: &mut TagStore, world: World<'_>) -> Exit {
-    let World {
-        tools,
-        devices,
-        links,
-        debugger,
-        inbox,
-        shared,
-        settings,
-    } = world;
-    let retentive_path = settings.retentive_path.as_path();
-    let mut executor = Executor::new(job, tools)
-        .with_environment(devices)
-        .with_script_engine(&settings.scripts)
-        .with_device_budget(settings.device_budget);
-    // The protocol links learn which of their mapped tags this program has, and with which types.
-    let names: BTreeMap<String, TagId> = job
-        .tags
-        .all()
-        .map(|tag| (job.tags.path(tag), tag.id))
-        .collect();
-    {
-        let types: BTreeMap<String, tool_api::PortType> = job
-            .tags
-            .all()
-            .filter_map(|tag| match &tag.data_type {
-                visioncore::DataType::Scalar(port) => Some((job.tags.path(tag), port.clone())),
-                _ => None,
-            })
-            .collect();
-        let problems = locked(links).bind(&types);
-        locked(shared).link_problems = problems;
+    let mut state = ScanLoop::new(job, tags, world);
+    loop {
+        let now = Instant::now();
+        state.save_retentive_if_due(now);
+        state.beat_if_due(now);
+        let activated = state.is_activated();
+        state.exchange_links(now, activated);
+        if state.run_timer_if_due(now, activated) {
+            continue;
+        }
+        match state.next_command(now, activated) {
+            Wait::Command(command) => {
+                if let Some(exit) = state.handle(command, activated) {
+                    return exit;
+                }
+            }
+            Wait::Idle => {}
+            Wait::Shutdown => return Exit::Shutdown,
+        }
     }
-    let link_every = std::time::Duration::from_millis(20);
-    let mut next_link = std::time::Instant::now();
-    let has_links = !locked(links).is_empty();
-    let mut scans = 0_u64;
-    let mut last_saved = std::time::Instant::now();
-    // The last reason saving the retentive values failed, so a failing disk is said once.
-    let mut save_error: Option<String> = None;
-    let mut run_scan = |tags: &mut TagStore, scans: &mut u64| -> ScanReport {
+}
+
+/// Everything the scan thread keeps between two passes of its loop, with one method for each of
+/// the loop's jobs.
+struct ScanLoop<'a> {
+    job: &'a Job,
+    tags: &'a mut TagStore,
+    executor: Executor<'a>,
+    world: World<'a>,
+    /// The path of every tag of the program, for the protocol links.
+    names: BTreeMap<String, TagId>,
+    has_links: bool,
+    scans: u64,
+    last_saved: Instant,
+    /// The last reason saving the retentive values failed, so a failing disk is said once.
+    save_error: Option<String>,
+    next_beat: Instant,
+    next_link: Instant,
+    next_timer: Option<Instant>,
+}
+
+impl<'a> ScanLoop<'a> {
+    fn new(job: &'a Job, tags: &'a mut TagStore, world: World<'a>) -> Self {
+        let executor = Executor::new(job, world.tools)
+            .with_environment(world.devices)
+            .with_script_engine(&world.settings.scripts)
+            .with_device_budget(world.settings.device_budget);
+        let names = bind_links(job, world.links, world.shared);
+        let now = Instant::now();
+        Self {
+            job,
+            tags,
+            executor,
+            has_links: !locked(world.links).is_empty(),
+            world,
+            names,
+            scans: 0,
+            last_saved: now,
+            save_error: None,
+            next_beat: now + BEAT_EVERY,
+            next_link: now,
+            next_timer: None,
+        }
+    }
+
+    fn is_activated(&self) -> bool {
+        locked(self.world.shared).state == Some(State::Activated)
+    }
+
+    /// Gives the rest of the runtime the tag values as they are now.
+    fn publish_tags(&self) {
+        locked(self.world.shared).tags = self.tags.snapshot().clone();
+    }
+
+    /// Runs one scan and publishes its tags and last image.
+    fn run_scan(&mut self) -> ScanReport {
+        let World {
+            debugger, shared, ..
+        } = self.world;
+        let number = self.scans + 1;
         let mut image: Option<Value> = None;
         let mut overlay: Vec<OverlayItem> = Vec::new();
         let mut nodes: Vec<NodeTiming> = Vec::new();
         // Breakpoints and steps stop before a node, so a scan that may stop runs one node at a time.
-        let debugging = debugger.armed() && locked(shared).state != Some(State::Activated);
-        let summary = executor.scan(
-            tags.snapshot(),
+        let serial = debugger.armed() && !self.is_activated();
+        let summary = self.executor.scan(
+            self.tags.snapshot(),
             ScanOptions {
                 overlays: true,
-                serial: debugging,
+                serial,
             },
-            &mut |event| {
-                if let Event::NodeStarted(path) = event {
-                    crash::note(format!("scan {}, node {path:?}", *scans + 1));
+            &mut |event| match event {
+                Event::NodeStarted(path) => {
+                    crash::note(format!("scan {number}, node {path:?}"));
                     // Breakpoints only stop a deactivated runtime, at nodes at any depth.
                     let deactivated = locked(shared).state != Some(State::Activated);
                     debugger.before_node(path, deactivated);
                 }
-                if let Event::NodeFinished(report) = event {
-                    nodes.push(NodeTiming {
-                        path: report.path.clone(),
-                        name: report.name.clone(),
-                        status: report.status.clone(),
-                        duration: report.duration,
-                        cached: report.cached,
-                        shown: report
-                            .outputs
-                            .as_ref()
-                            .map(|outputs| {
-                                outputs
-                                    .iter()
-                                    .filter(|(_, value)| {
-                                        !matches!(value, Value::Image(_) | Value::Device(_))
-                                    })
-                                    .map(|(name, value)| (name.to_owned(), value.summary()))
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    });
-                    if let Some(found) = report
-                        .outputs
-                        .as_ref()
-                        .and_then(|outputs| outputs.get("image"))
-                        .filter(|value| matches!(value, Value::Image(_) | Value::Device(_)))
-                    {
+                Event::NodeFinished(report) => {
+                    nodes.push(node_timing(report));
+                    if let Some(found) = drawn_image(report) {
                         image = Some(found.clone());
                     }
                     overlay.extend(report.overlay.iter().cloned());
                 }
+                _ => {}
             },
         );
         debugger.scan_ended();
-        let refused: Vec<StoreError> = tags.end_scan(&job.tags, &job.types, &summary);
+        let refused: Vec<StoreError> =
+            self.tags
+                .end_scan(&self.job.tags, &self.job.types, &summary);
         drop(refused);
-        *scans += 1;
+        self.scans = number;
         {
             let mut shared = locked(shared);
-            shared.tags = tags.snapshot().clone();
+            shared.tags = self.tags.snapshot().clone();
             shared.frame = image.map(|image| {
                 Arc::new(Frame {
-                    scan: *scans,
+                    scan: number,
                     image: Values::new().with("image", image),
                     overlay,
                 })
             });
         }
         ScanReport {
-            number: *scans,
+            number,
             duration: summary.duration,
             failed_nodes: summary.failed_nodes,
             first_failure: summary.first_failure,
             nodes,
         }
-    };
-    let beat_every = std::time::Duration::from_secs(1);
-    let mut next_beat = std::time::Instant::now() + beat_every;
-    let mut next_timer: Option<std::time::Instant> = None;
-    loop {
-        let now = std::time::Instant::now();
-        // Retentive values reach the disk at least once a second while scans change them.
-        if last_saved.elapsed() >= std::time::Duration::from_secs(1) {
-            save_retentive(retentive_path, job, tags.snapshot(), &mut save_error);
-            last_saved = now;
+    }
+
+    /// Retentive values reach the disk at least once a second while scans change them.
+    fn save_retentive_if_due(&mut self, now: Instant) {
+        if self.last_saved.elapsed() >= SAVE_EVERY {
+            save_retentive(
+                self.world.settings.retentive_path.as_path(),
+                self.job,
+                self.tags.snapshot(),
+                &mut self.save_error,
+            );
+            self.last_saved = now;
         }
-        // The heartbeat has a timer of its own: it must tick when scans are far apart.
-        if now >= next_beat {
-            tags.beat();
-            locked(shared).tags = tags.snapshot().clone();
-            next_beat = now + beat_every;
+    }
+
+    fn beat_if_due(&mut self, now: Instant) {
+        if now >= self.next_beat {
+            self.tags.beat();
+            self.publish_tags();
+            self.next_beat = now + BEAT_EVERY;
         }
-        let activated = locked(shared).state == Some(State::Activated);
-        // The protocol links: what the outside wrote goes into the tags, and the tags go out.
-        if has_links && now >= next_link {
-            next_link = now + link_every;
-            let writes = locked(links).take_writes();
-            let mut rose = false;
-            for (name, value) in writes {
-                if let Some(id) = names.get(&name) {
-                    rose |= write_tag(job, tags, *id, value).1;
-                }
+    }
+
+    /// The protocol links: what the outside wrote goes into the tags, and the tags go out. A
+    /// write that raises the trigger tag starts a scan.
+    fn exchange_links(&mut self, now: Instant, activated: bool) {
+        if !self.has_links || now < self.next_link {
+            return;
+        }
+        self.next_link = now + LINK_EVERY;
+        let writes = locked(self.world.links).take_writes();
+        let mut rose = false;
+        for (name, value) in writes {
+            if let Some(id) = self.names.get(&name) {
+                rose |= write_tag(self.job, self.tags, *id, value).1;
             }
-            let values: BTreeMap<String, Value> = names
-                .iter()
-                .filter_map(|(name, id)| tags.get(id).map(|value| (name.clone(), value.clone())))
-                .collect();
-            locked(links).publish(&values);
-            locked(shared).tags = tags.snapshot().clone();
-            if rose && activated {
-                run_scan(tags, &mut scans);
-            }
         }
-        let period = match job.trigger {
-            Trigger::Timer { interval_ms } => Some(std::time::Duration::from_millis(u64::from(
-                interval_ms.max(1),
-            ))),
+        let values: BTreeMap<String, Value> = self
+            .names
+            .iter()
+            .filter_map(|(name, id)| self.tags.get(id).map(|value| (name.clone(), value.clone())))
+            .collect();
+        locked(self.world.links).publish(&values);
+        self.publish_tags();
+        if rose && activated {
+            self.run_scan();
+        }
+    }
+
+    /// Runs the scan of a timer trigger that is due. Says whether it did.
+    fn run_timer_if_due(&mut self, now: Instant, activated: bool) -> bool {
+        let period = match self.job.trigger {
+            Trigger::Timer { interval_ms } => {
+                Some(Duration::from_millis(u64::from(interval_ms.max(1))))
+            }
             _ => None,
         };
-        next_timer = match (activated, period, next_timer) {
+        self.next_timer = match (activated, period, self.next_timer) {
             (true, Some(period), None) => Some(now + period),
             (true, Some(_), due) => due,
             _ => None,
         };
-        if let (Some(due), Some(period)) = (next_timer, period)
-            && now >= due
-        {
-            run_scan(tags, &mut scans);
-            // A period that passed while the scan ran is a trigger that was dropped.
-            let end = std::time::Instant::now();
-            let mut due = due + period;
-            while due <= end {
-                tags.count_missed_trigger();
-                due += period;
-            }
-            locked(shared).tags = tags.snapshot().clone();
-            next_timer = Some(due);
-            continue;
-        }
-        let continuous = activated && job.trigger == Trigger::Continuous;
-        let command = if continuous {
-            match inbox.try_recv() {
-                Ok(command) => command,
-                Err(mpsc::TryRecvError::Empty) => {
-                    run_scan(tags, &mut scans);
-                    continue;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => return Exit::Shutdown,
-            }
-        } else {
-            let mut wake = next_timer.map_or(next_beat, |due| due.min(next_beat));
-            if has_links {
-                wake = wake.min(next_link);
-            }
-            match inbox.recv_timeout(wake.saturating_duration_since(now)) {
-                Ok(command) => command,
-                Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Exit::Shutdown,
-            }
+        let (Some(due), Some(period)) = (self.next_timer, period) else {
+            return false;
         };
+        if now < due {
+            return false;
+        }
+        self.run_scan();
+        // A period that passed while the scan ran is a trigger that was dropped.
+        let end = Instant::now();
+        let mut due = due + period;
+        while due <= end {
+            self.tags.count_missed_trigger();
+            due += period;
+        }
+        self.publish_tags();
+        self.next_timer = Some(due);
+        true
+    }
+
+    /// With continuous scanning on, scans while no request waits. Otherwise sleeps until a request
+    /// comes or the next timer, heartbeat or link exchange is due.
+    fn next_command(&mut self, now: Instant, activated: bool) -> Wait {
+        let inbox = self.world.inbox;
+        if activated && self.job.trigger == Trigger::Continuous {
+            return match inbox.try_recv() {
+                Ok(command) => Wait::Command(command),
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.run_scan();
+                    Wait::Idle
+                }
+                Err(mpsc::TryRecvError::Disconnected) => Wait::Shutdown,
+            };
+        }
+        let mut wake = self
+            .next_timer
+            .map_or(self.next_beat, |due| due.min(self.next_beat));
+        if self.has_links {
+            wake = wake.min(self.next_link);
+        }
+        match inbox.recv_timeout(wake.saturating_duration_since(now)) {
+            Ok(command) => Wait::Command(command),
+            Err(mpsc::RecvTimeoutError::Timeout) => Wait::Idle,
+            Err(mpsc::RecvTimeoutError::Disconnected) => Wait::Shutdown,
+        }
+    }
+
+    /// Obeys one request. Returns how the program ends when the request ends it.
+    fn handle(&mut self, command: Command, activated: bool) -> Option<Exit> {
         match command {
-            Command::Load(program, done) => return Exit::Reload(program, done),
-            Command::Reconfigured(done) => return Exit::Reconfigured(done),
+            Command::Load(program, done) => Some(Exit::Reload(program, done)),
+            Command::Reconfigured(done) => Some(Exit::Reconfigured(done)),
             Command::Scan(reply) => {
                 // A caller that gave up waiting is no longer there to read the answer.
-                let _ = reply.send(Ok(run_scan(tags, &mut scans)));
+                let _ = reply.send(Ok(self.run_scan()));
+                None
             }
             Command::SetTag(id, value, reply) => {
-                let (result, rose) = write_tag(job, tags, id, value);
-                locked(shared).tags = tags.snapshot().clone();
+                let (result, rose) = write_tag(self.job, self.tags, id, value);
+                self.publish_tags();
                 // A watched tag that went from false to true starts a scan, once the writer has
                 // its answer.
                 let _ = reply.send(result);
                 if rose && activated {
-                    run_scan(tags, &mut scans);
+                    self.run_scan();
                 }
+                None
             }
-            Command::Wake => {}
-            Command::Shutdown => return Exit::Shutdown,
+            Command::Wake => None,
+            Command::Shutdown => Some(Exit::Shutdown),
         }
+    }
+}
+
+/// The protocol links learn which of their mapped tags this program has, and with which types.
+/// Returns the path of every tag of the program.
+fn bind_links(job: &Job, links: &Mutex<Links>, shared: &Mutex<Shared>) -> BTreeMap<String, TagId> {
+    let types: BTreeMap<String, tool_api::PortType> = job
+        .tags
+        .all()
+        .filter_map(|tag| match &tag.data_type {
+            visioncore::DataType::Scalar(port) => Some((job.tags.path(tag), port.clone())),
+            _ => None,
+        })
+        .collect();
+    let problems = locked(links).bind(&types);
+    locked(shared).link_problems = problems;
+    job.tags
+        .all()
+        .map(|tag| (job.tags.path(tag), tag.id))
+        .collect()
+}
+
+/// What a finished node adds to the scan report.
+fn node_timing(report: &visioncore::NodeReport) -> NodeTiming {
+    NodeTiming {
+        path: report.path.clone(),
+        name: report.name.clone(),
+        status: report.status.clone(),
+        duration: report.duration,
+        cached: report.cached,
+        shown: report
+            .outputs
+            .as_ref()
+            .map(|outputs| {
+                outputs
+                    .iter()
+                    .filter(|(_, value)| !matches!(value, Value::Image(_) | Value::Device(_)))
+                    .map(|(name, value)| (name.to_owned(), value.summary()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+/// The image a finished node produced, when there is one: the viewer shows the last.
+fn drawn_image(report: &visioncore::NodeReport) -> Option<&Value> {
+    report
+        .outputs
+        .as_ref()
+        .and_then(|outputs| outputs.get("image"))
+        .filter(|value| matches!(value, Value::Image(_) | Value::Device(_)))
+}
+
+#[cfg(test)]
+mod tests {
+    use tool_api::Layout;
+    use visioncore::{NodeReport, NodeStatus};
+
+    use super::*;
+
+    fn finished(outputs: Option<Values>) -> NodeReport {
+        NodeReport {
+            path: Vec::new(),
+            name: "node".to_owned(),
+            status: NodeStatus::Ok,
+            duration: Duration::from_millis(3),
+            cached: false,
+            outputs,
+            overlay: Vec::new(),
+        }
+    }
+
+    fn picture() -> Result<Value, ToolError> {
+        Ok(Value::Image(Image::from_u8(1, 1, Layout::Mono, vec![0])?))
+    }
+
+    #[test]
+    fn a_node_timing_shows_numbers_but_not_images() -> Result<(), ToolError> {
+        let report = finished(Some(
+            Values::new()
+                .with("count", Value::LReal(2.5))
+                .with("image", picture()?),
+        ));
+        let timing = node_timing(&report);
+        assert_eq!(
+            timing.shown,
+            BTreeMap::from([("count".to_owned(), "2.500000".to_owned())])
+        );
+        assert_eq!(timing.duration, Duration::from_millis(3));
+        Ok(())
+    }
+
+    #[test]
+    fn a_node_without_outputs_shows_nothing() {
+        assert!(node_timing(&finished(None)).shown.is_empty());
+    }
+
+    #[test]
+    fn only_the_image_output_is_drawn() -> Result<(), ToolError> {
+        let with_image = finished(Some(Values::new().with("image", picture()?)));
+        assert!(drawn_image(&with_image).is_some());
+        let other_name = finished(Some(Values::new().with("mask", picture()?)));
+        assert!(drawn_image(&other_name).is_none());
+        let number = finished(Some(Values::new().with("image", Value::LReal(1.0))));
+        assert!(drawn_image(&number).is_none());
+        Ok(())
     }
 }

@@ -3,6 +3,7 @@
 //! The graph is the single source of truth. Editors are views of it, and their layout
 //! data lives in separate sidecar files, never in the job.
 
+mod bends;
 mod executor;
 mod graph;
 mod id;
@@ -14,6 +15,7 @@ mod tags;
 mod types;
 mod validate;
 
+pub use bends::{BENDS_SCHEMA_VERSION, PINS_IN, PINS_OUT, WireBends, WireKey};
 pub use executor::{
     DEFAULT_DEVICE_BUDGET, Event, Executor, Memory, NodePath, NodeReport, NodeStatus, ScanOptions,
     ScanSummary, TagSnapshot,

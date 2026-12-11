@@ -89,3 +89,38 @@ fn the_sheet_is_saved_next_to_the_job_and_comes_back() -> Result<(), Box<dyn Err
     assert_eq!(again.sheet.cells.len(), 3);
     Ok(())
 }
+
+#[test]
+fn the_bends_of_wires_are_saved_next_to_the_job_and_come_back() -> Result<(), Box<dyn Error>> {
+    let dir = folder("bends");
+    let (mut project, placed) = Project::example(tools());
+    let (first, second) = (placed[0].0, placed[1].0);
+    let wire = visioncore::WireKey {
+        from: first,
+        output: "image".to_owned(),
+        to: second,
+        input: "image".to_owned(),
+    };
+    project.bends.set(
+        wire.clone(),
+        vec![visioncore::NodePosition { x: 10.0, y: 20.0 }],
+    );
+    project.save(&dir, &placed.into_iter().collect())?;
+    let job = std::fs::read_to_string(dir.join("job.json"))?;
+    assert!(dir.join("job.wires.json").is_file());
+    assert!(!job.contains("\"points\""), "the bends are not in the job");
+
+    let (mut opened, _) = Project::open(&dir, tools())?;
+    assert_eq!(
+        opened.bends.get(&wire),
+        [visioncore::NodePosition { x: 10.0, y: 20.0 }]
+    );
+    // A project with no bent wire has no file for them, and a broken file is not an error.
+    opened.bends.set(wire, Vec::new());
+    opened.save(&dir, &std::collections::BTreeMap::new())?;
+    assert!(!dir.join("job.wires.json").exists());
+    std::fs::write(dir.join("job.wires.json"), "{ nonsense")?;
+    let (again, _) = Project::open(&dir, tools())?;
+    assert!(again.bends.is_empty());
+    Ok(())
+}

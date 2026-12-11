@@ -15,3 +15,9 @@ Both default to upstream's behaviour when `None`.
 
 `BackgroundPattern` gets a `Points(Grid)` variant: a dot at every crossing of the grid, drawn with
 the colour of `bg_pattern_stroke` (VisionCraft issue #108).
+
+Wire bends (VisionCraft issue #109): `Snarl` keeps points a wire is drawn through (`wire_bends`,
+`set_wire_bends`, `all_wire_bends`), not saved by serde and dropped with the wire. The wire loop
+of `ui.rs` draws a bent wire as one wire from point to point and hit-tests each part. A double click
+on a wire adds a point there, a point is dragged to move it, and a right click or a double click on
+it takes it away.

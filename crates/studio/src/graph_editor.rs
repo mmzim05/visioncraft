@@ -15,9 +15,32 @@ use visioncore::{Binding, NodeId, NodeKind, NodePosition};
 use studio_core::project::{Ports, Project};
 
 /// The view's stand-in for the input pins of the open folder: a node whose outputs are the pins.
-pub const PINS_IN: NodeId = NodeId::from_u128(1);
+pub const PINS_IN: NodeId = visioncore::PINS_IN;
 /// The view's stand-in for the output pins of the open folder: a node whose inputs are the pins.
-pub const PINS_OUT: NodeId = NodeId::from_u128(2);
+pub const PINS_OUT: NodeId = visioncore::PINS_OUT;
+
+/// A wire of the view in the project's terms.
+fn wire_key(
+    project: &Project,
+    snarl: &Snarl<NodeId>,
+    from: OutPinId,
+    to: InPinId,
+) -> Option<visioncore::WireKey> {
+    let source = *snarl.get_node(from.node)?;
+    let target = *snarl.get_node(to.node)?;
+    let output = node_ports(project, source)?
+        .outputs
+        .get(from.output)?
+        .0
+        .clone();
+    let input = node_ports(project, target)?.inputs.get(to.input)?.0.clone();
+    Some(visioncore::WireKey {
+        from: source,
+        output,
+        to: target,
+        input,
+    })
+}
 
 /// What one end of a wire is, in the project's terms.
 enum End {
@@ -145,6 +168,89 @@ impl GraphEditor {
                 if let Binding::Wire { node, output } = binding {
                     wire(self, (*node, output), (PINS_OUT, pin));
                 }
+            }
+        }
+        // The bends the user gave wires of this graph.
+        for (key, points) in project.bends.all() {
+            let from_pin = |node: &NodeId, name: &str| {
+                let index = ports(*node)?
+                    .outputs
+                    .iter()
+                    .position(|(output, _)| output == name)?;
+                Some(OutPinId {
+                    node: *placed.get(node)?,
+                    output: index,
+                })
+            };
+            let to_pin = |node: &NodeId, name: &str| {
+                let index = ports(*node)?
+                    .inputs
+                    .iter()
+                    .position(|(input, _)| input == name)?;
+                Some(InPinId {
+                    node: *placed.get(node)?,
+                    input: index,
+                })
+            };
+            if let (Some(from), Some(to)) = (
+                from_pin(&key.from, &key.output),
+                to_pin(&key.to, &key.input),
+            ) {
+                self.snarl.set_wire_bends(
+                    from,
+                    to,
+                    points.iter().map(|at| Pos2::new(at.x, at.y)).collect(),
+                );
+            }
+        }
+    }
+
+    /// Copies the bends the user made in the view into the project, where they are saved, and
+    /// snaps them when snapping is on and nothing is being dragged. A wire of the open graph that
+    /// is no longer bent loses its entry.
+    fn keep_bends(&mut self, project: &mut Project, editor: &crate::EditorPrefs, dragging: bool) {
+        let mut now: BTreeMap<visioncore::WireKey, Vec<NodePosition>> = BTreeMap::new();
+        let mut snapped: Vec<(OutPinId, InPinId, Vec<Pos2>)> = Vec::new();
+        for (from, to, points) in self.snarl.all_wire_bends() {
+            let Some(key) = wire_key(project, &self.snarl, from, to) else {
+                continue;
+            };
+            let points = if editor.snap && !dragging {
+                let moved: Vec<Pos2> = points.iter().map(|at| editor.snapped(*at)).collect();
+                if moved != points {
+                    snapped.push((from, to, moved.clone()));
+                }
+                moved
+            } else {
+                points.to_vec()
+            };
+            now.insert(
+                key,
+                points
+                    .iter()
+                    .map(|at| NodePosition { x: at.x, y: at.y })
+                    .collect(),
+            );
+        }
+        for (from, to, points) in snapped {
+            self.snarl.set_wire_bends(from, to, points);
+        }
+        let in_graph = |node: &NodeId| {
+            *node == PINS_IN || *node == PINS_OUT || project.graph().nodes.contains_key(node)
+        };
+        let gone: Vec<visioncore::WireKey> = project
+            .bends
+            .all()
+            .map(|(key, _)| key)
+            .filter(|key| in_graph(&key.from) && in_graph(&key.to) && !now.contains_key(key))
+            .cloned()
+            .collect();
+        for key in gone {
+            project.bends.set(key, Vec::new());
+        }
+        for (key, points) in now {
+            if project.bends.get(&key) != points.as_slice() {
+                project.bends.set(key, points);
             }
         }
     }
@@ -381,6 +487,8 @@ impl GraphEditor {
         let widget = || SnarlWidget::new().id(editor_id).style(style);
         widget().show(&mut self.snarl, &mut viewer, ui);
         self.snap_nodes(editor);
+        let dragging = ui.input(|input| input.pointer.any_down());
+        self.keep_bends(project, editor, dragging);
         if clicked.is_none() {
             clicked = self.node_under_click(ui, editor_id);
         }

@@ -14,6 +14,7 @@ use crate::project::Project;
 const JOB_FILE: &str = "job.json";
 const LAYOUT_FILE: &str = "job.layout.json";
 const SHEET_FILE: &str = "job.sheet.json";
+const BENDS_FILE: &str = "job.wires.json";
 
 /// Why a project could not be saved or opened.
 #[derive(Debug, thiserror::Error)]
@@ -69,7 +70,23 @@ impl Project {
         let text = sheet
             .to_json()
             .map_err(|error| FileError::Job(sheet_path.clone(), error))?;
-        write_atomic(&sheet_path, &text)
+        write_atomic(&sheet_path, &text)?;
+        // A project with no bent wire has no file for them.
+        let mut bends = self.bends.clone();
+        bends.prune(&self.job);
+        let bends_path = folder.join(BENDS_FILE);
+        if bends.is_empty() {
+            return match std::fs::remove_file(&bends_path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(FileError::Io(bends_path, error))
+                }
+                _ => Ok(()),
+            };
+        }
+        let text = bends
+            .to_json()
+            .map_err(|error| FileError::Job(bends_path.clone(), error))?;
+        write_atomic(&bends_path, &text)
     }
 
     /// Opens the project in `folder`: the program and where its nodes were drawn. A missing layout
@@ -100,6 +117,11 @@ impl Project {
             .and_then(|text| visioncore::Sheet::from_json(&text).ok())
             .unwrap_or_default();
         project.sheet.prune(&project.job);
+        project.bends = std::fs::read_to_string(folder.join(BENDS_FILE))
+            .ok()
+            .and_then(|text| visioncore::WireBends::from_json(&text).ok())
+            .unwrap_or_default();
+        project.bends.prune(&project.job);
         Ok((project, positions))
     }
 }

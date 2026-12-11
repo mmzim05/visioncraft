@@ -70,6 +70,8 @@ pub struct Project {
     scope: Vec<NodeId>,
     /// The spreadsheet view: where each function cell and result cell is. Kept next to the job.
     pub sheet: visioncore::Sheet,
+    /// The points the node editor draws wires through. Kept next to the job.
+    pub bends: visioncore::WireBends,
     /// Where an edit lands if the open folder is gone, which the scope checks make impossible.
     spare: Graph,
 }
@@ -99,6 +101,7 @@ impl Project {
             job: Job::new("Untitled"),
             tools,
             sheet: visioncore::Sheet::default(),
+            bends: visioncore::WireBends::default(),
             block: None,
             scope: Vec::new(),
             spare: Graph::new(),

@@ -1139,10 +1139,11 @@ where
     }
 
     let mut hovered_wire = None;
+    let mut hovered_segment = 0;
     let mut hovered_wire_disconnect = false;
     let mut wire_shapes = Vec::new();
 
-    // Draw and interact with wires
+    // Draw and interact with wires. A bent wire is drawn as one wire from point to point.
     for wire in snarl.wires.iter() {
         let Some(from_r) = output_info.get(&wire.out_pin) else {
             continue;
@@ -1151,31 +1152,44 @@ where
             continue;
         };
 
+        let mut points = vec![from_r.pos];
+        points.extend_from_slice(snarl.wire_bends(wire.out_pin, wire.in_pin));
+        points.push(to_r.pos);
+        // Every part of a wire has an id of its own, for the cache of its curve.
+        let part_id = |index: usize| WireId::Connected {
+            snarl_id: if index == 0 {
+                snarl_id
+            } else {
+                snarl_id.with(index)
+            },
+            out_pin: wire.out_pin,
+            in_pin: wire.in_pin,
+        };
+
         if !snarl_state.has_new_wires() && snarl_resp.contains_pointer() && hovered_wire.is_none() {
             // Try to find hovered wire
             // If not dragging new wire
             // And not hovering over item above.
 
             if let Some(latest_pos) = latest_pos {
-                let wire_hit = hit_wire(
-                    ui.ctx(),
-                    WireId::Connected {
-                        snarl_id,
-                        out_pin: wire.out_pin,
-                        in_pin: wire.in_pin,
-                    },
-                    wire_frame_size,
-                    style.get_upscale_wire_frame(),
-                    style.get_downscale_wire_frame(),
-                    from_r.pos,
-                    to_r.pos,
-                    latest_pos,
-                    wire_width.max(2.0),
-                    pick_wire_style(from_r.wire_style, to_r.wire_style),
-                );
+                let hit = points.windows(2).position(|pair| {
+                    hit_wire(
+                        ui.ctx(),
+                        part_id(0),
+                        wire_frame_size,
+                        style.get_upscale_wire_frame(),
+                        style.get_downscale_wire_frame(),
+                        pair[0],
+                        pair[1],
+                        latest_pos,
+                        wire_width.max(2.0),
+                        pick_wire_style(from_r.wire_style, to_r.wire_style),
+                    )
+                });
 
-                if wire_hit {
+                if let Some(segment) = hit {
                     hovered_wire = Some(wire);
+                    hovered_segment = segment;
 
                     let wire_r =
                         ui.interact(snarl_resp.rect, ui.make_persistent_id(wire), Sense::click());
@@ -1193,23 +1207,74 @@ where
             draw_width *= 1.5;
         }
 
-        draw_wire(
-            &ui,
-            WireId::Connected {
-                snarl_id,
-                out_pin: wire.out_pin,
-                in_pin: wire.in_pin,
-            },
-            &mut wire_shapes,
-            wire_frame_size,
-            style.get_upscale_wire_frame(),
-            style.get_downscale_wire_frame(),
-            from_r.pos,
-            to_r.pos,
-            Stroke::new(draw_width, color),
-            wire_threshold,
-            pick_wire_style(from_r.wire_style, to_r.wire_style),
-        );
+        for (index, pair) in points.windows(2).enumerate() {
+            draw_wire(
+                &ui,
+                part_id(index),
+                &mut wire_shapes,
+                wire_frame_size,
+                style.get_upscale_wire_frame(),
+                style.get_downscale_wire_frame(),
+                pair[0],
+                pair[1],
+                Stroke::new(draw_width, color),
+                wire_threshold,
+                pick_wire_style(from_r.wire_style, to_r.wire_style),
+            );
+        }
+    }
+
+    // The handles of the bends: drag one to move it, click it with the right button or double
+    // click it to take it away. A double click on a wire adds a bend where it was clicked.
+    let mut bend_changes: Vec<(OutPinId, InPinId, Vec<Pos2>)> = Vec::new();
+    let mut bend_touched = false;
+    for (out_pin, in_pin, bends) in snarl.all_wire_bends() {
+        let mut points = bends.to_vec();
+        let mut changed = false;
+        let mut index = 0;
+        while index < points.len() {
+            let handle = Rect::from_center_size(points[index], egui::vec2(14.0, 14.0));
+            let id = ui.scope_id().with(("wire-bend", out_pin, in_pin, index));
+            let response = ui.interact(handle, id, Sense::click_and_drag());
+            bend_touched |= response.hovered() || response.dragged();
+            if response.dragged()
+                && let Some(at) = latest_pos
+            {
+                points[index] = at;
+                changed = true;
+            }
+            let radius = if response.hovered() || response.dragged() {
+                6.0
+            } else {
+                4.0
+            };
+            ui.painter().circle(
+                points[index],
+                radius,
+                ui.visuals().widgets.inactive.bg_fill,
+                Stroke::new(1.5, ui.visuals().widgets.active.fg_stroke.color),
+            );
+            if response.double_clicked() || response.clicked_by(PointerButton::Secondary) {
+                points.remove(index);
+                changed = true;
+            } else {
+                index += 1;
+            }
+        }
+        if changed {
+            bend_changes.push((out_pin, in_pin, points));
+        }
+    }
+    if !bend_touched
+        && let (Some(wire), Some(at)) = (hovered_wire, latest_pos)
+        && ui.input(|input| input.pointer.button_double_clicked(PointerButton::Primary))
+    {
+        let mut points = snarl.wire_bends(wire.out_pin, wire.in_pin).to_vec();
+        points.insert(hovered_segment.min(points.len()), at);
+        bend_changes.push((wire.out_pin, wire.in_pin, points));
+    }
+    for (out_pin, in_pin, points) in bend_changes {
+        snarl.set_wire_bends(out_pin, in_pin, points);
     }
 
     // Remove hovered wire by second click

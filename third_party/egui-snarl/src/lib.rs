@@ -210,6 +210,10 @@ pub struct Snarl<T> {
     // #[cfg_attr(feature = "serde", serde(with = "serde_nodes"))]
     nodes: Slab<Node<T>>,
     wires: Wires,
+    /// The points a wire is bent through, in graph space, from the output towards the input.
+    /// A VisionCraft patch: see `PATCHES.md`.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    bends: std::collections::HashMap<(OutPinId, InPinId), Vec<Pos2>>,
 }
 
 impl<T> Snarl<T> {
@@ -226,6 +230,7 @@ impl<T> Snarl<T> {
         Snarl {
             nodes: Slab::new(),
             wires: Wires::new(),
+            bends: std::collections::HashMap::new(),
         }
     }
 
@@ -298,6 +303,7 @@ impl<T> Snarl<T> {
     pub fn remove_node(&mut self, idx: NodeId) -> T {
         let value = self.nodes.remove(idx.0).value;
         self.wires.drop_node(idx);
+        self.forget_stale_bends();
         value
     }
 
@@ -336,7 +342,43 @@ impl<T> Snarl<T> {
             in_pin: to,
         };
 
-        self.wires.remove(&wire)
+        let removed = self.wires.remove(&wire);
+        self.forget_stale_bends();
+        removed
+    }
+
+    /// The points the wire from `from` to `to` is bent through, from the output towards the input.
+    #[must_use]
+    pub fn wire_bends(&self, from: OutPinId, to: InPinId) -> &[Pos2] {
+        self.bends.get(&(from, to)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Bends the wire from `from` to `to` through `points`, from the output towards the input.
+    /// No points make the wire plain again.
+    pub fn set_wire_bends(&mut self, from: OutPinId, to: InPinId, points: Vec<Pos2>) {
+        if points.is_empty() {
+            self.bends.remove(&(from, to));
+        } else {
+            self.bends.insert((from, to), points);
+        }
+    }
+
+    /// Every bent wire with its points.
+    pub fn all_wire_bends(&self) -> impl Iterator<Item = (OutPinId, InPinId, &[Pos2])> {
+        self.bends
+            .iter()
+            .map(|((from, to), points)| (*from, *to, points.as_slice()))
+    }
+
+    /// Drops the bends of wires that are gone.
+    fn forget_stale_bends(&mut self) {
+        let wires = &self.wires;
+        self.bends.retain(|(from, to), _| {
+            wires.wires.contains(&Wire {
+                out_pin: *from,
+                in_pin: *to,
+            })
+        });
     }
 
     /// Removes all connections to the node's pin.
@@ -349,7 +391,9 @@ impl<T> Snarl<T> {
     #[track_caller]
     pub fn drop_inputs(&mut self, pin: InPinId) -> usize {
         assert!(self.nodes.contains(pin.node.0));
-        self.wires.drop_inputs(pin)
+        let dropped = self.wires.drop_inputs(pin);
+        self.forget_stale_bends();
+        dropped
     }
 
     /// Removes all connections from the node's pin.
@@ -361,7 +405,9 @@ impl<T> Snarl<T> {
     #[track_caller]
     pub fn drop_outputs(&mut self, pin: OutPinId) -> usize {
         assert!(self.nodes.contains(pin.node.0));
-        self.wires.drop_outputs(pin)
+        let dropped = self.wires.drop_outputs(pin);
+        self.forget_stale_bends();
+        dropped
     }
 
     /// Returns reference to the node.

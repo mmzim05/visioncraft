@@ -1007,6 +1007,8 @@ first, physical cameras and PLCs last.)
   per-node results to the executor of the next version of the program; scan scopes `Edited` and
   `UpTo`; the studio runs again after a change, once the program has run. Preferences > Editing
   picks "when the edit ends" (default) or "while editing". A film strip pick runs at once.
+- 2026-12-11: wire anchors (#109) are bends on a wire: patched into the vendored egui-snarl,
+  saved in `job.wires.json` (`visioncore::WireBends`). All 24 Omarchy palettes ship in the studio.
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

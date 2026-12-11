@@ -341,6 +341,11 @@ first, and it must be very fast.
 - **Node editor background:** plain, a grid or points (Edit > Preferences, saved in `editor.json`),
   with optional snapping: a moved node lands on the nearest crossing. egui-snarl has no dots, so
   the vendored copy has a `Points` pattern.
+- **Wire bends** (decided by the user, 2026-12-11): a wire anchor is a point on a wire, not a node
+  and with no pins. A double click on a wire adds one, it is dragged to bend the wire, and a
+  right click or a double click takes it away. Bends are snapped with the nodes when snapping is
+  on. They are saved in `job.wires.json` next to the job (`visioncore::WireBends`, keyed by the
+  wire's two nodes and ports), never in the job, so the program is the same bent or not.
 - **Node editor:** nodes are added from a searchable palette (right-click or a
   shortcut) and from a dockable tool-list pane. The search is forgiving: it
   tolerates typos and partial words and matches name, category and keywords. Each

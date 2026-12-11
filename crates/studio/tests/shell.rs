@@ -75,3 +75,27 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
         );
     }
 }
+
+fn click_at(harness: &mut Harness<'static, Studio>, pos: eframe::egui::Pos2) {
+    use eframe::egui::{Event, Modifiers, PointerButton};
+    harness.event(Event::PointerMoved(pos));
+    harness.run();
+    for pressed in [true, false] {
+        harness.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        harness.run();
+    }
+}
+
+#[test]
+fn a_selected_node_has_an_outline() {
+    let mut harness = harness(Studio::new());
+    harness.run();
+    // Clicking a node selects it. The Threshold node's body is at (780, 345) in this window.
+    click_at(&mut harness, eframe::egui::pos2(780.0, 345.0));
+    harness.snapshot("selected_node_outline");
+}

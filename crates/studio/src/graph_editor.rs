@@ -278,6 +278,18 @@ impl GraphEditor {
         }
     }
 
+    /// The node whose frame was clicked or dragged in this frame. egui-snarl selects a node on a
+    /// click only with Shift, so the frame's own response is read back by the id it gives it.
+    fn node_under_click(&self, ui: &Ui, editor_id: egui::Id) -> Option<NodeId> {
+        self.snarl.node_ids().find_map(|(snarl_id, node)| {
+            let frame = editor_id.with(("snarl-node", snarl_id)).with("frame");
+            let response = ui.ctx().read_response(frame)?;
+            (response.clicked_by(egui::PointerButton::Primary)
+                || response.drag_started_by(egui::PointerButton::Primary))
+            .then_some(*node)
+        })
+    }
+
     /// Draws the editor.
     pub fn show(&mut self, ui: &mut Ui, project: &mut Project, timings: &crate::Timings) {
         if self.pins_seen != pins_signature(project) {
@@ -291,8 +303,9 @@ impl GraphEditor {
         let mut open: Option<NodeId> = None;
         let mut open_block: Option<visioncore::BlockId> = None;
         let mut group = false;
+        let editor_id = ui.scope_id().with(("studio-node-editor", depth));
         let selection: Vec<NodeId> = SnarlWidget::new()
-            .id_salt(("studio-node-editor", depth))
+            .id(editor_id)
             .get_selected_nodes(ui)
             .iter()
             .filter_map(|selected| self.snarl.get_node(*selected).copied())
@@ -308,10 +321,15 @@ impl GraphEditor {
             open: &mut open,
             open_block: &mut open_block,
             selection: &selection,
+            current: self.selected,
+            outline: egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
             group: &mut group,
         };
-        let widget = || SnarlWidget::new().id_salt(("studio-node-editor", depth));
+        let widget = || SnarlWidget::new().id(editor_id);
         widget().show(&mut self.snarl, &mut viewer, ui);
+        if clicked.is_none() {
+            clicked = self.node_under_click(ui, editor_id);
+        }
         if let Some(folder) = open {
             self.enter(project, folder);
             return;
@@ -421,6 +439,10 @@ struct Viewer<'a> {
     open_block: &'a mut Option<visioncore::BlockId>,
     /// The nodes that are selected, for the menu that groups them.
     selection: &'a [NodeId],
+    /// The node whose properties show: it is outlined like the selected nodes.
+    current: Option<NodeId>,
+    /// The outline of a selected node.
+    outline: egui::Stroke,
     /// Set when the user asked to group the selected nodes into a folder.
     group: &'a mut bool,
 }
@@ -494,6 +516,22 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             .nodes
             .get(node)
             .map_or_else(|| "?".to_owned(), |node| node.name.clone())
+    }
+
+    fn node_frame(
+        &mut self,
+        default: egui::Frame,
+        node: SnarlId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        snarl: &Snarl<NodeId>,
+    ) -> egui::Frame {
+        match self.job_node(snarl, node) {
+            Some(id) if self.current == Some(id) || self.selection.contains(&id) => {
+                default.stroke(self.outline)
+            }
+            _ => default,
+        }
     }
 
     fn show_header(

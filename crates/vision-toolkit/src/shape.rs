@@ -11,12 +11,15 @@
 //! best candidates are tracked down to full size, and the last step reaches sub-pixel
 //! position. Angles are in degrees, positive clockwise on screen, like `Rect`.
 
+#[cfg(any(test, feature = "reference"))]
 use std::collections::HashMap;
 
 use image::GrayImage;
+#[cfg(any(test, feature = "reference"))]
 use rayon::prelude::*;
 use tool_api::ToolError;
 
+#[cfg(any(test, feature = "reference"))]
 use crate::pose::{PoseScorer, PoseSearch, Request, search as search_poses};
 
 /// The most model points kept. More points score slower without finding the part better.
@@ -183,6 +186,7 @@ fn place(model: &[ModelPoint], angle: f64, scale: f64) -> Vec<Placed> {
         .collect()
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// The mean direction agreement of `placed` with the field when the template center is at
 /// `(x, y)`. Stops early, returning 0, once the total can no longer reach `need`.
 fn score(field: &Field, placed: &[Placed], (x, y): (i32, i32), sense: Sense, need: f32) -> f32 {
@@ -217,12 +221,14 @@ fn halved(gray: &GrayImage) -> GrayImage {
     })
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// One level of the pyramid.
 struct Level {
     field: Field,
     model: Vec<ModelPoint>,
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// The shape matcher as the pose search sees it, on the CPU.
 struct Shaper {
     levels: Vec<Level>,
@@ -230,6 +236,7 @@ struct Shaper {
     radius: f64,
 }
 
+#[cfg(any(test, feature = "reference"))]
 impl Shaper {
     fn new(
         image: &GrayImage,
@@ -246,6 +253,7 @@ impl Shaper {
     }
 }
 
+#[cfg(any(test, feature = "reference"))]
 impl PoseScorer for Shaper {
     fn top_level(&self) -> usize {
         self.levels.len() - 1
@@ -342,6 +350,7 @@ impl PoseScorer for Shaper {
 ///
 /// Fails when the template has too few edges at this contrast to describe a shape, or when
 /// the template is larger than the image.
+#[cfg(any(test, feature = "reference"))]
 pub fn match_shape(
     image: &GrayImage,
     template: &GrayImage,
@@ -431,6 +440,7 @@ pub fn shape_coarse_threshold(min_score: f64) -> f64 {
     (min_score * 0.6).max(0.05)
 }
 
+#[cfg(any(test, feature = "reference"))]
 fn build_levels(
     image: &GrayImage,
     template: &GrayImage,

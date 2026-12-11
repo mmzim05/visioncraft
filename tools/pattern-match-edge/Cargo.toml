@@ -17,6 +17,7 @@ vision-toolkit.workspace = true
 [dev-dependencies]
 vision-gpu = { workspace = true, features = ["compile"] }
 testkit.workspace = true
+vision-toolkit = { workspace = true, features = ["reference"] }
 
 [lints]
 workspace = true

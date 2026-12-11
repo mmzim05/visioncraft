@@ -1009,6 +1009,7 @@ first, physical cameras and PLCs last.)
   picks "when the edit ends" (default) or "while editing". A film strip pick runs at once.
 - 2026-12-11: wire anchors (#109) are bends on a wire: patched into the vendored egui-snarl,
   saved in `job.wires.json` (`visioncore::WireBends`). All 24 Omarchy palettes ship in the studio.
+- 2026-12-11: the CPU matchers of `vision-toolkit` (`match_zncc`, `match_zncc_pose`, `match_shape` and the code only they use) are behind the feature `reference`, turned on only by the dev-dependencies of `vision-gpu` and the two pattern-match tools, so the studio and the runtime no longer compile them (#94).
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

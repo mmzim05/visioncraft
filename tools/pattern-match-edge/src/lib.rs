@@ -12,6 +12,7 @@ use tool_api::{
 use tool_api::{Point, Rect, Region, Value};
 use vision_gpu::Gpu;
 #[cfg(test)]
+#[cfg(test)]
 use vision_toolkit::match_shape;
 use vision_toolkit::{
     Area, Sense, ShapeMatch, ShapeSearch, locate_head_params, locate_inputs, locate_output,

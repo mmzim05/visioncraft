@@ -30,6 +30,7 @@ wgpu = { version = "30", default-features = false, features = ["vulkan", "naga-i
 
 [dev-dependencies]
 testkit.workspace = true
+vision-toolkit = { workspace = true, features = ["reference"] }
 vision-gpu = { path = ".", features = ["compile"] }
 
 [lints]

@@ -4,13 +4,17 @@
 //! brightness or contrast does not matter. [`match_zncc`] finds a shifted copy;
 //! [`match_zncc_pose`] also tries turned and resized copies.
 
+#[cfg(any(test, feature = "reference"))]
 use std::collections::HashMap;
 
 use image::GrayImage;
+#[cfg(any(test, feature = "reference"))]
 use rayon::prelude::*;
 
+#[cfg(any(test, feature = "reference"))]
 use crate::pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_poses};
 
+#[cfg(any(test, feature = "reference"))]
 /// A place where a template matches: the top-left corner of the template in the image, and
 /// the zero-mean normalized cross-correlation there (1.0 is a perfect match).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +27,7 @@ pub struct Match {
     pub score: f64,
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// A gray image as floats, with running sums so any window's sum and sum of squares take
 /// constant time.
 struct Plane {
@@ -33,6 +38,7 @@ struct Plane {
     sum_squares: Vec<f64>,
 }
 
+#[cfg(any(test, feature = "reference"))]
 impl Plane {
     fn new(width: usize, height: usize, data: Vec<f32>) -> Self {
         let stride = width + 1;
@@ -83,6 +89,7 @@ impl Plane {
     }
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// The image at full size and shrunken by half up to three times.
 fn pyramid(image: &GrayImage) -> Vec<Plane> {
     let mut planes = vec![Plane::from_gray(image)];
@@ -153,6 +160,7 @@ struct Template {
     width: usize,
     height: usize,
     centered: Vec<f32>,
+    #[cfg(any(test, feature = "reference"))]
     weight: Option<Vec<f32>>,
     /// Sum of the weights: the number of pixels that count.
     count: f64,
@@ -183,6 +191,7 @@ impl Template {
             width: raw.width,
             height: raw.height,
             centered,
+            #[cfg(any(test, feature = "reference"))]
             weight: raw.weight.clone(),
             count,
             energy,
@@ -194,6 +203,7 @@ impl Template {
 /// levels) is flat: it matches nothing.
 const FLAT: f64 = 0.01;
 
+#[cfg(any(test, feature = "reference"))]
 /// Sums of products over one row, in eight independent lanes so the compiler can use SIMD.
 fn row_dot(image: &[f32], centered: &[f32]) -> f32 {
     let mut lanes = [0.0_f32; 8];
@@ -212,6 +222,7 @@ fn row_dot(image: &[f32], centered: &[f32]) -> f32 {
     lanes.iter().sum::<f32>() + tail
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// Like [`row_dot`], and also the weighted sum and sum of squares of the image row.
 fn row_sums(image: &[f32], centered: &[f32], weight: &[f32]) -> (f32, f32, f32) {
     let mut dot = [0.0_f32; 8];
@@ -241,6 +252,7 @@ fn row_sums(image: &[f32], centered: &[f32], weight: &[f32]) -> (f32, f32, f32) 
     )
 }
 
+#[cfg(any(test, feature = "reference"))]
 fn zncc(plane: &Plane, template: &Template, x: usize, y: usize) -> f64 {
     let (w, h) = (template.width, template.height);
     let box_sum = plane.window(&plane.sum, x, y, w, h);
@@ -290,6 +302,7 @@ fn zncc(plane: &Plane, template: &Template, x: usize, y: usize) -> f64 {
 /// or contrast does not matter. The search starts on a shrunken copy and refines the best
 /// candidates at full size, which keeps large images fast. Matches scoring below `min_score`
 /// are dropped, and a match within `gap` pixels of a better one is dropped too.
+#[cfg(any(test, feature = "reference"))]
 pub fn match_zncc(
     image: &GrayImage,
     template: &GrayImage,
@@ -306,6 +319,7 @@ pub fn match_zncc(
     )
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// The search behind [`match_zncc`], on an image pyramid built once for many templates.
 fn search(
     images: &[Plane],
@@ -530,6 +544,7 @@ pub fn correlation_thresholds(min_score: f64, level: usize, top: usize) -> (f64,
     )
 }
 
+#[cfg(any(test, feature = "reference"))]
 /// The correlation matcher as the pose search sees it, on the CPU.
 struct Correlator {
     images: Vec<Plane>,
@@ -538,6 +553,7 @@ struct Correlator {
     radius: f64,
 }
 
+#[cfg(any(test, feature = "reference"))]
 impl Correlator {
     fn new(image: &GrayImage, template: &GrayImage) -> Self {
         let images = pyramid(image);
@@ -561,6 +577,7 @@ impl Correlator {
     }
 }
 
+#[cfg(any(test, feature = "reference"))]
 impl PoseScorer for Correlator {
     fn top_level(&self) -> usize {
         self.top
@@ -662,6 +679,7 @@ impl PoseScorer for Correlator {
 /// tracked down the pyramid with finer angle, scale and position, and the last step reads the
 /// position to a fraction of a pixel. Pixels of a turned template's box that lie outside the
 /// template do not count. A range of one value turns that search off.
+#[cfg(any(test, feature = "reference"))]
 pub fn match_zncc_pose(
     image: &GrayImage,
     template: &GrayImage,

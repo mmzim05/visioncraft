@@ -17,5 +17,10 @@ tool-api.workspace = true
 [dev-dependencies]
 testkit.workspace = true
 
+[features]
+# The matchers that run on the CPU. Production runs them on the GPU (`vision-gpu`); these stay as the
+# reference the GPU matchers are tested against, so only tests turn this on.
+reference = []
+
 [lints]
 workspace = true

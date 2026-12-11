@@ -434,7 +434,9 @@ mod tests {
         items
             .iter()
             .filter_map(|item| match item {
-                Item::Action { label, .. } | Item::Submenu { label, .. } => Some(label.as_str()),
+                Item::Action { label, .. }
+                | Item::Toggle { label, .. }
+                | Item::Submenu { label, .. } => Some(label.as_str()),
                 Item::Separator => None,
             })
             .collect()

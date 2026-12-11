@@ -161,25 +161,6 @@ mod tests {
         Ok(())
     }
 
-    /// Largest difference between two images, sample by sample.
-    fn largest_difference(a: &Image, b: &Image) -> Result<u32, ToolError> {
-        let (x, y) = (to_u32(a)?, to_u32(b)?);
-        assert_eq!((a.width(), a.height()), (b.width(), b.height()));
-        Ok(x.iter()
-            .zip(&y)
-            .map(|(p, q)| p.abs_diff(*q))
-            .max()
-            .unwrap_or(0))
-    }
-
-    fn to_u32(image: &Image) -> Result<Vec<u32>, ToolError> {
-        Ok(match image.samples() {
-            tool_api::Samples::U8(data) => data.iter().map(|v| u32::from(*v)).collect(),
-            tool_api::Samples::U16(data) => data.iter().map(|v| u32::from(*v)).collect(),
-            tool_api::Samples::F32(_) => return Err(ToolError::Failed("float".to_owned())),
-        })
-    }
-
     /// The same picture three ways: mono, RGB, and already on the GPU.
     fn pictures(gpu: &vision_gpu::Gpu) -> Result<Vec<Values>, Box<dyn std::error::Error>> {
         let mono = testkit::scene();
@@ -216,7 +197,10 @@ mod tests {
                     "{params:?}"
                 );
                 assert_eq!(
-                    largest_difference(cpu.values.image("image")?, gpu.values.image("image")?)?,
+                    vision_gpu::testing::largest_difference(
+                        cpu.values.image("image")?,
+                        gpu.values.image("image")?
+                    )?,
                     0,
                     "{params:?}"
                 );

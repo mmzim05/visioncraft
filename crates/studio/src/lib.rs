@@ -42,7 +42,7 @@ pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
-pub use studio_core::{EditError, FileError, Project, type_name_in};
+pub use studio_core::{EditError, FileError, Project, ToolSocket, type_name_in};
 pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_theme_dirs};
 pub use timings::Timings;

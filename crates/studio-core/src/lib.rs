@@ -14,4 +14,4 @@ pub mod sheet;
 pub mod tool_list;
 
 pub use files::FileError;
-pub use project::{EditError, Project, type_name_in};
+pub use project::{EditError, Project, ToolSocket, type_name_in};

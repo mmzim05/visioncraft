@@ -178,3 +178,60 @@ fn the_tag_table_looks_like_a_spreadsheet() {
     // the same every run.
     harness.snapshot("tag_table");
 }
+
+#[test]
+fn a_wire_let_go_on_the_canvas_offers_the_tools_that_fit_it() {
+    use eframe::egui::{Event, Modifiers, PointerButton, pos2};
+    let mut harness = harness(Studio::new());
+    harness.run();
+    // The image output pin of the Acquire node, dragged to an empty place and let go.
+    let (pin, empty) = (pos2(660.0, 353.0), pos2(640.0, 480.0));
+    harness.event(Event::PointerMoved(pin));
+    harness.step();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(button(pin, true));
+    harness.step();
+    harness.event(Event::PointerMoved(empty));
+    harness.step();
+    harness.event(button(empty, false));
+    harness.run_steps(6);
+    harness.snapshot("dropped_wire_menu");
+    assert!(
+        harness
+            .query_by_label_contains("Add a tool that takes or gives")
+            .is_some()
+    );
+    // Choosing a tool adds it and wires the image to it.
+    let nodes = harness.state().project().job.graph.nodes.len();
+    // The tool list pane has a "Image preparation" too: the menu's comes last.
+    harness
+        .get_all_by_label("Image preparation")
+        .last()
+        .ok_or("the menu has the category")
+        .map(|entry| entry.click())
+        .ok();
+    harness.run_steps(4);
+    harness
+        .get_by_label_contains("Blur and sharpen  (image)")
+        .click();
+    harness.run_steps(4);
+    let graph = &harness.state().project().job.graph;
+    assert_eq!(graph.nodes.len(), nodes + 1);
+    let blur = graph
+        .nodes
+        .values()
+        .find(|node| node.name == "Blur and sharpen")
+        .and_then(|node| match &node.kind {
+            visioncore::NodeKind::Tool(tool) => tool.inputs.get("image"),
+            _ => None,
+        });
+    assert!(
+        matches!(blur, Some(visioncore::Binding::Wire { output, .. }) if output == "image"),
+        "{blur:?}"
+    );
+}

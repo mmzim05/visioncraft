@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Color32, Pos2, Ui};
-use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
+use egui_snarl::ui::{AnyPins, BackgroundPattern, PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlId, OutPin, OutPinId, Snarl};
 use tool_api::PortType;
 use visioncore::{Binding, NodeId, NodeKind, NodePosition};
@@ -500,6 +500,98 @@ struct Viewer<'a> {
 }
 
 impl Viewer<'_> {
+    /// The type of a pin of a node of the view, none for the stand-in pin nodes of a folder.
+    fn pin_type(
+        &self,
+        snarl: &Snarl<NodeId>,
+        node: SnarlId,
+        index: usize,
+        output: bool,
+    ) -> Option<PortType> {
+        let ports = node_ports(self.project, self.job_node(snarl, node)?)?;
+        let list = if output {
+            &ports.outputs
+        } else {
+            &ports.inputs
+        };
+        list.get(index).map(|(_, port_type)| port_type.clone())
+    }
+
+    /// Adds the tool of `socket` at `pos` and wires it to the pin the wire came from.
+    fn add_and_wire(
+        &mut self,
+        snarl: &mut Snarl<NodeId>,
+        pos: Pos2,
+        socket: &studio_core::ToolSocket,
+        from_output: Option<OutPinId>,
+        from_input: Option<InPinId>,
+    ) {
+        let Ok(new_node) = self.project.add_tool(&socket.tool) else {
+            return;
+        };
+        let new_pin = |names: Vec<String>| names.iter().position(|name| *name == socket.port);
+        let Some(ports) = node_ports(self.project, new_node) else {
+            return;
+        };
+        let added = snarl.insert_node(pos, new_node);
+        let result = if let Some(out) = from_output {
+            let (Some(source), Some(index)) = (
+                self.job_node(snarl, out.node),
+                new_pin(ports.inputs.iter().map(|(name, _)| name.clone()).collect()),
+            ) else {
+                return;
+            };
+            let Some(output_name) = node_ports(self.project, source)
+                .and_then(|ports| ports.outputs.get(out.output).map(|(name, _)| name.clone()))
+            else {
+                return;
+            };
+            self.project
+                .connect(source, &output_name, new_node, &socket.port)
+                .map(|()| {
+                    snarl.connect(
+                        out,
+                        InPinId {
+                            node: added,
+                            input: index,
+                        },
+                    );
+                })
+        } else if let Some(input) = from_input {
+            let (Some(target), Some(index)) = (
+                self.job_node(snarl, input.node),
+                new_pin(ports.outputs.iter().map(|(name, _)| name.clone()).collect()),
+            ) else {
+                return;
+            };
+            let Some(input_name) = node_ports(self.project, target)
+                .and_then(|ports| ports.inputs.get(input.input).map(|(name, _)| name.clone()))
+            else {
+                return;
+            };
+            self.project
+                .connect(new_node, &socket.port, target, &input_name)
+                .map(|()| {
+                    snarl.drop_inputs(input);
+                    snarl.connect(
+                        OutPinId {
+                            node: added,
+                            output: index,
+                        },
+                        input,
+                    );
+                })
+        } else {
+            return;
+        };
+        if let Err(error) = result {
+            // The wire does not fit after all (the pin of a folder, say): no node is left over.
+            self.project.remove_node(new_node);
+            snarl.remove_node(added);
+            *self.message = Some(error.to_string());
+        }
+    }
+
     /// Whether the scan is stopped before this node, or before something inside it: a folder shows
     /// the arrow while the scan waits at a node within it.
     fn is_paused_at(&self, id: NodeId) -> bool {
@@ -835,6 +927,68 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
             && let Ok(node) = self.project.add_tool(&id)
         {
             snarl.insert_node(pos, node);
+        }
+    }
+
+    fn has_dropped_wire_menu(&mut self, _src_pins: AnyPins, _snarl: &mut Snarl<NodeId>) -> bool {
+        true
+    }
+
+    /// A wire let go on the canvas: the tools it can plug into (or, from an input, the tools that
+    /// can feed it), grouped by category. Choosing one adds the node there and wires it up.
+    fn show_dropped_wire_menu(
+        &mut self,
+        pos: Pos2,
+        ui: &mut Ui,
+        src_pins: AnyPins,
+        snarl: &mut Snarl<NodeId>,
+    ) {
+        let (from_output, from_input) = match src_pins {
+            AnyPins::Out(pins) => (pins.first().copied(), None),
+            AnyPins::In(pins) => (None, pins.first().copied()),
+        };
+        // The type of the pin the wire came from, and the tools that fit it.
+        let (port_type, sockets) = if let Some(pin) = from_output {
+            let Some(port_type) = self.pin_type(snarl, pin.node, pin.output, true) else {
+                ui.label("This pin has no wire to continue.");
+                return;
+            };
+            (port_type.clone(), self.project.tools_with_input(&port_type))
+        } else if let Some(pin) = from_input {
+            let Some(port_type) = self.pin_type(snarl, pin.node, pin.input, false) else {
+                ui.label("This pin has no wire to continue.");
+                return;
+            };
+            (
+                port_type.clone(),
+                self.project.tools_with_output(&port_type),
+            )
+        } else {
+            return;
+        };
+        ui.label(format!("Add a tool that takes or gives {port_type}"));
+        if sockets.is_empty() {
+            ui.weak("No tool fits.");
+            return;
+        }
+        let mut by_category: std::collections::BTreeMap<&str, Vec<&studio_core::ToolSocket>> =
+            std::collections::BTreeMap::new();
+        for socket in &sockets {
+            by_category
+                .entry(&socket.category)
+                .or_default()
+                .push(socket);
+        }
+        for (category, group) in by_category {
+            ui.menu_button(category, |ui| {
+                for socket in group {
+                    let label = format!("{}  ({})", socket.name, socket.port);
+                    if ui.button(label).clicked() {
+                        self.add_and_wire(snarl, pos, socket, from_output, from_input);
+                        ui.close();
+                    }
+                }
+            });
         }
     }
 

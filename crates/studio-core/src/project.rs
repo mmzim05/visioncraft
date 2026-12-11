@@ -43,6 +43,19 @@ pub struct Ports {
     pub outputs: Vec<(String, PortType)>,
 }
 
+/// A tool and the port of it that a wire can reach.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolSocket {
+    /// The tool's id.
+    pub tool: String,
+    /// The tool's name.
+    pub name: String,
+    /// The tool's category.
+    pub category: String,
+    /// The name of the port.
+    pub port: String,
+}
+
 /// A job with the tools to edit it.
 pub struct Project {
     /// The program.

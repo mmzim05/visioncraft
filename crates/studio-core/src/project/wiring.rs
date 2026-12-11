@@ -17,6 +17,49 @@ impl Project {
         }
     }
 
+    /// The tools with an input that a wire of type `from` can reach, one entry per tool (its first
+    /// such input), by category and name. For the menu of a wire dropped on the canvas.
+    #[must_use]
+    pub fn tools_with_input(&self, from: &PortType) -> Vec<ToolSocket> {
+        self.sockets(|descriptor| {
+            descriptor
+                .inputs
+                .iter()
+                .find(|port| Self::check_types(from, &port.port_type).is_ok())
+                .map(|port| port.name.clone())
+        })
+    }
+
+    /// The tools with an output that can feed an input of type `to`, one entry per tool (its first
+    /// such output), by category and name.
+    #[must_use]
+    pub fn tools_with_output(&self, to: &PortType) -> Vec<ToolSocket> {
+        self.sockets(|descriptor| {
+            descriptor
+                .outputs
+                .iter()
+                .find(|port| Self::check_types(&port.port_type, to).is_ok())
+                .map(|port| port.name.clone())
+        })
+    }
+
+    fn sockets(&self, port: impl Fn(&tool_api::Descriptor) -> Option<String>) -> Vec<ToolSocket> {
+        let mut found: Vec<ToolSocket> = self
+            .tools
+            .descriptors()
+            .filter_map(|descriptor| {
+                Some(ToolSocket {
+                    tool: descriptor.id.clone(),
+                    name: descriptor.name.clone(),
+                    category: descriptor.category.clone(),
+                    port: port(descriptor)?,
+                })
+            })
+            .collect();
+        found.sort_by(|a, b| (&a.category, &a.name).cmp(&(&b.category, &b.name)));
+        found
+    }
+
     /// Adds a node for the latest version of a tool.
     ///
     /// # Errors

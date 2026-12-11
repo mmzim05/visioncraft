@@ -201,7 +201,7 @@ fn the_test_pictures_are_chosen_on_the_acquire_node() -> Result<(), Box<dyn std:
         .type_text(&folder.display().to_string());
     harness.run();
     harness.get_by_label("Run once").click();
-    harness.run();
+    harness.run_steps(8);
     assert!(harness.state().has_image(), "{:?}", harness.state().log());
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
@@ -387,6 +387,37 @@ fn clicking_a_node_shows_that_nodes_image_and_overlay() -> Result<(), Box<dyn st
     harness.run();
     common::click_at(&mut harness, common::ACQUIRE_TITLE);
     assert_eq!(harness.state().overlay().len(), blobs);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn each_node_with_an_image_shows_a_small_picture_until_preferences_hide_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("node-previews")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_settings_dir(folder.join("settings"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    assert_eq!(harness.state().node_picture_count(), 0);
+    harness.get_by_label("Run once").click();
+    harness.run();
+    // The example program has an Acquire node and a Blob node that both make an image.
+    assert!(harness.state().node_picture_count() >= 2);
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.get_by_label("Preferences...").click();
+    harness.run();
+    harness
+        .get_by_label("Show a small picture of its output under each node")
+        .click();
+    harness.run();
+    assert_eq!(harness.state().node_picture_count(), 0);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

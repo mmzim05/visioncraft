@@ -15,6 +15,12 @@ impl Studio {
         &self.behavior.timings
     }
 
+    /// How many nodes of the folder on show have a small picture under them.
+    #[must_use]
+    pub fn node_picture_count(&self) -> usize {
+        self.behavior.previews.count()
+    }
+
     /// The overlay items on show in the image pane.
     #[must_use]
     pub fn overlay(&self) -> &[tool_api::OverlayItem] {
@@ -209,6 +215,7 @@ impl Studio {
         let selected = self.behavior.viewer_pin.or(self.behavior.graph.selected);
         let last = local.last_frame();
         let scan = last.as_ref().map_or(0, |frame| frame.scan);
+        self.refresh_previews(ctx, &local, scan);
         if !scan_ended && self.run.shown == (selected, scan) {
             return;
         }
@@ -233,5 +240,23 @@ impl Studio {
                 .log
                 .push(format!("Cannot show the image: {error}"));
         }
+    }
+
+    /// Makes the pictures under the nodes of the folder on show, or drops them when the user hid
+    /// them or a function block is open.
+    fn refresh_previews(&mut self, ctx: &egui::Context, local: &local_run::LocalRun, scan: u64) {
+        let behavior = &mut self.behavior;
+        if !behavior.editor.previews || behavior.project.open_block().is_some() {
+            behavior.previews.clear();
+            return;
+        }
+        behavior.previews.refresh(
+            ctx,
+            local,
+            behavior.project.scope(),
+            behavior.project.graph().nodes.keys().copied(),
+            scan,
+            self.run.continuous,
+        );
     }
 }

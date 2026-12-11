@@ -245,5 +245,9 @@ fn editor_section(ui: &mut egui::Ui, editor: &mut EditorPrefs) -> bool {
             .text("Spacing")
             .suffix(" pt"),
     );
+    ui.checkbox(
+        &mut editor.previews,
+        "Show a small picture of its output under each node",
+    );
     *editor != before
 }

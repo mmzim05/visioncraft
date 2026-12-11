@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-11 (night session: node editor, panes, preferences, GPU required).
+Last updated: 2026-12-11 (node previews; answers to the night questions).
 
 ## How to check the tree
 
@@ -994,6 +994,12 @@ first, physical cameras and PLCs last.)
   (`visiondrivers`, `scripts/new-driver.sh`, #92); #95 clones removed (ParamSpec constructors, edge
   tools, pattern match tools, GPU pose scan and score, `testserver`). Not started: wire anchors
   (#109, needs a design decision), the spreadsheet editor (#82, last by the user's order).
+- 2026-12-11: each node that made an image shows a small picture of it under the node (#113, local
+  runs only; `previews.rs` reads each picture back once per scan, at most five times a second while
+  the program runs on its own); Edit > Preferences hides them. The user answered the questions of
+  #112: wire anchors are waypoints on the wire (#109, still to build), egui-snarl stays vendored,
+  Settings and Preferences stay two windows, the film strip shows the test pictures, and the image
+  pane pans with the left button by default (the node editor keeps the middle button).
 - 2026-12-10: `ParamSpec` has constructors (`number`, `integer`, `choice`, `flag`, `text`, `point`, `region`,
   `settings`); the per-tool copies and about 60 literals are gone (#95). Open in #95: lock recovery,
   edge tools, pattern-match, `try_scan`/`try_score`, test fixtures, CI checkout action.

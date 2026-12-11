@@ -108,6 +108,8 @@ pub struct Behavior {
     pub controls: crate::Controls,
     /// The node editor's background and snapping.
     pub editor: crate::EditorPrefs,
+    /// The small pictures under the nodes.
+    pub previews: crate::previews::NodePreviews,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -150,6 +152,7 @@ impl Behavior {
             viewer_pin: None,
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
+            previews: crate::previews::NodePreviews::default(),
             project,
             graph,
             viewer: crate::viewer::ImageViewer::default(),
@@ -580,6 +583,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         &self.timings,
                         &self.controls,
                         &self.editor,
+                        &self.previews,
                     );
                 }
                 Pane::Viewer => {

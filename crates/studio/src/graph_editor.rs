@@ -330,6 +330,7 @@ impl GraphEditor {
         timings: &crate::Timings,
         controls: &crate::Controls,
         editor: &crate::EditorPrefs,
+        previews: &crate::previews::NodePreviews,
     ) {
         if self.pins_seen != pins_signature(project) {
             self.leave_view();
@@ -363,6 +364,7 @@ impl GraphEditor {
             current: self.selected,
             outline: egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
             group: &mut group,
+            previews: editor.previews.then_some(previews),
         };
         let grid = egui_snarl::ui::Grid::new(egui::vec2(editor.spacing(), editor.spacing()), 0.0);
         let style = SnarlStyle {
@@ -477,6 +479,9 @@ fn node_ports(project: &Project, id: NodeId) -> Option<Ports> {
     project.ports_of(project.graph().nodes.get(&id)?)
 }
 
+/// The longest side of a node's picture on screen, in points.
+const PREVIEW_SIDE: f32 = 96.0;
+
 struct Viewer<'a> {
     project: &'a mut Project,
     timings: &'a crate::Timings,
@@ -497,6 +502,8 @@ struct Viewer<'a> {
     outline: egui::Stroke,
     /// Set when the user asked to group the selected nodes into a folder.
     group: &'a mut bool,
+    /// The pictures under the nodes, or none when the user hid them.
+    previews: Option<&'a crate::previews::NodePreviews>,
 }
 
 impl Viewer<'_> {
@@ -782,6 +789,29 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
 
     fn outputs(&mut self, node: &NodeId) -> usize {
         node_ports(self.project, *node).map_or(0, |ports| ports.outputs.len())
+    }
+
+    fn has_footer(&mut self, node: &NodeId) -> bool {
+        self.previews
+            .is_some_and(|previews| previews.get(*node).is_some())
+    }
+
+    fn show_footer(
+        &mut self,
+        node: SnarlId,
+        _inputs: &[InPin],
+        _outputs: &[OutPin],
+        ui: &mut Ui,
+        snarl: &mut Snarl<NodeId>,
+    ) {
+        let texture = self
+            .job_node(snarl, node)
+            .and_then(|id| self.previews?.get(id));
+        if let Some(texture) = texture {
+            let size = texture.size_vec2();
+            let scale = PREVIEW_SIDE / size.max_elem();
+            ui.add(egui::Image::new(texture).fit_to_exact_size(size * scale));
+        }
     }
 
     fn show_input(

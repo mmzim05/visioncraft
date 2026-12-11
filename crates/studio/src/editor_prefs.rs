@@ -29,7 +29,7 @@ impl Background {
     }
 }
 
-/// The node editor's background and whether nodes snap to it.
+/// The node editor's background, whether nodes snap to it, and whether they show pictures.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EditorPrefs {
@@ -39,6 +39,8 @@ pub struct EditorPrefs {
     pub snap: bool,
     /// The distance between two lines or points, in points.
     pub spacing: f32,
+    /// Whether each node shows a small picture of its output under it.
+    pub previews: bool,
 }
 
 impl Default for EditorPrefs {
@@ -47,6 +49,7 @@ impl Default for EditorPrefs {
             background: Background::default(),
             snap: false,
             spacing: 25.0,
+            previews: true,
         }
     }
 }

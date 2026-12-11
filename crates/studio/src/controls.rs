@@ -257,7 +257,8 @@ impl Control {
             Self::Redo => Binding::Key(Chord::new(true, true, egui::Key::Z)),
             Self::RedoAlternative => Binding::Key(Chord::new(true, false, egui::Key::Y)),
             Self::Save => Binding::Key(Chord::new(true, false, egui::Key::S)),
-            Self::PanNodes | Self::PanImage => Binding::Drag(Button::Middle),
+            Self::PanNodes => Binding::Drag(Button::Middle),
+            Self::PanImage => Binding::Drag(Button::Primary),
             Self::ZoomNodes | Self::ZoomImage => Binding::Wheel { ctrl: false },
         }
     }
@@ -451,8 +452,8 @@ mod tests {
     #[test]
     fn controls_of_different_places_may_share_a_binding_but_not_with_a_key() -> Result<(), String> {
         let mut controls = Controls::default();
-        // Both panes pan with the middle button by default.
-        assert_eq!(controls.image_pan_button(), Button::Middle);
+        // The node editor pans with the middle button by default, the image pane with the left.
+        assert_eq!(controls.image_pan_button(), Button::Primary);
         assert_eq!(controls.pan_button(), Button::Middle);
         controls.set(Control::PanImage, Binding::Drag(Button::Secondary))?;
         controls.set(Control::PanNodes, Binding::Drag(Button::Secondary))?;

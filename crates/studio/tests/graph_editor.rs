@@ -1,7 +1,9 @@
 //! The node editor on its own: backgrounds and snapping to them.
 
 use egui_kittest::Harness;
-use studio::{Background, Controls, EditorPrefs, GraphEditor, Project, Timings, builtin_tools};
+use studio::{
+    Background, Controls, EditorPrefs, GraphEditor, NodePreviews, Project, Timings, builtin_tools,
+};
 
 struct State {
     project: Project,
@@ -33,6 +35,7 @@ fn harness(state: State) -> Harness<'static, State> {
                     &state.timings,
                     &Controls::default(),
                     &state.prefs,
+                    &NodePreviews::default(),
                 );
             },
             state,

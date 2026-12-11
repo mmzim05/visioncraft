@@ -23,9 +23,11 @@ it. Regions, points, lines and circles are edited by dragging their handles on t
 
 Moving around:
 
-- In the node editor and the image pane the scroll wheel zooms and the middle mouse button
-  pans. Edit > Preferences changes these and every key (Undo, Redo, Save), and sets the node
+- In the node editor and the image pane the scroll wheel zooms. The middle mouse button pans the
+  node editor, and the left button pans the image pane. Edit > Preferences changes these and every key (Undo, Redo, Save), and sets the node
   editor's background (plain, grid or points) and whether nodes snap to it.
+- After a run, each node that made an image shows a small picture of it under the node (local
+  runs only). Edit > Preferences hides them.
 - Click a node to see its image in the image pane; "Pin" keeps one node's image on show. When an
   Acquire node is selected, the film strip shows its test pictures: click one to run on that
   picture alone, "All" to go through them again.

@@ -102,6 +102,8 @@ pub struct Behavior {
     /// The test picture each camera is set to read alone, picked on the film strip.
     pub picked: std::collections::BTreeMap<String, std::path::PathBuf>,
     strip: crate::filmstrip::FilmStrip,
+    /// The node whose image the image pane keeps showing whatever is selected.
+    pub viewer_pin: Option<visioncore::NodeId>,
     /// What each key, mouse button and the wheel does.
     pub controls: crate::Controls,
     /// The node editor's background and snapping.
@@ -145,6 +147,7 @@ impl Behavior {
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
+            viewer_pin: None,
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
             project,
@@ -580,6 +583,13 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     );
                 }
                 Pane::Viewer => {
+                    let mut pinned = self.viewer_pin.is_some();
+                    let pin = ui
+                        .checkbox(&mut pinned, "Pin")
+                        .on_hover_text("Keep showing the image of the selected node");
+                    if pin.changed() {
+                        self.viewer_pin = if pinned { self.graph.selected } else { None };
+                    }
                     let targets = self.edit_targets();
                     if let Some(edit) = self.viewer.show(ui, &self.palette, &targets) {
                         self.apply_handle_edit(&edit);

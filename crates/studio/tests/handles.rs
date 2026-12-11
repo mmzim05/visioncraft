@@ -54,7 +54,7 @@ fn dragging_a_handle_changes_the_region_of_the_selected_node() -> Result<(), Box
     assert!(region(harness.state()).is_none());
     // The width handle sits at the right edge of the default region (the picture is shown at
     // about half size here, below the pane's tab bar): drag it 40 points to the right.
-    let handle = eframe::egui::pos2(266.0, 197.0);
+    let handle = eframe::egui::pos2(266.0, 215.0);
     harness.hover_at(handle);
     harness.run();
     harness.drag_at(handle);

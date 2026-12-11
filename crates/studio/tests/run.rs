@@ -382,6 +382,11 @@ fn clicking_a_node_shows_that_nodes_image_and_overlay() -> Result<(), Box<dyn st
     // The Blob node's image comes with the blobs it found.
     common::click_at(&mut harness, common::BLOB_TITLE);
     assert_eq!(harness.state().overlay().len(), blobs);
+    // Pinned, the pane keeps the Blob node's image when the Acquire node is selected.
+    harness.get_by_label("Pin").click();
+    harness.run();
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
+    assert_eq!(harness.state().overlay().len(), blobs);
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

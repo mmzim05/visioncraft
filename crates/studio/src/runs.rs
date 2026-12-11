@@ -206,7 +206,7 @@ impl Studio {
         let Some(local) = self.run.local.clone() else {
             return;
         };
-        let selected = self.behavior.graph.selected;
+        let selected = self.behavior.viewer_pin.or(self.behavior.graph.selected);
         let last = local.last_frame();
         let scan = last.as_ref().map_or(0, |frame| frame.scan);
         if !scan_ended && self.run.shown == (selected, scan) {

@@ -19,6 +19,37 @@ impl Project {
         id
     }
 
+    /// Adds a tag of the type of a node's output, named after the node and the output, and makes
+    /// the node write that output to it. Gives the new tag.
+    ///
+    /// # Errors
+    ///
+    /// The node or the output does not exist, or the output is an image, which a tag cannot hold.
+    pub fn add_tag_for_output(&mut self, node: NodeId, output: &str) -> Result<TagId, EditError> {
+        let output_type = self.output_type(node, output)?;
+        let node_name = self
+            .graph()
+            .nodes
+            .get(&node)
+            .map(|found| found.name.clone())
+            .ok_or_else(|| EditError::Unknown("the node".to_owned()))?;
+        let wanted = format!("{node_name} {output}");
+        let taken = |name: &str| self.job.tags.tags.values().any(|tag| tag.name == name);
+        let mut name = wanted.clone();
+        let mut number = 1;
+        while taken(&name) {
+            number += 1;
+            name = format!("{wanted} {number}");
+        }
+        let tag = self.add_tag(&name, output_type);
+        if let Err(error) = self.set_write(node, output, Some(tag)) {
+            // An output a tag cannot hold (an image): the new tag is taken back.
+            self.job.tags.tags.remove(&tag);
+            return Err(error);
+        }
+        Ok(tag)
+    }
+
     /// Removes a tag, and the writes of nodes, in folders too, that pointed to it.
     pub fn remove_tag(&mut self, id: TagId) {
         self.job.tags.tags.remove(&id);

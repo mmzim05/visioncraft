@@ -494,6 +494,7 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
     ui.separator();
     ui.strong("Write outputs to tags");
     let mut change = None;
+    let mut create = None;
     egui::Grid::new("writes").num_columns(2).show(ui, |ui| {
         for (port_name, port_type) in outputs {
             let label = ui.label(port_name).id;
@@ -513,6 +514,11 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
                     if ui.selectable_label(current.is_none(), "(none)").clicked() {
                         change = Some((port_name.clone(), None));
                     }
+                    if ui.button("New tag of this type").clicked() {
+                        create = Some(port_name.clone());
+                        ui.close();
+                    }
+                    ui.separator();
                     for tag in project.job.tags.tags.values() {
                         if tag.data_type.port_type(&project.job.types).as_ref() == Ok(port_type)
                             && ui
@@ -527,6 +533,13 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
             ui.end_row();
         }
     });
+    if let Some(output) = create {
+        note(
+            ui,
+            "writes",
+            project.add_tag_for_output(id, &output).map(|_| ()),
+        );
+    }
     if let Some((output, tag)) = change {
         note(ui, "writes", project.set_write(id, &output, tag));
     }

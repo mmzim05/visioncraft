@@ -415,3 +415,34 @@ fn the_film_strip_shows_the_test_pictures_of_the_selected_acquire_node()
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn an_output_offers_a_new_tag_of_its_type() -> Result<(), Box<dyn std::error::Error>> {
+    use eframe::egui::accesskit::Role;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+    harness.run();
+    common::click_at(&mut harness, common::BLOB_TITLE);
+    let tags = harness.state().project().job.tags.tags.len();
+    harness
+        .get_by_role_and_label(Role::ComboBox, "count")
+        .click();
+    harness.run();
+    harness.get_by_label("New tag of this type").click();
+    harness.run();
+    assert_eq!(harness.state().project().job.tags.tags.len(), tags + 1);
+    let written = harness
+        .state()
+        .project()
+        .job
+        .graph
+        .nodes
+        .values()
+        .find(|node| node.name == "Blob")
+        .and_then(|node| node.writes.get("count"))
+        .and_then(|tag| harness.state().project().job.tags.tags.get(tag))
+        .map(|tag| tag.name.clone());
+    assert_eq!(written.as_deref(), Some("Blob count 2"));
+    Ok(())
+}

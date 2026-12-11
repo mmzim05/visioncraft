@@ -302,6 +302,11 @@ impl Studio {
             .show(ui, |ui| {
                 self.tree.ui(&mut self.behavior, ui);
             });
+        // A new test picture on the film strip runs the program at once, so the result follows it.
+        if self.behavior.pick_changed && self.run.pending.is_none() {
+            self.behavior.pick_changed = false;
+            self.run_once(&ui.ctx().clone());
+        }
         self.show_dialog(ui);
         self.show_help_windows(&ui.ctx().clone());
         self.show_preference_windows(&ui.ctx().clone());

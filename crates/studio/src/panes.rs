@@ -105,6 +105,8 @@ pub struct Behavior {
     /// The camera of the Acquire node selected last: the film strip stays on it while the user
     /// works on the parameters of other nodes.
     strip_camera: Option<String>,
+    /// Set when the user picked another test picture: the studio runs once with it.
+    pub(crate) pick_changed: bool,
     /// The node whose image the image pane keeps showing whatever is selected.
     pub viewer_pin: Option<visioncore::NodeId>,
     /// What each key, mouse button and the wheel does.
@@ -153,6 +155,7 @@ impl Behavior {
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
             strip_camera: None,
+            pick_changed: false,
             viewer_pin: None,
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
@@ -443,10 +446,10 @@ impl Behavior {
         };
         match chosen {
             Some(crate::filmstrip::Pick::One(file)) => {
-                self.picked.insert(camera, file);
+                self.pick_changed |= self.picked.insert(camera, file.clone()) != Some(file);
             }
             Some(crate::filmstrip::Pick::All) => {
-                self.picked.remove(&camera);
+                self.pick_changed |= self.picked.remove(&camera).is_some();
             }
             None => {}
         }

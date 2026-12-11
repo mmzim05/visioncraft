@@ -478,6 +478,45 @@ fn the_film_strip_stays_on_the_pictures_while_another_node_is_selected()
 }
 
 #[test]
+fn picking_a_picture_on_the_film_strip_runs_the_program_with_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("film-strip-pick")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    assert_eq!(last_scan(harness.state()), 1);
+    // The thumbnails are made on a thread: wait until the strip has the picture.
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The first picture of the strip is under the Image pane, at the left.
+    common::click_at(&mut harness, eframe::egui::pos2(330.0, 500.0));
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The camera was opened again on the one picture, so the scan count starts over: the log
+    // tells that a second scan ran.
+    let scans = harness
+        .state()
+        .log()
+        .iter()
+        .filter(|line| line.starts_with("Scan "))
+        .count();
+    assert_eq!(scans, 2, "{:?}", harness.state().log());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
 fn an_output_offers_a_new_tag_of_its_type() -> Result<(), Box<dyn std::error::Error>> {
     use eframe::egui::accesskit::Role;
     let mut harness = Harness::builder()

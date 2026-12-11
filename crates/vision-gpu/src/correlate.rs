@@ -2,15 +2,14 @@
 //! scoring done by compute shaders.
 
 use parking_lot::Mutex;
-use std::collections::HashMap;
 
 use image::GrayImage;
-use rayon::prelude::*;
 use vision_toolkit::{
     PoseMatch, PoseScorer, PoseSearch, PosedTemplate, Request, correlation_thresholds,
     correlation_top_level, posed_extent, posed_template,
 };
 
+use crate::poses::{self, PoseKernels};
 use crate::pyramid::{Level, Pyramid};
 use crate::{Gpu, GpuError, GpuImage};
 
@@ -147,10 +146,6 @@ struct Packed {
 }
 
 impl GpuCorrelator<'_> {
-    fn level(&self, level: usize) -> Level {
-        self.pyramid.levels[level]
-    }
-
     fn fail(&self, error: GpuError) {
         let mut slot = self.error.lock();
         slot.get_or_insert(error);
@@ -187,111 +182,62 @@ impl GpuCorrelator<'_> {
         ])
         .to_vec()
     }
+}
 
-    /// Splits `templates` into groups that fit the budget: the end index of each group.
-    fn chunks(templates: &[PosedTemplate]) -> Vec<std::ops::Range<usize>> {
-        let mut ranges = Vec::new();
-        let (mut start, mut bytes) = (0, 0_u64);
-        for (index, template) in templates.iter().enumerate() {
-            let size = (template.centered.len() + template.weight.len()) as u64 * 4;
-            if index > start && bytes + size > TEMPLATE_BUDGET {
-                ranges.push(start..index);
-                (start, bytes) = (index, 0);
-            }
-            bytes += size;
-        }
-        if start < templates.len() {
-            ranges.push(start..templates.len());
-        }
-        ranges
+impl PoseKernels for GpuCorrelator<'_> {
+    type Pose = PosedTemplate;
+    const BUDGET: u64 = TEMPLATE_BUDGET;
+
+    fn gpu(&self) -> &Gpu {
+        self.gpu
     }
 
-    fn try_scan(&self, level: usize, poses: &[(f64, f64)]) -> Result<Vec<(f32, u32)>, GpuError> {
-        let info = self.level(level);
-        let cells = (info.width * info.height) as usize;
-        let templates: Vec<PosedTemplate> = poses
-            .par_iter()
-            .map(|&(angle, scale)| posed_template(&self.template, angle, scale, level))
-            .collect();
-        let mut best = vec![(-1.0_f32, 0_u32); cells];
-        for range in Self::chunks(&templates) {
-            let packed = self.pack(&templates[range.clone()]);
-            let out = self.gpu.storage(cells as u64 * 8);
-            self.gpu.run(
-                "zncc_scan",
-                &[&self.pyramid.buffer, &packed.data, &packed.meta, &out],
-                &self.params(info, packed.count),
-                cells as u64,
-            );
-            let floats = self.gpu.read_floats(&out, cells as u64 * 2)?;
-            for (slot, pair) in best.iter_mut().zip(floats.as_chunks::<2>().0.iter()) {
-                if pair[0] > slot.0 {
-                    *slot = (pair[0], range.start as u32 + pair[1] as u32);
-                }
-            }
-        }
-        Ok(best)
+    fn level(&self, level: usize) -> Level {
+        self.pyramid.levels[level]
     }
 
-    fn try_score(&self, level: usize, requests: &[Request]) -> Result<Vec<f64>, GpuError> {
-        let info = self.level(level);
-        let mut group_of: HashMap<(u64, u64), usize> = HashMap::new();
-        let mut distinct: Vec<(f64, f64)> = Vec::new();
-        let groups: Vec<usize> = requests
-            .iter()
-            .map(|request| {
-                *group_of
-                    .entry((request.angle.to_bits(), request.scale.to_bits()))
-                    .or_insert_with(|| {
-                        distinct.push((request.angle, request.scale));
-                        distinct.len() - 1
-                    })
-            })
-            .collect();
-        let templates: Vec<PosedTemplate> = distinct
-            .par_iter()
-            .map(|&(angle, scale)| posed_template(&self.template, angle, scale, level))
-            .collect();
-        let mut scores = vec![f64::NEG_INFINITY; requests.len()];
-        for range in Self::chunks(&templates) {
-            let packed = self.pack(&templates[range.clone()]);
-            let mut owners: Vec<usize> = Vec::new();
-            let mut words: Vec<i32> = Vec::new();
-            for (index, (request, &group)) in requests.iter().zip(&groups).enumerate() {
-                if range.contains(&group) {
-                    owners.push(index);
-                    words.extend([
-                        (group - range.start) as i32,
-                        i32::try_from(request.left).unwrap_or(i32::MIN),
-                        i32::try_from(request.top).unwrap_or(i32::MIN),
-                    ]);
-                }
-            }
-            if owners.is_empty() {
-                continue;
-            }
-            let wanted = self.gpu.storage_from(bytemuck::cast_slice(&words));
-            let out = self.gpu.storage(owners.len() as u64 * 4);
-            self.gpu.run(
-                "zncc_score",
-                &[
-                    &self.pyramid.buffer,
-                    &packed.data,
-                    &packed.meta,
-                    &wanted,
-                    &out,
-                ],
-                &self.params(info, owners.len() as u32),
-                owners.len() as u64,
-            );
-            let floats = self.gpu.read_floats(&out, owners.len() as u64)?;
-            for (owner, value) in owners.iter().zip(floats) {
-                if value > -1.0e29 {
-                    scores[*owner] = f64::from(value);
-                }
-            }
-        }
-        Ok(scores)
+    fn make(&self, level: usize, angle: f64, scale: f64) -> PosedTemplate {
+        posed_template(&self.template, angle, scale, level)
+    }
+
+    fn bytes(pose: &PosedTemplate) -> u64 {
+        (pose.centered.len() + pose.weight.len()) as u64 * 4
+    }
+
+    fn run_scan(&self, info: Level, group: &[PosedTemplate], _: f32, cells: u64) -> wgpu::Buffer {
+        let packed = self.pack(group);
+        let out = self.gpu.storage(cells * 8);
+        self.gpu.run(
+            "zncc_scan",
+            &[&self.pyramid.buffer, &packed.data, &packed.meta, &out],
+            &self.params(info, packed.count),
+            cells,
+        );
+        out
+    }
+
+    fn run_score(
+        &self,
+        info: Level,
+        group: &[PosedTemplate],
+        wanted: &wgpu::Buffer,
+        places: u32,
+    ) -> wgpu::Buffer {
+        let packed = self.pack(group);
+        let out = self.gpu.storage(u64::from(places) * 4);
+        self.gpu.run(
+            "zncc_score",
+            &[
+                &self.pyramid.buffer,
+                &packed.data,
+                &packed.meta,
+                wanted,
+                &out,
+            ],
+            &self.params(info, places),
+            u64::from(places),
+        );
+        out
     }
 }
 
@@ -314,7 +260,7 @@ impl PoseScorer for GpuCorrelator<'_> {
     }
 
     fn scan(&self, level: usize, poses: &[(f64, f64)], _threshold: f32) -> Vec<(f32, u32)> {
-        self.try_scan(level, poses).unwrap_or_else(|error| {
+        poses::scan(self, level, poses, 0.0).unwrap_or_else(|error| {
             self.fail(error);
             let (w, h) = self.image_size(level);
             vec![(-1.0, 0); w * h]
@@ -322,7 +268,7 @@ impl PoseScorer for GpuCorrelator<'_> {
     }
 
     fn score(&self, level: usize, requests: &[Request]) -> Vec<f64> {
-        self.try_score(level, requests).unwrap_or_else(|error| {
+        poses::score(self, level, requests).unwrap_or_else(|error| {
             self.fail(error);
             vec![f64::NEG_INFINITY; requests.len()]
         })

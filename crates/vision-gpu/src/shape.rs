@@ -2,15 +2,14 @@
 //! gradients and the scoring done by compute shaders.
 
 use parking_lot::Mutex;
-use std::collections::HashMap;
 
 use image::GrayImage;
-use rayon::prelude::*;
 use vision_toolkit::{
     ModelPoint, PoseMatch, PoseScorer, PoseSearch, Request, Sense, ShapeMatch, ShapeSearch,
     model_radius, place_model, shape_coarse_threshold, shape_models,
 };
 
+use crate::poses::{self, PoseKernels};
 use crate::pyramid::{Level, Pyramid};
 use crate::{Gpu, GpuError, GpuImage};
 
@@ -160,21 +159,9 @@ struct Packed {
 }
 
 impl GpuShaper<'_> {
-    fn level(&self, level: usize) -> Level {
-        self.pyramid.levels[level]
-    }
-
     fn fail(&self, error: GpuError) {
         let mut slot = self.error.lock();
         slot.get_or_insert(error);
-    }
-
-    /// Places the model of `level` for every pose, in parallel, then packs them.
-    fn place_all(&self, level: usize, poses: &[(f64, f64)]) -> Vec<Vec<[f32; 4]>> {
-        poses
-            .par_iter()
-            .map(|&(angle, scale)| place_model(&self.models[level], angle, scale))
-            .collect()
     }
 
     fn pack(&self, placed: &[Vec<[f32; 4]>]) -> Packed {
@@ -189,116 +176,69 @@ impl GpuShaper<'_> {
             table: self.gpu.storage_from(bytemuck::cast_slice(&table)),
         }
     }
+}
 
-    fn chunks(placed: &[Vec<[f32; 4]>]) -> Vec<std::ops::Range<usize>> {
-        let mut ranges = Vec::new();
-        let (mut start, mut bytes) = (0, 0_u64);
-        for (index, pose) in placed.iter().enumerate() {
-            let size = pose.len() as u64 * 16;
-            if index > start && bytes + size > POINT_BUDGET {
-                ranges.push(start..index);
-                (start, bytes) = (index, 0);
-            }
-            bytes += size;
-        }
-        if start < placed.len() {
-            ranges.push(start..placed.len());
-        }
-        ranges
+impl PoseKernels for GpuShaper<'_> {
+    type Pose = Vec<[f32; 4]>;
+    const BUDGET: u64 = POINT_BUDGET;
+
+    fn gpu(&self) -> &Gpu {
+        self.gpu
     }
 
-    fn try_scan(
+    fn level(&self, level: usize) -> Level {
+        self.pyramid.levels[level]
+    }
+
+    fn make(&self, level: usize, angle: f64, scale: f64) -> Vec<[f32; 4]> {
+        place_model(&self.models[level], angle, scale)
+    }
+
+    fn bytes(pose: &Vec<[f32; 4]>) -> u64 {
+        pose.len() as u64 * 16
+    }
+
+    fn run_scan(
         &self,
-        level: usize,
-        poses: &[(f64, f64)],
+        info: Level,
+        group: &[Vec<[f32; 4]>],
         threshold: f32,
-    ) -> Result<Vec<(f32, u32)>, GpuError> {
-        let info = self.level(level);
-        let cells = (info.width * info.height) as usize;
-        let placed = self.place_all(level, poses);
-        let mut best = vec![(-1.0_f32, 0_u32); cells];
-        for range in Self::chunks(&placed) {
-            let packed = self.pack(&placed[range.clone()]);
-            let out = self.gpu.storage(cells as u64 * 8);
-            self.gpu.run(
-                "shape_scan",
-                &[&self.units, &packed.points, &packed.table, &out],
-                bytemuck::cast_slice(&[
-                    info.offset,
-                    info.width,
-                    info.height,
-                    range.len() as u32,
-                    threshold.to_bits(),
-                    self.either,
-                ]),
-                cells as u64,
-            );
-            let floats = self.gpu.read_floats(&out, cells as u64 * 2)?;
-            for (slot, pair) in best.iter_mut().zip(floats.as_chunks::<2>().0.iter()) {
-                if pair[0] > slot.0 {
-                    *slot = (pair[0], range.start as u32 + pair[1] as u32);
-                }
-            }
-        }
-        Ok(best)
+        cells: u64,
+    ) -> wgpu::Buffer {
+        let packed = self.pack(group);
+        let out = self.gpu.storage(cells * 8);
+        self.gpu.run(
+            "shape_scan",
+            &[&self.units, &packed.points, &packed.table, &out],
+            bytemuck::cast_slice(&[
+                info.offset,
+                info.width,
+                info.height,
+                group.len() as u32,
+                threshold.to_bits(),
+                self.either,
+            ]),
+            cells,
+        );
+        out
     }
 
-    fn try_score(&self, level: usize, requests: &[Request]) -> Result<Vec<f64>, GpuError> {
-        let info = self.level(level);
-        let mut group_of: HashMap<(u64, u64), usize> = HashMap::new();
-        let mut distinct: Vec<(f64, f64)> = Vec::new();
-        let groups: Vec<usize> = requests
-            .iter()
-            .map(|request| {
-                *group_of
-                    .entry((request.angle.to_bits(), request.scale.to_bits()))
-                    .or_insert_with(|| {
-                        distinct.push((request.angle, request.scale));
-                        distinct.len() - 1
-                    })
-            })
-            .collect();
-        let placed = self.place_all(level, &distinct);
-        let mut scores = vec![f64::NEG_INFINITY; requests.len()];
-        for range in Self::chunks(&placed) {
-            let packed = self.pack(&placed[range.clone()]);
-            let mut owners: Vec<usize> = Vec::new();
-            let mut words: Vec<i32> = Vec::new();
-            for (index, (request, &group)) in requests.iter().zip(&groups).enumerate() {
-                if range.contains(&group) {
-                    owners.push(index);
-                    words.extend([
-                        (group - range.start) as i32,
-                        i32::try_from(request.left).unwrap_or(i32::MIN),
-                        i32::try_from(request.top).unwrap_or(i32::MIN),
-                    ]);
-                }
-            }
-            if owners.is_empty() {
-                continue;
-            }
-            let wanted = self.gpu.storage_from(bytemuck::cast_slice(&words));
-            let out = self.gpu.storage(owners.len() as u64 * 4);
-            self.gpu.run(
-                "shape_score",
-                &[&self.units, &packed.points, &packed.table, &wanted, &out],
-                bytemuck::cast_slice(&[
-                    info.offset,
-                    info.width,
-                    info.height,
-                    owners.len() as u32,
-                    self.either,
-                ]),
-                owners.len() as u64,
-            );
-            let floats = self.gpu.read_floats(&out, owners.len() as u64)?;
-            for (owner, value) in owners.iter().zip(floats) {
-                if value > -1.0e29 {
-                    scores[*owner] = f64::from(value);
-                }
-            }
-        }
-        Ok(scores)
+    fn run_score(
+        &self,
+        info: Level,
+        group: &[Vec<[f32; 4]>],
+        wanted: &wgpu::Buffer,
+        places: u32,
+    ) -> wgpu::Buffer {
+        let packed = self.pack(group);
+        let out = self.gpu.storage(u64::from(places) * 4);
+        self.gpu.run(
+            "shape_score",
+            &[&self.units, &packed.points, &packed.table, wanted, &out],
+            bytemuck::cast_slice(&[info.offset, info.width, info.height, places, self.either]),
+            u64::from(places),
+        );
+        out
     }
 }
 
@@ -321,16 +261,15 @@ impl PoseScorer for GpuShaper<'_> {
     }
 
     fn scan(&self, level: usize, poses: &[(f64, f64)], threshold: f32) -> Vec<(f32, u32)> {
-        self.try_scan(level, poses, threshold)
-            .unwrap_or_else(|error| {
-                self.fail(error);
-                let (w, h) = self.image_size(level);
-                vec![(-1.0, 0); w * h]
-            })
+        poses::scan(self, level, poses, threshold).unwrap_or_else(|error| {
+            self.fail(error);
+            let (w, h) = self.image_size(level);
+            vec![(-1.0, 0); w * h]
+        })
     }
 
     fn score(&self, level: usize, requests: &[Request]) -> Vec<f64> {
-        self.try_score(level, requests).unwrap_or_else(|error| {
+        poses::score(self, level, requests).unwrap_or_else(|error| {
             self.fail(error);
             vec![f64::NEG_INFINITY; requests.len()]
         })

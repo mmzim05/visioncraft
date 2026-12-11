@@ -17,6 +17,7 @@ mod error;
 mod filters;
 mod image;
 mod kernels;
+mod poses;
 mod profile;
 mod pyramid;
 mod resize;

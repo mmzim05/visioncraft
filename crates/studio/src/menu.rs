@@ -175,7 +175,7 @@ impl Command {
             Control::Undo => Some(Self::Undo),
             Control::Redo | Control::RedoAlternative => Some(Self::Redo),
             Control::Save => Some(Self::Save),
-            Control::PanNodes | Control::ZoomNodes => None,
+            Control::PanNodes | Control::ZoomNodes | Control::PanImage | Control::ZoomImage => None,
         }
     }
 }

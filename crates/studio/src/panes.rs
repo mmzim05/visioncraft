@@ -591,7 +591,10 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         self.viewer_pin = if pinned { self.graph.selected } else { None };
                     }
                     let targets = self.edit_targets();
-                    if let Some(edit) = self.viewer.show(ui, &self.palette, &targets) {
+                    if let Some(edit) =
+                        self.viewer
+                            .show(ui, &self.palette, &targets, &self.controls)
+                    {
                         self.apply_handle_edit(&edit);
                     }
                 }

@@ -137,10 +137,10 @@ impl Studio {
         } else {
             ui.label(binding.label());
         }
-        if control == Control::ZoomNodes {
+        if matches!(control, Control::ZoomNodes | Control::ZoomImage) {
             let mut ctrl = matches!(binding, Binding::Wheel { ctrl: true });
             let before = ctrl;
-            egui::ComboBox::new("zoom wheel", "turned")
+            egui::ComboBox::new(("zoom wheel", control), "turned")
                 .selected_text(if ctrl { "Ctrl + wheel" } else { "Wheel" })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut ctrl, false, "Wheel");

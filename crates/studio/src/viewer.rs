@@ -133,6 +133,7 @@ impl ImageViewer {
         ui: &mut Ui,
         palette: &Palette,
         targets: &[Target],
+        controls: &crate::Controls,
     ) -> Option<HandleEdit> {
         let Some(texture) = &self.texture else {
             ui.colored_label(palette.muted, "Run the program to see its image here.");
@@ -143,13 +144,17 @@ impl ImageViewer {
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let (width, height) = (self.size.0 as f32, self.size.1 as f32);
         let fit = (area.width() / width).min(area.height() / height).max(0.01);
-        if response.hovered() {
-            let wheel = ui.input(|input| input.smooth_scroll_delta.y);
-            if wheel != 0.0
-                && let Some(cursor) = response.hover_pos()
-            {
-                self.view
-                    .zoom_about(cursor - area.center(), (wheel * 0.004).exp());
+        if response.hovered()
+            && let Some(cursor) = response.hover_pos()
+        {
+            // Ctrl and the wheel is a zoom for egui, which takes it out of the scroll.
+            let factor = if controls.image_zoom_needs_ctrl() {
+                ui.input(|input| input.zoom_delta())
+            } else {
+                (ui.input(|input| input.smooth_scroll_delta.y) * 0.004).exp()
+            };
+            if (factor - 1.0).abs() > f32::EPSILON {
+                self.view.zoom_about(cursor - area.center(), factor);
             }
         }
         let scale = fit * self.view.zoom;
@@ -186,8 +191,11 @@ impl ImageViewer {
                     });
                 }
                 (Some(_), _) => {}
-                (None, _) => self.view.pan += response.drag_delta(),
+                (None, _) => {}
             }
+        }
+        if response.dragged_by(controls.image_pan_button().as_pointer()) && self.grab.is_none() {
+            self.view.pan += response.drag_delta();
         }
         if response.drag_stopped() {
             self.grab = None;

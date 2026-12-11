@@ -7,7 +7,9 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 /// Something the user can do with the keyboard, the mouse or the wheel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, std::hash::Hash, Serialize, Deserialize,
+)]
 pub enum Control {
     /// Takes back the last change.
     Undo,
@@ -21,6 +23,21 @@ pub enum Control {
     PanNodes,
     /// Turn the wheel to zoom the node editor.
     ZoomNodes,
+    /// Drag with this mouse button to move the picture in the image pane.
+    PanImage,
+    /// Turn the wheel to zoom the picture in the image pane.
+    ZoomImage,
+}
+
+/// Where a control works. Two controls that work in the same place may not share a binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// Everywhere in the window.
+    Window,
+    /// The node editor.
+    NodeEditor,
+    /// The image pane.
+    Image,
 }
 
 /// A mouse button.
@@ -193,14 +210,29 @@ impl Binding {
 
 impl Control {
     /// Every control, in the order the Preferences page lists them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Undo,
         Self::Redo,
         Self::RedoAlternative,
         Self::Save,
         Self::PanNodes,
         Self::ZoomNodes,
+        Self::PanImage,
+        Self::ZoomImage,
     ];
+
+    const fn place(self) -> Place {
+        match self {
+            Self::Undo | Self::Redo | Self::RedoAlternative | Self::Save => Place::Window,
+            Self::PanNodes | Self::ZoomNodes => Place::NodeEditor,
+            Self::PanImage | Self::ZoomImage => Place::Image,
+        }
+    }
+
+    /// Whether the control is a drag with a mouse button.
+    const fn is_drag(self) -> bool {
+        matches!(self, Self::PanNodes | Self::PanImage)
+    }
 
     /// What the control does, for the Preferences page.
     #[must_use]
@@ -212,6 +244,8 @@ impl Control {
             Self::Save => "Save the project",
             Self::PanNodes => "Move the view of the node editor",
             Self::ZoomNodes => "Zoom the node editor",
+            Self::PanImage => "Move the picture in the image pane",
+            Self::ZoomImage => "Zoom the picture in the image pane",
         }
     }
 
@@ -223,8 +257,8 @@ impl Control {
             Self::Redo => Binding::Key(Chord::new(true, true, egui::Key::Z)),
             Self::RedoAlternative => Binding::Key(Chord::new(true, false, egui::Key::Y)),
             Self::Save => Binding::Key(Chord::new(true, false, egui::Key::S)),
-            Self::PanNodes => Binding::Drag(Button::Middle),
-            Self::ZoomNodes => Binding::Wheel { ctrl: false },
+            Self::PanNodes | Self::PanImage => Binding::Drag(Button::Middle),
+            Self::ZoomNodes | Self::ZoomImage => Binding::Wheel { ctrl: false },
         }
     }
 
@@ -261,19 +295,20 @@ impl Controls {
     ///
     /// The binding is not of the control's kind, or another control uses it.
     pub fn set(&mut self, control: Control, binding: Binding) -> Result<(), String> {
-        let fits = match (&binding, control.is_key()) {
-            (Binding::Key(_), true) => true,
-            (Binding::Drag(_), false) => control == Control::PanNodes,
-            (Binding::Wheel { .. }, false) => control == Control::ZoomNodes,
-            _ => false,
+        let fits = match &binding {
+            Binding::Key(_) => control.is_key(),
+            Binding::Drag(_) => control.is_drag(),
+            Binding::Wheel { .. } => !control.is_key() && !control.is_drag(),
         };
         if !fits {
             return Err(format!("{} cannot be set to that", control.label()));
         }
-        if let Some(other) = Control::ALL
-            .into_iter()
-            .find(|other| *other != control && self.binding(*other) == binding)
-        {
+        if let Some(other) = Control::ALL.into_iter().find(|other| {
+            let near = other.place() == control.place()
+                || other.place() == Place::Window
+                || control.place() == Place::Window;
+            *other != control && near && self.binding(*other) == binding
+        }) {
             return Err(format!("{} already uses it", other.label()));
         }
         if binding == control.default_binding() {
@@ -325,6 +360,24 @@ impl Controls {
     pub fn wheel_zooms(&self) -> bool {
         !matches!(
             self.binding(Control::ZoomNodes),
+            Binding::Wheel { ctrl: true }
+        )
+    }
+
+    /// The mouse button that moves the picture of the image pane.
+    #[must_use]
+    pub fn image_pan_button(&self) -> Button {
+        match self.binding(Control::PanImage) {
+            Binding::Drag(button) => button,
+            _ => Button::Middle,
+        }
+    }
+
+    /// Whether the wheel needs Ctrl to zoom the picture of the image pane.
+    #[must_use]
+    pub fn image_zoom_needs_ctrl(&self) -> bool {
+        matches!(
+            self.binding(Control::ZoomImage),
             Binding::Wheel { ctrl: true }
         )
     }
@@ -392,6 +445,24 @@ mod tests {
         assert_eq!(controls.pan_button(), Button::Middle);
         controls.reset_all();
         assert_eq!(controls, Controls::default());
+        Ok(())
+    }
+
+    #[test]
+    fn controls_of_different_places_may_share_a_binding_but_not_with_a_key() -> Result<(), String> {
+        let mut controls = Controls::default();
+        // Both panes pan with the middle button by default.
+        assert_eq!(controls.image_pan_button(), Button::Middle);
+        assert_eq!(controls.pan_button(), Button::Middle);
+        controls.set(Control::PanImage, Binding::Drag(Button::Secondary))?;
+        controls.set(Control::PanNodes, Binding::Drag(Button::Secondary))?;
+        // Two controls of one place may not.
+        controls.set(Control::PanImage, Binding::Drag(Button::Primary))?;
+        assert_eq!(controls.image_pan_button(), Button::Primary);
+        assert!(!controls.image_zoom_needs_ctrl());
+        controls.set(Control::ZoomImage, Binding::Wheel { ctrl: true })?;
+        assert!(controls.image_zoom_needs_ctrl());
+        assert!(controls.wheel_zooms());
         Ok(())
     }
 

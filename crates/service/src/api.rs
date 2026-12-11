@@ -85,11 +85,12 @@ impl From<RuntimeError> for ApiError {
     fn from(error: RuntimeError) -> Self {
         let status = match error {
             RuntimeError::NoProgram | RuntimeError::Deactivated => StatusCode::CONFLICT,
-            RuntimeError::Program(_) | RuntimeError::Tag(_) | RuntimeError::Kernels(_) => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            RuntimeError::Program(_)
+            | RuntimeError::NoSuchProgram(_)
+            | RuntimeError::Tag(_)
+            | RuntimeError::Kernels(_) => StatusCode::UNPROCESSABLE_ENTITY,
             RuntimeError::Package(_) => StatusCode::BAD_REQUEST,
-            RuntimeError::Stopped => StatusCode::INTERNAL_SERVER_ERROR,
+            RuntimeError::Stopped | RuntimeError::Thread(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         Self(status, error.to_string())
     }

@@ -102,11 +102,14 @@ pub enum RuntimeError {
     #[error("package store: {0}")]
     Package(#[from] package::PackageError),
     /// The program in the package has problems and was not started.
-    #[error("the program has problems: {0}")]
-    Program(String),
+    #[error("the program has problems: {}", problem_text(.0))]
+    Program(Vec<visioncore::Problem>),
+    /// No program in the store has this name.
+    #[error("the runtime has no program named '{0}'")]
+    NoSuchProgram(String),
     /// The kernels of the package could not be made ready.
     #[error("GPU kernels: {0}")]
-    Kernels(String),
+    Kernels(#[from] vision_gpu::GpuError),
     /// No program is active.
     #[error("no program is active")]
     NoProgram,
@@ -115,10 +118,22 @@ pub enum RuntimeError {
     Deactivated,
     /// A tag write was refused.
     #[error("tag: {0}")]
-    Tag(String),
+    Tag(#[from] visioncore::StoreError),
+    /// The scan thread could not be started.
+    #[error("cannot start the scan thread: {0}")]
+    Thread(#[source] std::io::Error),
     /// The scan thread is gone.
     #[error("the scan thread has stopped")]
     Stopped,
+}
+
+/// The problems of a program in one line, for the error text.
+fn problem_text(problems: &[visioncore::Problem]) -> String {
+    problems
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// What one scan did.
@@ -301,7 +316,7 @@ impl Runtime {
                         &inbox, &tools, &devices, &links, &debugger, &shared, &settings,
                     );
                 })
-                .map_err(|error| RuntimeError::Program(error.to_string()))?
+                .map_err(RuntimeError::Thread)?
         };
         let runtime = Self {
             config,
@@ -390,9 +405,7 @@ impl Runtime {
                 return Ok(id);
             }
         }
-        Err(RuntimeError::Program(format!(
-            "the runtime has no program named '{name}'"
-        )))
+        Err(RuntimeError::NoSuchProgram(name.to_owned()))
     }
 
     /// What the runtime is configured to reach.
@@ -510,16 +523,13 @@ impl Runtime {
         let job = self.store.job(&manifest)?;
         let problems = validate(&job, &self.tools);
         if !problems.is_empty() {
-            let text: Vec<String> = problems.iter().map(|problem| problem.to_string()).collect();
-            return Err(RuntimeError::Program(text.join("; ")));
+            return Err(RuntimeError::Program(problems));
         }
         let mut prepared = false;
         if let (Some(gpu), Some(hash)) = (&self.gpu, manifest.files.get(BUNDLE_PATH)) {
-            let bundle = KernelBundle::from_bytes(&self.store.get(hash)?)
-                .map_err(|error| RuntimeError::Kernels(error.to_string()))?;
+            let bundle = KernelBundle::from_bytes(&self.store.get(hash)?)?;
             gpu.load_kernels(bundle);
-            gpu.prepare()
-                .map_err(|error| RuntimeError::Kernels(error.to_string()))?;
+            gpu.prepare()?;
             prepared = true;
         }
         let (done, wait) = mpsc::channel();
@@ -798,7 +808,7 @@ fn write_tag(
     let was_high = matches!(tags.get(&id), Some(Value::Bool(true)));
     let result = tags
         .set(&job.tags, &job.types, id, value)
-        .map_err(|error| RuntimeError::Tag(error.to_string()));
+        .map_err(RuntimeError::from);
     let rose = result.is_ok()
         && !was_high
         && matches!(tags.get(&id), Some(Value::Bool(true)))

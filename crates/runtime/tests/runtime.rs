@@ -690,7 +690,7 @@ fn a_program_name_written_to_program_request_switches_the_program() -> TestResul
     assert_eq!(runtime.active_program(), Some(second_id));
     // A name nobody deployed is an error, and the program keeps running.
     let refused = runtime.set_tag(system::PROGRAM_REQUEST, Value::Text("nope".to_owned()));
-    assert!(matches!(refused, Err(RuntimeError::Program(message)) if message.contains("'nope'")));
+    assert!(matches!(refused, Err(RuntimeError::NoSuchProgram(name)) if name == "nope"));
     assert_eq!(runtime.active_program(), Some(second_id));
     // An empty request means nothing.
     runtime.set_tag(system::PROGRAM_REQUEST, Value::Text(String::new()))?;

@@ -330,13 +330,14 @@ first, and it must be very fast.
   to start, with the credit each palette's upstream license requires. VisionCraft
   also ships its own default pair, a blue dark theme and a blue light theme.
   The studio does not follow or sync with the Omarchy theme in use (decided by the user,
-  2026-12-10): picking an installed Omarchy theme copies its palette into the studio's themes
-  folder once, and the studio reads only its own copy after that. Shipping every Omarchy palette
-  with the studio (credits included) is still open (see issue #100).
+  2026-12-10). The 24 Omarchy palettes are embedded in the studio (`crates/studio/themes`, with
+  `LICENSE` and `CREDITS.md`; decided by the user, 2026-12-11) and listed in Edit > Preferences. A
+  theme file in the user's themes folder wins over a built-in one of the same name. An Omarchy
+  theme installed on the PC that the studio does not have is copied in once when picked.
 - **Controls:** every key, mouse button and wheel action is one entry of a table
   (`crates/studio/src/controls.rs`) that the user changes on the Edit > Preferences page and the
   studio saves next to its other settings. Defaults: the scroll wheel zooms the node editor and
-  the middle button pans it. Edit > Settings holds the studio-wide choices (the theme).
+  the middle button pans it. The theme is chosen there too (a theme is a preference); Edit > Settings shows where the studio keeps its files.
 - **Node editor background:** plain, a grid or points (Edit > Preferences, saved in `editor.json`),
   with optional snapping: a moved node lands on the nearest crossing. egui-snarl has no dots, so
   the vendored copy has a `Points` pattern.

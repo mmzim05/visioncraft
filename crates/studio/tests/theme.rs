@@ -107,3 +107,21 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+#[test]
+fn every_omarchy_theme_ships_with_the_studio_and_works_without_any_folder() {
+    let mut studio = Studio::new();
+    let themes = studio.themes();
+    assert_eq!(themes.len(), 24);
+    for name in ["catppuccin", "nord", "tokyo-night", "white"] {
+        assert!(themes.contains(&name.to_owned()), "{name}");
+    }
+    // Every one of them is a palette the studio can use.
+    for name in &themes {
+        assert_eq!(studio.use_saved_theme(name), Ok(()), "{name}");
+    }
+    assert_eq!(studio.use_saved_theme("nord"), Ok(()));
+    assert_eq!(studio.palette().accent, Color32::from_rgb(0x81, 0xa1, 0xc1));
+    assert_eq!(studio.palette().mode, Mode::Dark);
+    assert!(studio.use_saved_theme("no-such-theme").is_err());
+}

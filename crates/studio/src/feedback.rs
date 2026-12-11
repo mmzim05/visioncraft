@@ -196,6 +196,7 @@ impl Studio {
                     ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
                     ui.label("Build machine vision programs from tools on a canvas.");
                     ui.label("AGPL-3.0. The tool and driver interfaces are Apache-2.0.");
+                    ui.label("Theme palettes: Omarchy (MIT license).");
                     ui.hyperlink_to("Source code and issues", ISSUES_URL);
                 });
             self.chrome.about_open = open;

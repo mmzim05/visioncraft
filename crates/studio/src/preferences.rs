@@ -69,11 +69,15 @@ impl Studio {
         if ui.button("VisionCraft light").clicked() {
             chosen = Some(Command::LightTheme);
         }
-        for name in self.saved_themes() {
-            if ui.button(&name).clicked() {
-                chosen = Some(Command::UseTheme(name));
-            }
-        }
+        egui::ComboBox::from_label("Other themes")
+            .selected_text("Choose one")
+            .show_ui(ui, |ui| {
+                for name in self.themes() {
+                    if ui.selectable_label(false, &name).clicked() {
+                        chosen = Some(Command::UseTheme(name));
+                    }
+                }
+            });
         let omarchy = self.omarchy_themes();
         if !omarchy.is_empty() {
             ui.menu_button("Add an Omarchy theme", |ui| {
@@ -85,7 +89,10 @@ impl Studio {
                 }
             });
         }
-        ui.weak("A theme added from Omarchy is copied once; the studio does not follow Omarchy.");
+        ui.weak(
+            "The Omarchy themes ship with the studio (credits in crates/studio/themes/CREDITS.md). \
+             The studio does not follow the theme Omarchy shows.",
+        );
         chosen
     }
 

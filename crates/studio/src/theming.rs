@@ -1,8 +1,9 @@
 //! Colors and the themes the user can pick.
 //!
-//! A theme is an Omarchy `colors.toml` palette. The studio keeps its own copy of every theme the
-//! user picked in a folder next to the remembered choice, so it never reads Omarchy's files again
-//! and does not follow what Omarchy shows.
+//! A theme is an Omarchy `colors.toml` palette. The Omarchy themes ship inside the studio. A theme
+//! the user adds (a file in the themes folder, or an installed Omarchy theme the studio does not
+//! have) is copied into a folder next to the remembered choice, so the studio never reads Omarchy's
+//! files again and does not follow what Omarchy shows.
 
 use super::*;
 
@@ -61,12 +62,25 @@ impl Studio {
         names
     }
 
-    /// The Omarchy themes installed on this PC, by name, to pick from.
+    /// Every theme the user can pick besides the two of VisionCraft: the built-in ones and the
+    /// ones in the studio's folder, by name.
+    #[must_use]
+    pub fn themes(&self) -> Vec<String> {
+        let mut names: Vec<String> = builtin_themes::names().map(str::to_owned).collect();
+        names.extend(self.saved_themes());
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The Omarchy themes installed on this PC that the studio does not have yet, by name.
     #[must_use]
     pub fn omarchy_themes(&self) -> Vec<String> {
+        let known = self.themes();
         let mut found: Vec<String> = find_omarchy_themes(&omarchy_theme_dirs())
             .into_iter()
             .map(|(name, _)| name)
+            .filter(|name| !known.contains(name))
             .collect();
         found.sort();
         found.dedup();
@@ -79,12 +93,16 @@ impl Studio {
     ///
     /// The theme is not in the folder, or its file is not a palette.
     pub fn use_saved_theme(&mut self, name: &str) -> Result<(), String> {
-        let dir = self.themes_dir().ok_or("the studio has no themes folder")?;
         if !Workspaces::valid_name(name) {
             return Err(format!("'{name}' is not a theme name"));
         }
-        let text = std::fs::read_to_string(dir.join(format!("{name}.toml")))
-            .map_err(|error| format!("theme {name}: {error}"))?;
+        // A file in the studio's folder wins, so the user can change a built-in theme.
+        let own = self
+            .themes_dir()
+            .and_then(|dir| std::fs::read_to_string(dir.join(format!("{name}.toml"))).ok());
+        let text = own
+            .or_else(|| builtin_themes::find(name).map(str::to_owned))
+            .ok_or_else(|| format!("theme {name}: there is no such theme"))?;
         self.look.palette =
             Palette::from_omarchy(&text).map_err(|error| format!("theme {name}: {error}"))?;
         self.remember_theme(name);

@@ -5,6 +5,7 @@
 //! render it to a picture.
 
 mod accounts_pane;
+mod builtin_themes;
 mod chrome;
 mod controls;
 mod data_types;

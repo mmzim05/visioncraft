@@ -6,14 +6,18 @@
 use eframe::egui;
 
 use crate::menu::Command;
-use crate::{Binding, Button, Chord, Control, Studio};
+use crate::{Background, Binding, Button, Chord, Control, EditorPrefs, Studio};
+
+const CONTROLS_FILE: &str = "controls.json";
+const EDITOR_FILE: &str = "editor.json";
 
 impl Studio {
-    /// Where the controls are saved, once the studio has a settings folder.
+    /// Where the controls and the node editor preferences are saved. They are read now.
     #[must_use]
-    pub fn with_controls_file(mut self, file: std::path::PathBuf) -> Self {
-        self.behavior.controls = crate::Controls::load(&file);
-        self.controls_file = Some(file);
+    pub fn with_settings_dir(mut self, dir: std::path::PathBuf) -> Self {
+        self.behavior.controls = crate::Controls::load(&dir.join(CONTROLS_FILE));
+        self.behavior.editor = crate::settings_file::load(&dir.join(EDITOR_FILE));
+        self.settings_dir = Some(dir);
         self
     }
 
@@ -89,9 +93,14 @@ impl Studio {
                             ui.end_row();
                         }
                     });
+                ui.separator();
+                ui.heading("Node editor");
+                changed |= editor_section(ui, &mut self.behavior.editor);
+                ui.separator();
                 ui.horizontal(|ui| {
                     if ui.button("Reset all").clicked() {
                         self.behavior.controls.reset_all();
+                        self.behavior.editor = EditorPrefs::default();
                         self.chrome.capturing = None;
                         self.chrome.preferences_note.clear();
                         changed = true;
@@ -201,14 +210,40 @@ impl Studio {
     }
 
     fn save_controls(&mut self) {
-        let Some(file) = self.controls_file.clone() else {
+        let Some(dir) = self.settings_dir.clone() else {
             return;
         };
-        if let Err(error) = self.behavior.controls.save(&file) {
+        let saved = crate::settings_file::save(&dir.join(CONTROLS_FILE), &self.behavior.controls)
+            .and_then(|()| {
+                crate::settings_file::save(&dir.join(EDITOR_FILE), &self.behavior.editor)
+            });
+        if let Err(error) = saved {
             self.behavior.log.push(format!(
-                "Cannot save the controls in {}: {error}",
-                file.display()
+                "Cannot save the preferences in {}: {error}",
+                dir.display()
             ));
         }
     }
+}
+
+/// The background and snapping choices. Gives `true` when one changed.
+fn editor_section(ui: &mut egui::Ui, editor: &mut EditorPrefs) -> bool {
+    let before = *editor;
+    egui::ComboBox::new("editor background", "Background")
+        .selected_text(editor.background.label())
+        .show_ui(ui, |ui| {
+            for background in Background::ALL {
+                ui.selectable_value(&mut editor.background, background, background.label());
+            }
+        });
+    ui.checkbox(
+        &mut editor.snap,
+        "Snap nodes to the background when they are moved",
+    );
+    ui.add(
+        egui::Slider::new(&mut editor.spacing, EditorPrefs::SPACING)
+            .text("Spacing")
+            .suffix(" pt"),
+    );
+    *editor != before
 }

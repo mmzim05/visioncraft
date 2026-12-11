@@ -324,6 +324,9 @@ first, and it must be very fast.
   (`crates/studio/src/controls.rs`) that the user changes on the Edit > Preferences page and the
   studio saves next to its other settings. Defaults: the scroll wheel zooms the node editor and
   the middle button pans it. Edit > Settings holds the studio-wide choices (the theme).
+- **Node editor background:** plain, a grid or points (Edit > Preferences, saved in `editor.json`),
+  with optional snapping: a moved node lands on the nearest crossing. egui-snarl has no dots, so
+  the vendored copy has a `Points` pattern.
 - **Node editor:** nodes are added from a searchable palette (right-click or a
   shortcut) and from a dockable tool-list pane. The search is forgiving: it
   tolerates typos and partial words and matches name, category and keywords. Each

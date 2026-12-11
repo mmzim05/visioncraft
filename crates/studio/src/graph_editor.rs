@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Color32, Pos2, Ui};
-use egui_snarl::ui::{PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
+use egui_snarl::ui::{BackgroundPattern, PinInfo, SnarlStyle, SnarlViewer, SnarlWidget};
 use egui_snarl::{InPin, InPinId, NodeId as SnarlId, OutPin, OutPinId, Snarl};
 use tool_api::PortType;
 use visioncore::{Binding, NodeId, NodeKind, NodePosition};
@@ -44,6 +44,9 @@ pub struct GraphEditor {
     /// wire's
     /// ends by pin position, so when pins come or go (in the properties pane) it is built again.
     pins_seen: u64,
+    /// Where each node was after the last snap, and where it would be without the rounding.
+    snap_seen: BTreeMap<SnarlId, egui::Pos2>,
+    snap_free: BTreeMap<SnarlId, egui::Pos2>,
 }
 
 impl GraphEditor {
@@ -58,6 +61,8 @@ impl GraphEditor {
             paused: None,
             remembered: BTreeMap::new(),
             pins_seen: 0,
+            snap_seen: BTreeMap::new(),
+            snap_free: BTreeMap::new(),
         }
     }
 
@@ -68,6 +73,8 @@ impl GraphEditor {
         self.remembered.clone_from(positions);
         self.pins_seen = pins_signature(project);
         self.snarl = Snarl::new();
+        self.snap_seen.clear();
+        self.snap_free.clear();
         let mut placed: BTreeMap<NodeId, SnarlId> = BTreeMap::new();
         let inside = project.scope_pins().is_some();
         let count = project.graph().nodes.len();
@@ -278,6 +285,31 @@ impl GraphEditor {
         }
     }
 
+    /// Puts the nodes that were moved on the crossings of the grid, when snapping is on. A drag
+    /// is followed in `snap_free` without the rounding, so a slow drag still moves the node from
+    /// one crossing to the next.
+    fn snap_nodes(&mut self, editor: &crate::EditorPrefs) {
+        if !editor.snap {
+            self.snap_seen.clear();
+            self.snap_free.clear();
+            return;
+        }
+        let ids: Vec<SnarlId> = self.snarl.node_ids().map(|(id, _)| id).collect();
+        for id in ids {
+            let Some(node) = self.snarl.get_node_info_mut(id) else {
+                continue;
+            };
+            let free = match (self.snap_seen.get(&id), self.snap_free.get(&id)) {
+                (Some(seen), Some(free)) => *free + (node.pos - *seen),
+                _ => node.pos,
+            };
+            let snapped = editor.snapped(free);
+            node.pos = snapped;
+            self.snap_seen.insert(id, snapped);
+            self.snap_free.insert(id, free);
+        }
+    }
+
     /// The node whose frame was clicked or dragged in this frame. egui-snarl selects a node on a
     /// click only with Shift, so the frame's own response is read back by the id it gives it.
     fn node_under_click(&self, ui: &Ui, editor_id: egui::Id) -> Option<NodeId> {
@@ -297,6 +329,7 @@ impl GraphEditor {
         project: &mut Project,
         timings: &crate::Timings,
         controls: &crate::Controls,
+        editor: &crate::EditorPrefs,
     ) {
         if self.pins_seen != pins_signature(project) {
             self.leave_view();
@@ -331,13 +364,21 @@ impl GraphEditor {
             outline: egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
             group: &mut group,
         };
+        let grid = egui_snarl::ui::Grid::new(egui::vec2(editor.spacing(), editor.spacing()), 0.0);
         let style = SnarlStyle {
             drag_pan_buttons: Some(controls.pan_bits()),
             scroll_zooms: Some(controls.wheel_zooms()),
+            bg_pattern: match editor.background {
+                crate::Background::None => None,
+                crate::Background::Grid => Some(BackgroundPattern::Grid(grid)),
+                crate::Background::Points => Some(BackgroundPattern::Points(grid)),
+            },
+            bg_pattern_stroke: Some(ui.visuals().widgets.noninteractive.bg_stroke),
             ..SnarlStyle::new()
         };
         let widget = || SnarlWidget::new().id(editor_id).style(style);
         widget().show(&mut self.snarl, &mut viewer, ui);
+        self.snap_nodes(editor);
         if clicked.is_none() {
             clicked = self.node_under_click(ui, editor_id);
         }

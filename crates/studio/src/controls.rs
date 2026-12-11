@@ -338,10 +338,7 @@ impl Controls {
     /// The controls saved in `file`; the defaults when there is no file or it cannot be read.
     #[must_use]
     pub fn load(file: &std::path::Path) -> Self {
-        std::fs::read_to_string(file)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        crate::settings_file::load(file)
     }
 
     /// Saves the controls to `file`, making its folder.
@@ -350,11 +347,7 @@ impl Controls {
     ///
     /// The file cannot be written.
     pub fn save(&self, file: &std::path::Path) -> std::io::Result<()> {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(file, text)
+        crate::settings_file::save(file, self)
     }
 }
 

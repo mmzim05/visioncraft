@@ -11,6 +11,7 @@ mod data_types;
 mod deploy;
 mod devices_pane;
 mod dialogs;
+mod editor_prefs;
 mod feedback;
 mod filmstrip;
 mod graph_editor;
@@ -24,6 +25,7 @@ mod properties;
 mod runs;
 mod runtimes;
 mod session;
+mod settings_file;
 mod sheet;
 mod tags;
 mod theme;
@@ -34,6 +36,7 @@ mod viewer;
 mod workspace;
 
 pub use controls::{Binding, Button, Chord, Control, Controls};
+pub use editor_prefs::{Background, EditorPrefs};
 pub use feedback::{ISSUES_URL, install_crash_hook};
 pub use graph_editor::{GraphEditor, type_color};
 pub use panes::Pane;
@@ -77,8 +80,8 @@ pub struct Studio {
     /// The check for a newer version.
     updater: Option<update::Updater>,
     workspaces: Option<Workspaces>,
-    /// Where the controls are saved.
-    controls_file: Option<std::path::PathBuf>,
+    /// The folder the controls and the node editor preferences are saved in.
+    settings_dir: Option<std::path::PathBuf>,
     history: studio_core::history::History,
     status: String,
 }
@@ -97,7 +100,7 @@ impl Studio {
             chrome: chrome::Chrome::default(),
             updater: None,
             workspaces: None,
-            controls_file: None,
+            settings_dir: None,
             history,
             status: String::new(),
         }
@@ -411,12 +414,13 @@ pub fn default_workspaces_dir() -> std::path::PathBuf {
     )
 }
 
-/// Where the studio saves the controls: next to the remembered theme.
+/// The folder of the studio's settings files (the controls, the node editor preferences, the
+/// remembered theme and its themes): next to the saved runtimes.
 #[must_use]
-pub fn default_controls_file() -> std::path::PathBuf {
+pub fn default_settings_dir() -> std::path::PathBuf {
     default_runtimes_file().parent().map_or_else(
-        || std::path::PathBuf::from("controls.json"),
-        |dir| dir.join("controls.json"),
+        || std::path::PathBuf::from("."),
+        std::path::Path::to_path_buf,
     )
 }
 

@@ -46,6 +46,37 @@ impl Grid {
         Self { spacing, angle }
     }
 
+    /// Draws a dot at every crossing of the grid. Local patch, see `PATCHES.md`.
+    fn draw_points(
+        &self,
+        viewport: &Rect,
+        snarl_style: &SnarlStyle,
+        style: &Style,
+        painter: &Painter,
+    ) {
+        let bg_stroke = snarl_style.get_bg_pattern_stroke(style);
+        let spacing = vec2(self.spacing.x.max(1.0), self.spacing.y.max(1.0));
+        let rot = Rot2::from_angle(self.angle);
+        let pattern_bounds = viewport.rotate_bb(rot.inverse());
+        let (min_x, max_x) = (
+            (pattern_bounds.min.x / spacing.x).ceil() as i64,
+            (pattern_bounds.max.x / spacing.x).floor() as i64,
+        );
+        let (min_y, max_y) = (
+            (pattern_bounds.min.y / spacing.y).ceil() as i64,
+            (pattern_bounds.max.y / spacing.y).floor() as i64,
+        );
+        // The dots are as wide as the stroke would be, a little wider so they read as dots.
+        let radius = bg_stroke.width.max(0.5) * 1.5;
+        for x in min_x..=max_x {
+            for y in min_y..=max_y {
+                #[allow(clippy::cast_precision_loss)]
+                let at = (rot * vec2(x as f32 * spacing.x, y as f32 * spacing.y)).to_pos2();
+                painter.circle_filled(at, radius, bg_stroke.color);
+            }
+        }
+    }
+
     fn draw(&self, viewport: &Rect, snarl_style: &SnarlStyle, style: &Style, painter: &Painter) {
         let bg_stroke = snarl_style.get_bg_pattern_stroke(style);
 
@@ -97,6 +128,10 @@ pub enum BackgroundPattern {
     /// Linear grid.
     #[cfg_attr(feature = "egui-probe", egui_probe(transparent))]
     Grid(Grid),
+
+    /// A dot at every crossing of a grid. Local patch, see `PATCHES.md`.
+    #[cfg_attr(feature = "egui-probe", egui_probe(transparent))]
+    Points(Grid),
 }
 
 impl Default for BackgroundPattern {
@@ -134,6 +169,7 @@ impl BackgroundPattern {
     ) {
         match self {
             BackgroundPattern::Grid(g) => g.draw(viewport, snarl_style, style, painter),
+            BackgroundPattern::Points(g) => g.draw_points(viewport, snarl_style, style, painter),
             BackgroundPattern::NoPattern => {}
         }
     }

@@ -104,6 +104,8 @@ pub struct Behavior {
     strip: crate::filmstrip::FilmStrip,
     /// What each key, mouse button and the wheel does.
     pub controls: crate::Controls,
+    /// The node editor's background and snapping.
+    pub editor: crate::EditorPrefs,
     /// The tag values the last run left.
     pub tag_values: std::collections::BTreeMap<visioncore::TagId, tool_api::Value>,
 }
@@ -144,6 +146,7 @@ impl Behavior {
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
             controls: crate::Controls::default(),
+            editor: crate::EditorPrefs::default(),
             project,
             graph,
             viewer: crate::viewer::ImageViewer::default(),
@@ -550,8 +553,13 @@ impl egui_tiles::Behavior<Pane> for Behavior {
             .show(ui, |ui| match pane {
                 Pane::Tools => self.show_tools(ui),
                 Pane::NodeEditor => {
-                    self.graph
-                        .show(ui, &mut self.project, &self.timings, &self.controls);
+                    self.graph.show(
+                        ui,
+                        &mut self.project,
+                        &self.timings,
+                        &self.controls,
+                        &self.editor,
+                    );
                 }
                 Pane::Viewer => {
                     let targets = self.edit_targets();

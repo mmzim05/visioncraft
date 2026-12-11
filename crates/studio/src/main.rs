@@ -19,7 +19,7 @@ fn main() -> eframe::Result {
                     .with_runtimes_file(studio::default_runtimes_file())
                     .with_workspaces_dir(studio::default_workspaces_dir())
                     .with_theme_file(studio::default_theme_file())
-                    .with_controls_file(studio::default_controls_file())
+                    .with_settings_dir(studio::default_settings_dir())
                     .with_studio_dir(studio::default_studio_dir())
                     .with_updates(
                         studio::default_studio_dir().join("update.json"),

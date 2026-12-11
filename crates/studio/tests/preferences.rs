@@ -27,7 +27,7 @@ fn a_control_is_changed_by_pressing_its_new_key_and_the_change_is_saved()
     let dir = std::env::temp_dir().join(format!("studio-prefs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let file = dir.join("controls.json");
-    let studio = Studio::new().with_controls_file(file.clone());
+    let studio = Studio::new().with_settings_dir(dir.clone());
     let mut harness = harness(studio);
     open_preferences(&mut harness);
     // The rows are in the order of `Control::ALL`: Save is the fourth "Change" button.
@@ -72,7 +72,7 @@ fn the_pan_button_is_pressed_in_and_kept() -> Result<(), Box<dyn Error>> {
     let dir = std::env::temp_dir().join(format!("studio-prefs-pan-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let file = dir.join("controls.json");
-    let mut harness = harness(Studio::new().with_controls_file(file.clone()));
+    let mut harness = harness(Studio::new().with_settings_dir(dir.clone()));
     open_preferences(&mut harness);
     harness
         .get_all_by_label("Change")

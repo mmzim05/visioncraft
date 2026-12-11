@@ -87,10 +87,12 @@ pub struct Behavior {
     pub timings: crate::Timings,
     /// The folder the project is saved in, once it has one.
     pub folder: Option<std::path::PathBuf>,
-    /// The folder the local camera `cam` reads its pictures from, as typed.
-    pub camera_folder: String,
-    /// The folder dialog of the picture folder.
+    /// The folder of test pictures of each camera the local runtime opens, by camera name, as
+    /// typed. They are set on the Acquire node that names the camera.
+    pub test_pictures: std::collections::BTreeMap<String, String>,
+    /// The folder dialog of the picture folder, and the camera it is choosing for.
     picker: crate::picker::FolderPicker,
+    picking: Option<String>,
     /// Where the studio keeps its own files, the sample pictures among them.
     pub studio_dir: std::path::PathBuf,
     /// What each key, mouse button and the wheel does.
@@ -140,8 +142,9 @@ impl Behavior {
             runtimes: crate::Runtimes::default(),
             timings: crate::Timings::default(),
             folder: None,
-            camera_folder: String::new(),
+            test_pictures: std::collections::BTreeMap::new(),
             picker: crate::picker::FolderPicker::default(),
+            picking: None,
             studio_dir: crate::default_studio_dir(),
             tag_values: std::collections::BTreeMap::new(),
         }
@@ -352,10 +355,70 @@ impl Behavior {
             .collect()
     }
 
-    /// The camera folder as a path, when one is typed.
-    pub fn camera_path(&self) -> Option<std::path::PathBuf> {
-        let text = self.camera_folder.trim();
-        (!text.is_empty()).then(|| std::path::PathBuf::from(text))
+    /// The test picture folders that are typed, by camera name.
+    pub fn camera_folders(&self) -> std::collections::BTreeMap<String, std::path::PathBuf> {
+        self.test_pictures
+            .iter()
+            .filter(|(_, folder)| !folder.trim().is_empty())
+            .map(|(camera, folder)| (camera.clone(), std::path::PathBuf::from(folder.trim())))
+            .collect()
+    }
+
+    /// The camera the selected node names, when it is an Acquire node.
+    fn selected_camera(&self) -> Option<String> {
+        let node = self.project.graph().nodes.get(&self.graph.selected?)?;
+        let NodeKind::Tool(tool) = &node.kind else {
+            return None;
+        };
+        if tool.tool != "vision.acquire" {
+            return None;
+        }
+        match tool.params.get("device") {
+            Some(Binding::Literal(tool_api::ParamValue::Text(name))) => Some(name.clone()),
+            _ => Some("camera1".to_owned()),
+        }
+    }
+
+    /// The test pictures of the camera an Acquire node names: the folder its camera reads while the
+    /// program runs on this PC. Shown under the node's parameters.
+    fn show_test_pictures(&mut self, ui: &mut egui::Ui) {
+        let Some(camera) = self.selected_camera() else {
+            return;
+        };
+        ui.separator();
+        ui.strong("Test pictures");
+        ui.weak(format!(
+            "The camera named {camera} reads the pictures in this folder, one after the other, \
+             when the program runs on this PC."
+        ));
+        let label = ui.label("Picture folder").id;
+        let typed = self.test_pictures.entry(camera.clone()).or_default();
+        ui.add(egui::TextEdit::singleline(typed).desired_width(f32::INFINITY))
+            .labelled_by(label);
+        let typed = typed.clone();
+        if !typed.trim().is_empty() && !std::path::Path::new(typed.trim()).is_dir() {
+            ui.colored_label(egui::Color32::LIGHT_RED, "That folder does not exist.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(!self.picker.busy(), egui::Button::new("Browse..."))
+                .clicked()
+            {
+                let start = std::path::PathBuf::from(typed.trim());
+                self.picker
+                    .open(ui.ctx(), "Pictures for the local camera", &start);
+                self.picking = Some(camera.clone());
+            }
+            if ui.button("Use the sample pictures").clicked() {
+                self.use_sample_pictures(&camera);
+            }
+        });
+        if let Some(folder) = self.picker.take()
+            && let Some(camera) = self.picking.take()
+        {
+            self.test_pictures
+                .insert(camera, folder.display().to_string());
+        }
     }
 
     /// The Project pane: the program's name, where it is saved and how big it is.
@@ -375,43 +438,18 @@ impl Behavior {
         ));
         ui.separator();
         self.show_trigger(ui);
-        ui.separator();
-        ui.strong("Local camera");
-        ui.weak("The camera named cam reads the pictures in this folder, one after the other.");
-        let folder = ui.label("Picture folder").id;
-        ui.add(egui::TextEdit::singleline(&mut self.camera_folder).desired_width(f32::INFINITY))
-            .labelled_by(folder);
-        if !self.camera_folder.trim().is_empty() && !self.camera_path().is_some_and(|p| p.is_dir())
-        {
-            ui.colored_label(egui::Color32::LIGHT_RED, "That folder does not exist.");
-        }
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!self.picker.busy(), egui::Button::new("Browse..."))
-                .clicked()
-            {
-                let start = self.camera_path().unwrap_or_default();
-                self.picker
-                    .open(ui.ctx(), "Pictures for the local camera", &start);
-            }
-            if ui.button("Use the sample pictures").clicked() {
-                self.use_sample_pictures();
-            }
-        });
-        if let Some(folder) = self.picker.take() {
-            self.camera_folder = folder.display().to_string();
-        }
     }
 
-    /// Points the local camera at three test photos, which are written to the studio's folder
-    /// first.
-    fn use_sample_pictures(&mut self) {
+    /// Points a camera's test pictures at three test photos, which are written to the studio's
+    /// folder first.
+    fn use_sample_pictures(&mut self, camera: &str) {
         let folder = self.studio_dir.join("sample-pictures");
         match crate::feedback::sample_pictures(&folder) {
             Ok(()) => {
-                self.camera_folder = folder.display().to_string();
+                self.test_pictures
+                    .insert(camera.to_owned(), folder.display().to_string());
                 self.log.push(format!(
-                    "The local camera now reads the sample pictures in {}.",
+                    "The camera {camera} now reads the sample pictures in {}.",
                     folder.display()
                 ));
             }
@@ -492,6 +530,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         &self.timings,
                         &mut self.graph.breakpoints,
                     );
+                    self.show_test_pictures(ui);
                 }
                 Pane::Project => self.show_project(ui),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),

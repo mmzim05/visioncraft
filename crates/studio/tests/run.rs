@@ -7,6 +7,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use studio::{GpuChoice, Studio};
 
+mod common;
+
 /// A folder with a real photograph (CC0, see `testdata/README.md`) as a PNG.
 fn pictures(name: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let folder = std::env::temp_dir().join(format!("studio-{name}-{}", std::process::id()));
@@ -152,7 +154,7 @@ fn run_continuously_keeps_scanning_until_it_is_switched_off()
 }
 
 #[test]
-fn the_camera_folder_is_chosen_in_the_project_pane() -> Result<(), Box<dyn std::error::Error>> {
+fn the_test_pictures_are_chosen_on_the_acquire_node() -> Result<(), Box<dyn std::error::Error>> {
     use eframe::egui::accesskit::Role;
     let folder = pictures("camera-choice")?;
     // No folder is set: the camera does not exist and the grab fails.
@@ -188,8 +190,8 @@ fn the_camera_folder_is_chosen_in_the_project_pane() -> Result<(), Box<dyn std::
         }
         other => return Err(format!("expected a failed grab, got {other:?}").into()),
     }
-    harness.get_by_label("Project").click();
-    harness.run();
+    // The test pictures are set on the Acquire node.
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
     harness
         .get_by_role_and_label(Role::TextInput, "Picture folder")
         .focus();
@@ -325,5 +327,34 @@ fn a_breakpoint_inside_a_folder_stops_there_and_the_timings_list_the_inner_node(
         "it is not at the top level"
     );
     let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn the_test_pictures_are_saved_with_the_project_and_not_deployed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("saved-pictures")?;
+    let project = folder.join("project");
+    let mut first = Studio::new().with_camera_folder(folder.clone());
+    first.save_project_as(&project)?;
+    // The program file does not name the pictures: they stay in the studio's own file.
+    let program = std::fs::read_dir(&project)?
+        .filter_map(Result::ok)
+        .map(|entry| std::fs::read_to_string(entry.path()).unwrap_or_default())
+        .any(|text| text.contains(&folder.display().to_string()) && text.contains("\"nodes\""));
+    assert!(!program);
+    assert!(project.join("test-pictures.json").is_file());
+    let mut second = Studio::new()
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    second.open_project(&project)?;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), second);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    assert!(harness.state().has_image(), "{:?}", harness.state().log());
+    let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

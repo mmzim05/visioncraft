@@ -19,8 +19,8 @@ pub(crate) struct Session {
     pub(crate) local: Option<Arc<LocalRun>>,
     /// A run that may stop at a breakpoint is made on its own thread so the window stays alive.
     pub(crate) pending: Option<PendingRun>,
-    /// The camera folder the local runtime was started with.
-    pub(crate) started_with: Option<PathBuf>,
+    /// The camera folders the local runtime was started with.
+    pub(crate) started_with: std::collections::BTreeMap<String, PathBuf>,
     /// Where the local runtime keeps its files.
     pub(crate) data_dir: PathBuf,
     pub(crate) gpu: GpuChoice,
@@ -35,7 +35,7 @@ impl Session {
         Self {
             local: None,
             pending: None,
-            started_with: None,
+            started_with: std::collections::BTreeMap::new(),
             data_dir,
             gpu: GpuChoice::Fastest,
             continuous: false,

@@ -14,10 +14,10 @@ This gives `target/release/visioncraft-studio` and `target/release/visioncraft-r
 
 ## Try the studio alone
 
-Start `visioncraft-studio`. It opens with an example program: Acquire, Threshold and Blob. In the
-Project pane, type a folder of pictures into "Picture folder" (the camera named `cam` reads them
-one after the other), then press "Run once" or "Run continuously". The image pane shows the
-result with the overlays the tools drew, the Tags tab shows the blob count, and the Timings tab
+Start `visioncraft-studio`. It opens with an example program: Acquire, Threshold and Blob. Click the
+Acquire node and type a folder of pictures into "Picture folder" under "Test pictures" in the
+Properties pane (the camera that node names reads them one after the other), then press
+"Run once" or "Run continuously". The image pane shows the result with the overlays the tools drew, the Tags tab shows the blob count, and the Timings tab
 shows how long each node took. Click a node to see its parameters; click a tool in the list to add
 it. Regions, points, lines and circles are edited by dragging their handles on the image.
 

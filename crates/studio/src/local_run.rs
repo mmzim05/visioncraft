@@ -53,14 +53,15 @@ pub struct RunResult {
 }
 
 impl LocalRun {
-    /// Starts the runtime. `camera_folder` is where the camera named [`CAMERA`] reads its pictures.
+    /// Starts the runtime. `cameras` gives, by camera name, the folder each camera reads its
+    /// pictures from.
     ///
     /// # Errors
     ///
     /// The runtime could not start, or the kernels could not be compiled.
     pub fn start(
         data_dir: PathBuf,
-        camera_folder: Option<PathBuf>,
+        cameras: &BTreeMap<String, PathBuf>,
         gpu: GpuChoice,
     ) -> Result<Self, LocalRunError> {
         let mut tools = Registry::new();
@@ -69,19 +70,20 @@ impl LocalRun {
         drivers.register(driver_file_camera::driver())?;
         let mut config = RuntimeConfig::new(data_dir);
         config.gpu = gpu;
-        if let Some(folder) = camera_folder {
-            config.cameras = BTreeMap::from([(
-                CAMERA.to_owned(),
-                CameraConfig {
+        config.cameras = cameras
+            .iter()
+            .map(|(name, folder)| {
+                let camera = CameraConfig {
                     driver: driver_file_camera::ID.to_owned(),
                     version: 1,
                     config: Params::new().with(
                         "path",
                         ParamValue::Text(folder.to_string_lossy().into_owned()),
                     ),
-                },
-            )]);
-        }
+                };
+                (name.clone(), camera)
+            })
+            .collect();
         let runtime = Runtime::open(config, tools, &drivers)?;
         Ok(Self {
             runtime,

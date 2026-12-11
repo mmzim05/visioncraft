@@ -96,17 +96,13 @@ impl Studio {
             return;
         }
         self.run.last_run = Some(std::time::Instant::now());
-        let wanted = self.behavior.camera_path();
+        let wanted = self.behavior.camera_folders();
         // A new camera folder needs a new local runtime: the camera is opened when it starts.
         if self.run.local.is_some() && self.run.started_with != wanted {
             self.run.local = None;
         }
         if self.run.local.is_none() {
-            match local_run::LocalRun::start(
-                self.run.data_dir.clone(),
-                wanted.clone(),
-                self.run.gpu,
-            ) {
+            match local_run::LocalRun::start(self.run.data_dir.clone(), &wanted, self.run.gpu) {
                 Ok(local) => {
                     self.run.local = Some(Arc::new(local));
                     self.run.started_with = wanted;

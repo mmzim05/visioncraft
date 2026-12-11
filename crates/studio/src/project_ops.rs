@@ -47,6 +47,7 @@ impl Studio {
         self.behavior
             .project
             .save(folder, &self.behavior.graph.positions())?;
+        self.save_test_pictures(folder)?;
         self.behavior.folder = Some(folder.to_owned());
         self.history.mark_saved(&self.behavior.project.job);
         self.behavior
@@ -68,6 +69,7 @@ impl Studio {
         self.behavior.timings.clear();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
+        self.behavior.test_pictures = read_test_pictures(folder);
         self.behavior.folder = Some(folder.to_owned());
         self.behavior
             .log
@@ -124,5 +126,39 @@ impl Studio {
         &self,
     ) -> &std::collections::BTreeMap<visioncore::TagId, tool_api::Value> {
         &self.behavior.tag_values
+    }
+}
+
+/// The file in a project folder that says which pictures each camera reads while the program runs
+/// on the studio's PC. It belongs to the studio, not to the program: it is never deployed.
+const TEST_PICTURES_FILE: &str = "test-pictures.json";
+
+fn read_test_pictures(folder: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    std::fs::read_to_string(folder.join(TEST_PICTURES_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+impl Studio {
+    fn save_test_pictures(&self, folder: &std::path::Path) -> Result<(), FileError> {
+        let path = folder.join(TEST_PICTURES_FILE);
+        let pictures: std::collections::BTreeMap<_, _> = self
+            .behavior
+            .test_pictures
+            .iter()
+            .filter(|(_, folder)| !folder.trim().is_empty())
+            .collect();
+        let written = if pictures.is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            }
+        } else {
+            serde_json::to_string_pretty(&pictures)
+                .map_err(std::io::Error::other)
+                .and_then(|text| std::fs::write(&path, text))
+        };
+        written.map_err(|error| FileError::Io(path, error))
     }
 }

@@ -7,6 +7,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use studio::{GpuChoice, Studio};
 
+mod common;
+
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("studio-help-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
@@ -83,8 +85,7 @@ fn the_sample_pictures_run_the_example_program_without_any_folder_of_the_users()
         .with_data_dir(dir.join("runtime"))
         .with_gpu(GpuChoice::Software);
     let mut harness = open(studio);
-    harness.get_by_label("Project").click();
-    harness.run();
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
     harness.get_by_label("Use the sample pictures").click();
     harness.run();
     assert!(dir.join("sample-pictures").join("washers.jpg").is_file());

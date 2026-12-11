@@ -37,8 +37,8 @@ Start the studio:
 
 It opens with an example program (Acquire, Threshold, Blob). To run it:
 
-1. In the Project pane, press "Use the sample pictures", or press "Browse..." to pick a folder of
-   your own pictures.
+1. Click the Acquire node. In the Properties pane, press "Use the sample pictures", or press
+   "Browse..." under "Test pictures" to pick a folder of your own pictures.
 2. Press "Run once". The image shows the result, the Tags tab the blob count, and the Timings tab
    how long each step took.
 3. Click a node to change its settings, click a tool in the list to add it, and drag the handles of

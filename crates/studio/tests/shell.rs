@@ -6,6 +6,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use studio::{Mode, Studio};
 
+mod common;
+use common::click_at;
+
 fn harness(studio: Studio) -> Harness<'static, Studio> {
     Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
@@ -73,21 +76,6 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
             harness.query_all_by_label_contains(label).next().is_some(),
             "no '{label}' in the properties"
         );
-    }
-}
-
-fn click_at(harness: &mut Harness<'static, Studio>, pos: eframe::egui::Pos2) {
-    use eframe::egui::{Event, Modifiers, PointerButton};
-    harness.event(Event::PointerMoved(pos));
-    harness.run();
-    for pressed in [true, false] {
-        harness.event(Event::PointerButton {
-            pos,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        harness.run();
     }
 }
 

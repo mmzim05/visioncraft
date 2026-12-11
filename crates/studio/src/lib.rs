@@ -105,7 +105,9 @@ impl Studio {
     /// The folder the local camera reads its pictures from.
     #[must_use]
     pub fn with_camera_folder(mut self, folder: std::path::PathBuf) -> Self {
-        self.behavior.camera_folder = folder.display().to_string();
+        self.behavior
+            .test_pictures
+            .insert(local_run::CAMERA.to_owned(), folder.display().to_string());
         self
     }
 

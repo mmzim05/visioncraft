@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 parking_lot.workspace = true
 toml = "0.9"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 eframe = { version = "0.37", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts", "accesskit"] }
 egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
@@ -45,7 +45,7 @@ rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] 
 driver-modbus-tcp = { path = "../../drivers/modbus-tcp" }
 service = { path = "../service" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 testkit.workspace = true
 egui_kittest = { version = "0.37", features = ["snapshot", "wgpu"] }
 

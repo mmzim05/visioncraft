@@ -38,7 +38,13 @@ struct FileCamera {
     repeat: bool,
 }
 
-fn images_in(path: &Path) -> Result<Vec<PathBuf>, DriverError> {
+/// The pictures a camera reads for `path`: the file itself, or the pictures in the folder in
+/// name order.
+///
+/// # Errors
+///
+/// The folder cannot be read or holds no pictures.
+pub fn images_in(path: &Path) -> Result<Vec<PathBuf>, DriverError> {
     if path.is_file() {
         return Ok(vec![path.to_path_buf()]);
     }

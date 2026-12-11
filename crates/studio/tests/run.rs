@@ -385,3 +385,33 @@ fn clicking_a_node_shows_that_nodes_image_and_overlay() -> Result<(), Box<dyn st
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn the_film_strip_shows_the_test_pictures_of_the_selected_acquire_node()
+-> Result<(), Box<dyn std::error::Error>> {
+    // A fixed name: the folder is written on screen, and the picture is compared.
+    let folder = std::env::temp_dir().join("studio-film-strip-snapshot");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+    let (width, height, pixels) = testkit::real_gray("washers.jpg", 480);
+    image::GrayImage::from_raw(width, height, pixels)
+        .ok_or("bad picture")?
+        .save(folder.join("washers.png"))?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
+    // The thumbnails are made on a thread: wait until the strip has the picture.
+    for _ in 0..100 {
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    harness.snapshot("film_strip");
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

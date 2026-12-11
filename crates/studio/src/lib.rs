@@ -12,6 +12,7 @@ mod deploy;
 mod devices_pane;
 mod dialogs;
 mod feedback;
+mod filmstrip;
 mod graph_editor;
 mod local_run;
 mod menu;
@@ -348,8 +349,10 @@ pub fn default_workspace() -> Tree<Pane> {
     let project = tiles.insert_pane(Pane::Project);
     let left = tiles.insert_tab_tile(vec![tools, project]);
     let viewer = tiles.insert_pane(Pane::Viewer);
+    let strip = tiles.insert_pane(Pane::FilmStrip);
+    let picture = tiles.insert_vertical_tile(vec![viewer, strip]);
     let nodes = tiles.insert_pane(Pane::NodeEditor);
-    let middle_top = tiles.insert_horizontal_tile(vec![viewer, nodes]);
+    let middle_top = tiles.insert_horizontal_tile(vec![picture, nodes]);
     let log = tiles.insert_pane(Pane::Log);
     let tags = tiles.insert_pane(Pane::Tags);
     let runtimes = tiles.insert_pane(Pane::Runtimes);
@@ -363,7 +366,8 @@ pub fn default_workspace() -> Tree<Pane> {
     // Widths: a narrow tool list, a wide middle, a medium properties pane.
     for (container, shares) in [
         (root, vec![(left, 1.3), (middle, 4.5), (properties, 1.8)]),
-        (middle_top, vec![(viewer, 1.0), (nodes, 2.0)]),
+        (middle_top, vec![(picture, 1.0), (nodes, 2.0)]),
+        (picture, vec![(viewer, 3.0), (strip, 1.0)]),
         (middle, vec![(middle_top, 2.2), (bottom, 1.0)]),
     ] {
         if let Some(egui_tiles::Tile::Container(egui_tiles::Container::Linear(linear))) =

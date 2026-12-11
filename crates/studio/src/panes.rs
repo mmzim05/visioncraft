@@ -30,11 +30,13 @@ pub enum Pane {
     Runtimes,
     /// The program as a spreadsheet.
     Sheet,
+    /// The test pictures of a camera, to pick the one it reads.
+    FilmStrip,
 }
 
 impl Pane {
     /// Every kind of pane, in the order the View menu lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Tools,
         Self::Project,
         Self::Viewer,
@@ -46,6 +48,7 @@ impl Pane {
         Self::Devices,
         Self::Runtimes,
         Self::Sheet,
+        Self::FilmStrip,
     ];
 
     /// The pane's title.
@@ -63,6 +66,7 @@ impl Pane {
             Self::Devices => "Devices",
             Self::Runtimes => "Runtimes",
             Self::Sheet => "Sheet",
+            Self::FilmStrip => "Film strip",
         }
     }
 }
@@ -95,6 +99,9 @@ pub struct Behavior {
     picking: Option<String>,
     /// Where the studio keeps its own files, the sample pictures among them.
     pub studio_dir: std::path::PathBuf,
+    /// The test picture each camera is set to read alone, picked on the film strip.
+    pub picked: std::collections::BTreeMap<String, std::path::PathBuf>,
+    strip: crate::filmstrip::FilmStrip,
     /// What each key, mouse button and the wheel does.
     pub controls: crate::Controls,
     /// The tag values the last run left.
@@ -134,6 +141,8 @@ impl Behavior {
             tools,
             tool_filter: String::new(),
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
+            picked: std::collections::BTreeMap::new(),
+            strip: crate::filmstrip::FilmStrip::default(),
             controls: crate::Controls::default(),
             project,
             graph,
@@ -360,8 +369,53 @@ impl Behavior {
         self.test_pictures
             .iter()
             .filter(|(_, folder)| !folder.trim().is_empty())
-            .map(|(camera, folder)| (camera.clone(), std::path::PathBuf::from(folder.trim())))
+            .map(|(camera, folder)| {
+                let folder = std::path::PathBuf::from(folder.trim());
+                // A picture picked on the film strip is read alone, if it is in the folder.
+                let alone = self
+                    .picked
+                    .get(camera)
+                    .filter(|file| file.parent() == Some(folder.as_path()) && file.is_file());
+                (camera.clone(), alone.cloned().unwrap_or(folder))
+            })
             .collect()
+    }
+
+    /// The camera the film strip shows: the one the selected Acquire node names, else the first
+    /// camera that has test pictures.
+    fn strip_camera(&self) -> Option<String> {
+        self.selected_camera().or_else(|| {
+            self.test_pictures
+                .iter()
+                .find(|(_, folder)| !folder.trim().is_empty())
+                .map(|(camera, _)| camera.clone())
+        })
+    }
+
+    fn show_film_strip(&mut self, ui: &mut egui::Ui) {
+        let camera = self.strip_camera();
+        let folder = camera
+            .as_ref()
+            .and_then(|camera| self.test_pictures.get(camera))
+            .filter(|folder| !folder.trim().is_empty())
+            .map(|folder| std::path::PathBuf::from(folder.trim()));
+        let picked = camera
+            .as_ref()
+            .and_then(|camera| self.picked.get(camera))
+            .cloned();
+        let chosen = self.strip.show(ui, folder.as_deref(), picked.as_deref());
+        let Some(camera) = camera else {
+            return;
+        };
+        match chosen {
+            Some(crate::filmstrip::Pick::One(file)) => {
+                self.picked.insert(camera, file);
+            }
+            Some(crate::filmstrip::Pick::All) => {
+                self.picked.remove(&camera);
+            }
+            None => {}
+        }
     }
 
     /// The camera the selected node names, when it is an Acquire node.
@@ -533,6 +587,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     self.show_test_pictures(ui);
                 }
                 Pane::Project => self.show_project(ui),
+                Pane::FilmStrip => self.show_film_strip(ui),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
                 Pane::Devices => {
                     let tags = self.tag_paths();
@@ -558,5 +613,36 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
             });
         egui_tiles::UiResponse::None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_picked_on_the_film_strip_is_read_alone_and_all_again_when_cleared()
+    -> Result<(), std::io::Error> {
+        let folder = std::env::temp_dir().join(format!("studio-picked-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let one = folder.join("a.png");
+        std::fs::write(&one, b"x")?;
+        let mut behavior = Behavior::new();
+        behavior
+            .test_pictures
+            .insert("cam".to_owned(), folder.display().to_string());
+        assert_eq!(behavior.camera_folders().get("cam"), Some(&folder));
+        behavior.picked.insert("cam".to_owned(), one.clone());
+        assert_eq!(behavior.camera_folders().get("cam"), Some(&one));
+        // A picture that left the folder, or is gone, is not used.
+        std::fs::remove_file(&one)?;
+        assert_eq!(behavior.camera_folders().get("cam"), Some(&folder));
+        behavior.picked.insert(
+            "cam".to_owned(),
+            std::path::PathBuf::from("/elsewhere/b.png"),
+        );
+        assert_eq!(behavior.camera_folders().get("cam"), Some(&folder));
+        let _ = std::fs::remove_dir_all(&folder);
+        Ok(())
     }
 }

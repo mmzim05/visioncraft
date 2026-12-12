@@ -580,6 +580,34 @@ fn a_change_runs_the_edited_tool_and_the_tools_after_it_but_not_the_camera()
 }
 
 #[test]
+fn the_acquire_node_edits_the_settings_of_the_file_camera() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+    harness.run();
+    common::click_at(&mut harness, common::ACQUIRE_TITLE);
+    harness.get_by_label("Camera settings");
+    harness.get_by_label("Convert to gray").click();
+    harness.run();
+    let acquire = node_named(harness.state(), "Acquire");
+    let node = &harness.state().project().graph().nodes[&acquire];
+    let visioncore::NodeKind::Tool(tool) = &node.kind else {
+        return Err("Acquire is a tool".into());
+    };
+    let expected = tool_api::ParamValue::Map(
+        [("gray".to_owned(), tool_api::ParamValue::Bool(true))]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(
+        tool.params.get("settings"),
+        Some(&visioncore::Binding::Literal(expected))
+    );
+    Ok(())
+}
+
+#[test]
 fn a_program_that_fails_its_checks_is_not_run_again_until_it_changes()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("edit-fails")?;

@@ -116,7 +116,13 @@ pub fn show(
                     reference = Some((spec.name.clone(), text));
                 }
                 ui.add_enabled_ui(wire.is_none(), |ui| {
-                    if let Some(edited) = edit_param(ui, spec, &current, name) {
+                    let edited = match &current {
+                        ParamValue::Map(map) if matches!(spec.kind, ParamKind::Settings) => {
+                            edit_settings(ui, &test_camera_settings(), map)
+                        }
+                        _ => edit_param(ui, spec, &current, name),
+                    };
+                    if let Some(edited) = edited {
                         tool.params
                             .insert(spec.name.clone(), Binding::Literal(edited));
                     }
@@ -705,6 +711,40 @@ pub(crate) fn edit_param(
             None
         }
     }
+}
+
+/// The settings a camera of a local run has: the test pictures are read by the file camera.
+/// (A camera of a connected runtime may be another driver; its settings are not edited here yet.)
+fn test_camera_settings() -> Vec<tool_api::ParamSpec> {
+    driver_file_camera::driver().descriptor().settings.clone()
+}
+
+/// An editor for the settings of a device, one row for each setting its driver describes. A
+/// setting the user did not touch is not written, so the device keeps its own. Returns the
+/// settings when one changed.
+fn edit_settings(
+    ui: &mut Ui,
+    schema: &[tool_api::ParamSpec],
+    settings: &std::collections::BTreeMap<String, ParamValue>,
+) -> Option<ParamValue> {
+    let mut edited = settings.clone();
+    let mut changed = false;
+    ui.vertical(|ui| {
+        for spec in schema {
+            ui.horizontal(|ui| {
+                let label = ui.label(&spec.label).id;
+                let current = settings
+                    .get(&spec.name)
+                    .cloned()
+                    .unwrap_or_else(|| spec.default.clone());
+                if let Some(value) = edit_param(ui, spec, &current, label) {
+                    edited.insert(spec.name.clone(), value);
+                    changed = true;
+                }
+            });
+        }
+    });
+    changed.then_some(ParamValue::Map(edited))
 }
 
 /// The settings of a device as one line of text: "none set", or `name = value` pairs.

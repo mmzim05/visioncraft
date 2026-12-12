@@ -1046,3 +1046,6 @@ first, physical cameras and PLCs last.)
   project (`Studio::with_example()` loads the example, tests use it). To do: the Acquire node's
   settings follow the connected runtime with every setting editable; numeric outputs next to a
   node's output ports, the tag's value once a tag is connected.
+- 2026-12-12 (#16): a node's outputs show as short text next to its output pins, outside the node;
+  an output that writes to a tag shows the tag's value instead ("-" before a run). Snapshot
+  `node_outputs` shows it. Several snapshots changed because the example's count writes to a tag.

@@ -48,6 +48,8 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         !harness.state().overlay().is_empty(),
         "the blob tool outlines what it found"
     );
+    // The numbers of the outputs show next to the node, outside it.
+    harness.snapshot("node_outputs");
     // Every node of the example ran: the timings pane lists them with their times.
     let timings = harness.state().timings();
     for node in harness.state().project().job.graph.nodes.keys() {

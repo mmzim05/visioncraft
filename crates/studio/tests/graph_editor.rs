@@ -32,7 +32,10 @@ fn harness(state: State) -> Harness<'static, State> {
                 state.editor.show(
                     ui,
                     &mut state.project,
-                    &state.timings,
+                    &studio::LastRun {
+                        timings: &state.timings,
+                        tag_values: &Default::default(),
+                    },
                     &Controls::default(),
                     &state.prefs,
                     &NodePreviews::default(),

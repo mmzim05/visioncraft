@@ -590,7 +590,10 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     self.graph.show(
                         ui,
                         &mut self.project,
-                        &self.timings,
+                        &crate::LastRun {
+                            timings: &self.timings,
+                            tag_values: &self.tag_values,
+                        },
                         &self.controls,
                         &self.editor,
                         &self.previews,

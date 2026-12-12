@@ -72,6 +72,14 @@ pub struct GraphEditor {
     snap_free: BTreeMap<SnarlId, egui::Pos2>,
 }
 
+/// What the last run left, for the numbers shown next to the nodes.
+pub struct LastRun<'a> {
+    /// How each node did, with its outputs as short text.
+    pub timings: &'a crate::Timings,
+    /// The tag values.
+    pub tag_values: &'a BTreeMap<visioncore::TagId, tool_api::Value>,
+}
+
 impl GraphEditor {
     /// An editor with no nodes.
     #[must_use]
@@ -451,7 +459,7 @@ impl GraphEditor {
         &mut self,
         ui: &mut Ui,
         project: &mut Project,
-        timings: &crate::Timings,
+        last_run: &LastRun,
         controls: &crate::Controls,
         editor: &crate::EditorPrefs,
         previews: &crate::previews::NodePreviews,
@@ -477,7 +485,8 @@ impl GraphEditor {
             .collect();
         let mut viewer = Viewer {
             project,
-            timings,
+            timings: last_run.timings,
+            tag_values: last_run.tag_values,
             breakpoints: &self.breakpoints,
             paused: self.paused.as_deref(),
             message: &mut self.message,
@@ -611,6 +620,8 @@ const PREVIEW_SIDE: f32 = 96.0;
 struct Viewer<'a> {
     project: &'a mut Project,
     timings: &'a crate::Timings,
+    /// The tag values of the last run, for the outputs that write to a tag.
+    tag_values: &'a BTreeMap<visioncore::TagId, tool_api::Value>,
     breakpoints: &'a std::collections::BTreeSet<NodeId>,
     paused: Option<&'a [NodeId]>,
     message: &'a mut Option<String>,
@@ -741,6 +752,34 @@ impl Viewer<'_> {
 
     fn job_node(&self, snarl: &Snarl<NodeId>, id: SnarlId) -> Option<NodeId> {
         snarl.get_node(id).copied()
+    }
+
+    /// What shows next to an output: the value of the tag the output writes to, or else the
+    /// output's value in the last scan. Images have no short form and show nothing.
+    fn output_text(&self, snarl: &Snarl<NodeId>, pin: OutPinId, output: &str) -> Option<String> {
+        let id = self.job_node(snarl, pin.node)?;
+        if let Some(tag) = self
+            .project
+            .graph()
+            .nodes
+            .get(&id)
+            .and_then(|node| node.writes.get(output))
+        {
+            return Some(
+                self.tag_values
+                    .get(tag)
+                    .map_or_else(|| "-".to_owned(), tool_api::Value::summary),
+            );
+        }
+        self.timings
+            .at(
+                self.project.scope(),
+                self.project.open_block().is_some(),
+                &id,
+            )?
+            .shown
+            .get(output)
+            .cloned()
     }
 
     /// What the two ends of a wire are.
@@ -972,6 +1011,24 @@ impl SnarlViewer<NodeId> for Viewer<'_> {
         match port {
             Some((name, port_type)) => {
                 ui.label(&name);
+                if let Some(text) = self.output_text(snarl, pin.id, &name) {
+                    // Next to the pin, outside the node: the layer's painter is not clipped
+                    // to the node.
+                    let at = ui.max_rect().right_center() + egui::vec2(18.0, 0.0);
+                    let painter = ui.ctx().layer_painter(ui.layer_id());
+                    let galley = painter.layout_no_wrap(
+                        text,
+                        egui::FontId::monospace(12.0),
+                        ui.visuals().text_color(),
+                    );
+                    let rect = egui::Align2::LEFT_CENTER.anchor_size(at, galley.size());
+                    painter.rect_filled(
+                        rect.expand(2.0),
+                        3.0,
+                        ui.visuals().extreme_bg_color.gamma_multiply(0.85),
+                    );
+                    painter.galley(rect.min, galley, ui.visuals().text_color());
+                }
                 PinInfo::circle().with_fill(type_color(&port_type))
             }
             None => PinInfo::circle(),

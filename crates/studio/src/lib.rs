@@ -40,7 +40,7 @@ mod workspace;
 pub use controls::{Binding, Button, Chord, Control, Controls};
 pub use editor_prefs::{Background, EditorPrefs, LiveEdit};
 pub use feedback::{ISSUES_URL, install_crash_hook};
-pub use graph_editor::{GraphEditor, type_color};
+pub use graph_editor::{GraphEditor, LastRun, type_color};
 pub use panes::Pane;
 pub use previews::NodePreviews;
 pub use runtime::GpuChoice;

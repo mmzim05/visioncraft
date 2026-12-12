@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-11 (live UI pass through sway; node editor first view; properties pane).
+Last updated: 2026-12-12 (polygon corners on the image; live UI pass before it).
 
 ## How to check the tree
 
@@ -1041,3 +1041,8 @@ first, physical cameras and PLCs last.)
   positions of the default layout moved with it (`tests/common/mod.rs` has the node titles).
   Open: settings of a connected runtime's camera (only the file camera's are edited, see #117).
   Also done: the Acquire node edits the file camera's settings; new nodes avoid overlapping others.
+- 2026-12-12 (#16): polygon corners are edited on the image. Shift and click adds a corner in the
+  nearest edge, Shift and click on a corner removes it (three stay). The logic is in
+  `studio-core::geometry` (`add_vertex`, `remove_vertex`, `apply`, unit tests); the viewer reports a
+  `Change`. Not tested through the studio, because no tool has a polygon default and the studio
+  cannot make one yet (question 5 on #117).

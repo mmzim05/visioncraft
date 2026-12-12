@@ -238,7 +238,7 @@ impl Behavior {
                     None => return,
                 },
             };
-            studio_core::geometry::move_handle(&mut value, edit.handle, edit.to);
+            studio_core::geometry::apply(&mut value, &edit.change);
             tool.params
                 .insert(edit.param.clone(), Binding::Literal(value));
         }

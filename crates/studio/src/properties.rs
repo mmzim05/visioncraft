@@ -81,6 +81,18 @@ pub fn show(
     if descriptor.params.is_empty() {
         ui.weak("This tool has no parameters.");
     }
+    // The parameters that read a cell, with what each reads, before the tool is borrowed to change.
+    let wires: std::collections::BTreeMap<String, (NodeId, String, Option<String>)> = descriptor
+        .params
+        .iter()
+        .filter_map(|spec| {
+            project
+                .sheet_param_wire(id, &spec.name)
+                .map(|wire| (spec.name.clone(), wire))
+        })
+        .collect();
+    // A change to a cell reference: the parameter and the text, empty to read a value again.
+    let mut reference: Option<(String, String)> = None;
     let Some(node) = project.graph_mut().nodes.get_mut(&id) else {
         return;
     };
@@ -94,13 +106,37 @@ pub fn show(
                 Some(Binding::Literal(value)) => value.clone(),
                 _ => spec.default.clone(),
             };
-            if let Some(edited) = edit_param(ui, spec, &current, name) {
-                tool.params
-                    .insert(spec.name.clone(), Binding::Literal(edited));
-            }
+            let wire = wires.get(&spec.name);
+            ui.horizontal(|ui| {
+                // Settings are built from a device's own schema: no cell gives them.
+                if !matches!(spec.kind, ParamKind::Settings)
+                    && let Some(text) = reference_field(ui, id, &spec.name, wire)
+                {
+                    reference = Some((spec.name.clone(), text));
+                }
+                ui.add_enabled_ui(wire.is_none(), |ui| {
+                    if let Some(edited) = edit_param(ui, spec, &current, name) {
+                        tool.params
+                            .insert(spec.name.clone(), Binding::Literal(edited));
+                    }
+                });
+            });
             ui.end_row();
         }
     });
+    if let Some((param, text)) = reference {
+        if text.trim().is_empty() {
+            project.sheet_unbind_param(id, &param);
+            note(ui, "param-reference", Ok(()));
+        } else {
+            note(
+                ui,
+                "param-reference",
+                project.sheet_bind_param(id, &param, &text),
+            );
+        }
+    }
+    show_note(ui, "param-reference");
     let outputs: Vec<(String, PortType)> = descriptor
         .outputs
         .iter()
@@ -544,6 +580,42 @@ fn writes_section(ui: &mut Ui, project: &mut Project, id: NodeId, ports: &[(Stri
         note(ui, "writes", project.set_write(id, &output, tag));
     }
     show_note(ui, "writes");
+}
+
+/// The field where a cell reference such as `=B3` is typed for a parameter. It shows the cell
+/// the parameter reads, and gives the text when the user finished typing a different one.
+fn reference_field(
+    ui: &mut Ui,
+    node: NodeId,
+    param: &str,
+    wire: Option<&(NodeId, String, Option<String>)>,
+) -> Option<String> {
+    let shown = wire.map_or_else(String::new, |(_, output, cell)| {
+        cell.clone().unwrap_or_else(|| format!("={output}"))
+    });
+    let id = ui.make_persistent_id(("param-reference", node, param));
+    let mut text = ui
+        .data(|data| data.get_temp::<String>(id))
+        .unwrap_or_else(|| shown.clone());
+    let response = ui
+        .add(
+            egui::TextEdit::singleline(&mut text)
+                .desired_width(56.0)
+                .hint_text("=cell"),
+        )
+        .on_hover_text("Type = and a cell, then Enter: the parameter reads what that cell shows");
+    if response.changed() || response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(id, text.clone()));
+    }
+    if response.lost_focus() {
+        ui.data_mut(|data| data.remove::<String>(id));
+        if text != shown {
+            return Some(text);
+        }
+    } else if !response.has_focus() {
+        ui.data_mut(|data| data.remove::<String>(id));
+    }
+    None
 }
 
 /// Draws the editor for one parameter. Returns the new value when the user changed it.

@@ -3,7 +3,7 @@
 //! job), never in the job.
 
 use tool_api::PortType;
-use visioncore::{CellPos, NodeId, NodeKind, Readout};
+use visioncore::{Binding, CellPos, Node, NodeId, NodeKind, Readout};
 
 use crate::project::{EditError, Project};
 
@@ -41,15 +41,71 @@ impl Project {
             .unwrap_or_default()
     }
 
+    /// The nodes of the graph the sheet shows: the top level, or the open folder or function block.
+    fn sheet_scope(&self) -> std::collections::BTreeSet<NodeId> {
+        self.graph().nodes.keys().copied().collect()
+    }
+
+    /// Whether something of the graph on show is in the cell.
+    #[must_use]
+    pub fn sheet_occupied(&self, at: CellPos) -> bool {
+        self.sheet_function_at(at).is_some() || self.sheet_readout_at(at).is_some()
+    }
+
+    /// The node of the graph on show whose function cell is `at`.
+    #[must_use]
+    pub fn sheet_function_at(&self, at: CellPos) -> Option<NodeId> {
+        let scope = self.sheet_scope();
+        self.sheet
+            .cells
+            .iter()
+            .find(|(id, cell)| **cell == at && scope.contains(id))
+            .map(|(id, _)| *id)
+    }
+
+    /// The result cell of the graph on show that is `at`, as its index in the sheet.
+    #[must_use]
+    pub fn sheet_readout_at(&self, at: CellPos) -> Option<usize> {
+        let scope = self.sheet_scope();
+        self.sheet
+            .readouts
+            .iter()
+            .position(|readout| readout.at == at && scope.contains(&readout.node))
+    }
+
+    /// The last column and row that hold something of the graph on show.
+    #[must_use]
+    pub fn sheet_extent(&self) -> Option<CellPos> {
+        let scope = self.sheet_scope();
+        let positions = self
+            .sheet
+            .cells
+            .iter()
+            .filter(|(id, _)| scope.contains(id))
+            .map(|(_, at)| *at)
+            .chain(
+                self.sheet
+                    .readouts
+                    .iter()
+                    .filter(|readout| scope.contains(&readout.node))
+                    .map(|readout| readout.at),
+            );
+        positions.fold(None, |found: Option<CellPos>, at| {
+            Some(found.map_or(at, |known| {
+                CellPos::new(known.col.max(at.col), known.row.max(at.row))
+            }))
+        })
+    }
+
     /// Whether the cell is on the sheet and nothing is in it.
     fn cell_is_free(&self, at: Option<CellPos>) -> bool {
-        at.is_some_and(|at| !self.sheet.occupied(at))
+        at.is_some_and(|at| !self.sheet_occupied(at))
     }
 
     /// Puts a node's function cell at `at` with the result cells its tool asks for. A result
     /// cell whose place is taken or off the sheet is left out.
     fn place_node(&mut self, id: NodeId, at: CellPos) {
-        let Some(node) = self.job.graph.nodes.get(&id).cloned() else {
+        let Some(node) = self.graph().nodes.get(&id).cloned() else {
             return;
         };
         self.sheet.cells.insert(id, at);
@@ -70,12 +126,12 @@ impl Project {
 
     /// Whether a node's function cell and its default result cells fit with `row` as its row.
     fn fits_at(&self, node: &visioncore::Node, at: CellPos) -> bool {
-        if self.sheet.occupied(at) {
+        if self.sheet_occupied(at) {
             return false;
         }
         self.default_readouts(node).iter().all(|(_, _, dx, dy)| {
             at.offset(*dx, *dy)
-                .is_none_or(|place| !self.sheet.occupied(place))
+                .is_none_or(|place| !self.sheet_occupied(place))
         })
     }
 
@@ -99,13 +155,13 @@ impl Project {
             let mut level = 0_usize;
             let mut frontier = vec![start];
             let mut seen = std::collections::BTreeSet::new();
-            while !frontier.is_empty() && level < self.job.graph.nodes.len() {
+            while !frontier.is_empty() && level < self.graph().nodes.len() {
                 let mut next = Vec::new();
                 for id in frontier {
                     if !seen.insert((level, id)) {
                         continue;
                     }
-                    if let Some(node) = self.job.graph.nodes.get(&id) {
+                    if let Some(node) = self.graph().nodes.get(&id) {
                         next.extend(node.wire_sources());
                     }
                 }
@@ -129,7 +185,7 @@ impl Project {
             .collect();
         ordered.sort();
         for (_, _, id) in ordered {
-            let Some(node) = self.job.graph.nodes.get(&id).cloned() else {
+            let Some(node) = self.graph().nodes.get(&id).cloned() else {
                 continue;
             };
             let mut row = 0;
@@ -146,14 +202,14 @@ impl Project {
     ///
     /// The cell is taken, or there is no such tool.
     pub fn sheet_add_tool(&mut self, tool_id: &str, at: CellPos) -> Result<NodeId, EditError> {
-        if self.sheet.occupied(at) {
+        if self.sheet_occupied(at) {
             return Err(EditError::Invalid(format!(
                 "the cell {} is taken",
                 at.name()
             )));
         }
         self.sheet_place_missing();
-        let id = self.add_top_tool(tool_id)?;
+        let id = self.add_tool(tool_id)?;
         self.place_node(id, at);
         Ok(id)
     }
@@ -169,7 +225,7 @@ impl Project {
         output: &str,
         at: CellPos,
     ) -> Result<(), EditError> {
-        if self.sheet.occupied(at) {
+        if self.sheet_occupied(at) {
             return Err(EditError::Invalid(format!(
                 "the cell {} is taken",
                 at.name()
@@ -201,6 +257,28 @@ impl Project {
         if index < self.sheet.readouts.len() {
             self.sheet.readouts.remove(index);
         }
+    }
+
+    /// Moves a result cell to another cell.
+    ///
+    /// # Errors
+    ///
+    /// The target is taken, or there is no such result cell.
+    pub fn sheet_move_readout(&mut self, index: usize, to: CellPos) -> Result<(), EditError> {
+        if index >= self.sheet.readouts.len() {
+            return Err(EditError::Unknown("the result cell".to_owned()));
+        }
+        if self.sheet.readouts[index].at == to {
+            return Ok(());
+        }
+        if self.sheet_occupied(to) {
+            return Err(EditError::Invalid(format!(
+                "the cell {} is taken",
+                to.name()
+            )));
+        }
+        self.sheet.readouts[index].at = to;
+        Ok(())
     }
 
     /// Moves a function cell, with its result cells, so the function cell is at `to`.
@@ -240,7 +318,7 @@ impl Project {
         let moving =
             |at: CellPos| at == from || mine.iter().any(|i| self.sheet.readouts[*i].at == at);
         for (_, place) in &targets {
-            if self.sheet.occupied(*place) && !moving(*place) {
+            if self.sheet_occupied(*place) && !moving(*place) {
                 return Err(EditError::Invalid(format!(
                     "the cell {} is taken",
                     place.name()
@@ -279,7 +357,7 @@ impl Project {
             return Vec::new();
         };
         let mut found = Vec::new();
-        for (id, other) in &self.job.graph.nodes {
+        for (id, other) in &self.graph().nodes {
             if *id == node {
                 continue;
             }
@@ -292,5 +370,219 @@ impl Project {
             }
         }
         found
+    }
+}
+
+/// Whether a parameter of this kind can read a value of this type from a wire. It is the list the
+/// executor converts: a number takes any number, the others take their own type.
+fn param_takes(kind: &tool_api::ParamKind, port: &PortType) -> bool {
+    use tool_api::ParamKind;
+    matches!(
+        (kind, port),
+        (
+            ParamKind::Number { .. },
+            PortType::LReal | PortType::Real | PortType::Integer(_)
+        ) | (ParamKind::Integer { .. }, PortType::Integer(_))
+            | (ParamKind::Bool, PortType::Bool)
+            | (ParamKind::Text | ParamKind::Choice { .. }, PortType::Text)
+            | (ParamKind::Point, PortType::Point)
+            | (ParamKind::Line, PortType::Line)
+            | (ParamKind::Circle, PortType::Circle)
+            | (ParamKind::Region, PortType::Region)
+    )
+}
+
+impl Project {
+    /// The output a cell reference such as `=B3` points at. A result cell shows one output of a
+    /// node. A function cell stands for its output when the tool has only one.
+    ///
+    /// # Errors
+    ///
+    /// The text is not a reference, or the cell is empty or has no single result.
+    pub fn sheet_reference(&self, text: &str) -> Result<(NodeId, String), EditError> {
+        let name = text
+            .trim()
+            .strip_prefix('=')
+            .ok_or_else(|| EditError::Invalid("a cell reference starts with =".to_owned()))?;
+        let at = CellPos::parse(name)
+            .ok_or_else(|| EditError::Invalid(format!("'{}' is not a cell", name.trim())))?;
+        if let Some(index) = self.sheet_readout_at(at) {
+            let readout = &self.sheet.readouts[index];
+            return Ok((readout.node, readout.output.clone()));
+        }
+        let Some(node) = self.sheet_function_at(at) else {
+            return Err(EditError::Invalid(format!(
+                "the cell {} is empty",
+                at.name()
+            )));
+        };
+        let outputs = self
+            .graph()
+            .nodes
+            .get(&node)
+            .and_then(|found| self.ports_of(found))
+            .map(|ports| ports.outputs)
+            .unwrap_or_default();
+        match outputs.as_slice() {
+            [(output, _)] => Ok((node, output.clone())),
+            _ => Err(EditError::Invalid(format!(
+                "the cell {} does not have one result: refer to one of its result cells",
+                at.name()
+            ))),
+        }
+    }
+
+    /// Makes a parameter read the output a cell reference such as `=B3` points at.
+    ///
+    /// # Errors
+    ///
+    /// The reference is not valid, the parameter does not exist, the tool would read its own
+    /// result, or the result's type does not fit the parameter.
+    pub fn sheet_bind_param(
+        &mut self,
+        node: NodeId,
+        param: &str,
+        text: &str,
+    ) -> Result<(), EditError> {
+        let (from, output) = self.sheet_reference(text)?;
+        if from == node {
+            return Err(EditError::Invalid(
+                "a tool cannot read its own result".to_owned(),
+            ));
+        }
+        let found = self
+            .graph()
+            .nodes
+            .get(&node)
+            .ok_or_else(|| EditError::Unknown("the node".to_owned()))?;
+        let spec = self
+            .descriptor_of(found)
+            .and_then(|descriptor| descriptor.params.iter().find(|spec| spec.name == param))
+            .ok_or_else(|| EditError::Unknown(format!("the parameter '{param}'")))?;
+        let port = self.output_type(from, &output)?;
+        if !param_takes(&spec.kind, &port) {
+            return Err(EditError::Invalid(format!(
+                "{} cannot be used as {}",
+                port, spec.label
+            )));
+        }
+        let Some(Node {
+            kind: NodeKind::Tool(tool),
+            ..
+        }) = self.graph_mut().nodes.get_mut(&node)
+        else {
+            return Err(EditError::Unknown("the tool".to_owned()));
+        };
+        tool.params
+            .insert(param.to_owned(), Binding::Wire { node: from, output });
+        Ok(())
+    }
+
+    /// Makes a parameter a plain value again, with its default.
+    pub fn sheet_unbind_param(&mut self, node: NodeId, param: &str) {
+        let default = self
+            .graph()
+            .nodes
+            .get(&node)
+            .and_then(|found| self.descriptor_of(found))
+            .and_then(|descriptor| descriptor.params.iter().find(|spec| spec.name == param))
+            .map(|spec| spec.default.clone());
+        if let (
+            Some(default),
+            Some(Node {
+                kind: NodeKind::Tool(tool),
+                ..
+            }),
+        ) = (default, self.graph_mut().nodes.get_mut(&node))
+        {
+            tool.params
+                .insert(param.to_owned(), Binding::Literal(default));
+        }
+    }
+
+    /// The output a parameter is wired to, and the cell reference that stands for it when a
+    /// result cell shows it.
+    #[must_use]
+    pub fn sheet_param_wire(
+        &self,
+        node: NodeId,
+        param: &str,
+    ) -> Option<(NodeId, String, Option<String>)> {
+        let Some(Node {
+            kind: NodeKind::Tool(tool),
+            ..
+        }) = self.graph().nodes.get(&node)
+        else {
+            return None;
+        };
+        let Some(Binding::Wire { node: from, output }) = tool.params.get(param) else {
+            return None;
+        };
+        let cell = self
+            .sheet
+            .readouts
+            .iter()
+            .find(|readout| readout.node == *from && readout.output == *output)
+            .map(|readout| format!("={}", readout.at.name()));
+        Some((*from, output.clone(), cell))
+    }
+
+    /// Copies a tool: a new tool with the same values and the same input wires, its function cell
+    /// at `at` and its result cells at the same distance from it as the original's.
+    ///
+    /// # Errors
+    ///
+    /// The cell is taken, the node is a folder (its inside would have the same node ids twice), or
+    /// the node is not there.
+    pub fn sheet_paste(&mut self, source: NodeId, at: CellPos) -> Result<NodeId, EditError> {
+        if self.sheet_occupied(at) {
+            return Err(EditError::Invalid(format!(
+                "the cell {} is taken",
+                at.name()
+            )));
+        }
+        let original = self
+            .graph()
+            .nodes
+            .get(&source)
+            .ok_or_else(|| EditError::Unknown("the node to copy".to_owned()))?
+            .clone();
+        if matches!(original.kind, NodeKind::Folder(_)) {
+            return Err(EditError::Invalid(
+                "a folder cannot be copied yet".to_owned(),
+            ));
+        }
+        let from = *self
+            .sheet
+            .cells
+            .get(&source)
+            .ok_or_else(|| EditError::Unknown("the cell of the node".to_owned()))?;
+        let mut copy = original;
+        copy.id = NodeId::new();
+        copy.name = format!("{} copy", copy.name);
+        let id = self.graph_mut().add(copy);
+        self.sheet.cells.insert(id, at);
+        let (dx, dy) = (
+            i32::try_from(i64::from(at.col) - i64::from(from.col)).unwrap_or(0),
+            i32::try_from(i64::from(at.row) - i64::from(from.row)).unwrap_or(0),
+        );
+        let shown: Vec<Readout> = self
+            .sheet
+            .readouts
+            .iter()
+            .filter(|readout| readout.node == source)
+            .cloned()
+            .collect();
+        for readout in shown {
+            let place = readout.at.offset(dx, dy);
+            if let Some(place) = place.filter(|place| !self.sheet_occupied(*place)) {
+                self.sheet.readouts.push(Readout {
+                    at: place,
+                    node: id,
+                    ..readout
+                });
+            }
+        }
+        Ok(id)
     }
 }

@@ -370,6 +370,13 @@ first, and it must be very fast.
     output, never through a secondary node.
   - A calculation cell is a math node. Labels and cell positions live in the
     sidecar.
+  - Decided by the user, 2026-12-11: a cell reference is typed into a parameter as `=B3`; the
+    parameter is then wired to the output the result cell shows (a function cell stands for its
+    only output). Copying a function cell and pasting it makes a new tool with the same values,
+    the same input wires and its result cells. A folder or function block is one function cell
+    that opens its own sheet on a double click, with the path bar of the node editor; the sheet
+    shows the graph that is open in the project, so each folder has its own cell layout. Cells
+    can also be dragged to another cell.
   - Each tool descriptor defines its default cells (which outputs, labels and
     relative positions), so adding a tool fills in its result cells. When a view
     has no layout yet, it is placed automatically.

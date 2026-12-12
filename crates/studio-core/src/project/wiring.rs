@@ -99,7 +99,7 @@ impl Project {
     }
 
     /// The type of an output of a node of the graph being edited.
-    pub(super) fn output_type(&self, node: NodeId, output: &str) -> Result<PortType, EditError> {
+    pub(crate) fn output_type(&self, node: NodeId, output: &str) -> Result<PortType, EditError> {
         let node = self
             .graph()
             .nodes

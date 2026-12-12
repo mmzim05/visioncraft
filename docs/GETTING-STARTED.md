@@ -26,6 +26,10 @@ Moving around:
 - In the node editor and the image pane the scroll wheel zooms. The middle mouse button pans the
   node editor, and the left button pans the image pane. Edit > Preferences changes these and every key (Undo, Redo, Save), and sets the node
   editor's background (plain, grid or points) and whether nodes snap to it.
+- In the Sheet pane drag a cell to another cell to move it. Copy a function cell and paste it into
+  an empty cell to make a tool with the same values and inputs. Type `=B3` into the small field
+  before a parameter in the Properties pane (then Enter) to make the parameter read cell B3.
+  Double click a folder's cell to open its own sheet.
 - Double click a wire to add a point you can drag to bend it; right click the point to take it
   away. With snapping on, the points snap like nodes.
 - After a first run, a change to a tool (a parameter, a region dragged on the image) runs the

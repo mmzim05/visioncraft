@@ -45,6 +45,25 @@ impl CellPos {
         ))
     }
 
+    /// The cell a name such as `B3` stands for: letters for the column, then the row from 1.
+    /// Capitals and small letters mean the same. `None` when it is not a cell name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        let name = name.trim();
+        let split = name.find(|letter: char| !letter.is_ascii_alphabetic())?;
+        let (letters, digits) = name.split_at(split);
+        if letters.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+            return None;
+        }
+        let mut column = 0_u32;
+        for letter in letters.bytes() {
+            let value = u32::from(letter.to_ascii_uppercase() - b'A') + 1;
+            column = column.checked_mul(26)?.checked_add(value)?;
+        }
+        let row: u32 = digits.parse().ok()?;
+        Some(Self::new(column - 1, row.checked_sub(1)?))
+    }
+
     /// The name of the cell as a user reads it: the column as letters, the row from 1, for
     /// example `B3`.
     #[must_use]
@@ -193,6 +212,24 @@ mod tests {
             .collect();
         assert_eq!(names, ["A", "B", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]);
         assert_eq!(CellPos::new(1, 2).name(), "B3");
+    }
+
+    #[test]
+    fn a_cell_name_is_read_back() {
+        for (name, cell) in [
+            ("A1", CellPos::new(0, 0)),
+            ("b3", CellPos::new(1, 2)),
+            (" AA10 ", CellPos::new(26, 9)),
+        ] {
+            assert_eq!(CellPos::parse(name), Some(cell), "{name}");
+        }
+        for name in ["", "A", "7", "A0", "B3x", "3B", "A-1", "$A$1"] {
+            assert_eq!(CellPos::parse(name), None, "{name}");
+        }
+        for col in [0, 25, 26, 701, 702] {
+            let cell = CellPos::new(col, 4);
+            assert_eq!(CellPos::parse(&cell.name()), Some(cell));
+        }
     }
 
     #[test]

@@ -653,6 +653,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                     crate::sheet::show(
                         ui,
                         &mut self.project,
+                        &mut self.graph,
                         &self.timings,
                         &mut selected,
                         &self.palette,

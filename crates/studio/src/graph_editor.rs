@@ -367,7 +367,7 @@ impl GraphEditor {
     }
 
     /// The path of open folders above the editor, when one is open: each name goes back out to it.
-    fn show_path(&mut self, ui: &mut Ui, project: &mut Project) {
+    pub(crate) fn show_path(&mut self, ui: &mut Ui, project: &mut Project) {
         let names = project.scope_names();
         if names.is_empty() {
             return;

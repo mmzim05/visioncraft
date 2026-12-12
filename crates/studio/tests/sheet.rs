@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use studio::{GpuChoice, Studio};
@@ -20,13 +21,61 @@ fn pictures(name: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
 }
 
 fn open_sheet(studio: Studio, height: f32) -> Harness<'static, Studio> {
+    open_sheet_with(studio, height, 1.0 / 4.0)
+}
+
+/// Like [`open_sheet`], with `step` seconds between two frames: a double click needs frames close
+/// in time.
+fn open_sheet_with(studio: Studio, height: f32, step: f32) -> Harness<'static, Studio> {
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, height))
+        .with_step_dt(step)
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
     harness.run();
     harness.get_by_label("Sheet").click();
     harness.run();
     harness
+}
+
+/// Presses the left button at `from`, moves to `to` and lets go there.
+fn drag(harness: &mut Harness<'static, Studio>, from: Pos2, to: Pos2) {
+    harness.event(Event::PointerMoved(from));
+    harness.run();
+    let button = |pressed| Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    harness.event(button(true));
+    harness.run();
+    harness.event(Event::PointerMoved(from + (to - from) * 0.5));
+    harness.run();
+    harness.event(Event::PointerMoved(to));
+    harness.run();
+    harness.event(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run();
+}
+
+/// Clicks twice at `at`, quickly: the window gets one event a frame, so the four events of the two
+/// clicks arrive in four frames close in time.
+fn double_click(harness: &mut Harness<'static, Studio>, at: Pos2) {
+    harness.event(Event::PointerMoved(at));
+    harness.run();
+    for pressed in [true, false, true, false] {
+        harness.event(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    harness.run();
 }
 
 /// Chooses a cell by its name, scrolling it into view first.
@@ -183,5 +232,146 @@ fn cells_get_tools_wires_results_and_moves() -> Result<(), Box<dyn std::error::E
     harness.run();
     assert_eq!(harness.state().project().job.graph.nodes.len(), 3);
     assert!(harness.query_by_label_contains("Blobs:").is_none());
+    Ok(())
+}
+
+#[test]
+fn a_cell_is_dragged_to_another_cell() -> Result<(), Box<dyn std::error::Error>> {
+    let mut harness = open_sheet_with(Studio::new(), 1400.0, 0.02);
+    let target = harness.get_by_label("D4 empty").rect().center();
+    let from = harness.get_by_label("A3 Blob").rect().center();
+    drag(&mut harness, from, target);
+    let sheet = &harness.state().project().sheet;
+    let blob = harness
+        .state()
+        .project()
+        .sheet_function_at(CellPos::new(3, 3))
+        .ok_or("the Blob function did not move to D4")?;
+    assert_eq!(sheet.cells[&blob], CellPos::new(3, 3));
+    // Its result cell went with it.
+    harness.get_by_label_contains("E4 Blobs:");
+    // A result cell can be dragged alone, and a taken cell refuses the drop.
+    let result = harness.get_by_label_contains("E4 Blobs:").rect().center();
+    let taken = harness.get_by_label("A1 Acquire").rect().center();
+    drag(&mut harness, result, taken);
+    harness.get_by_label_contains("is taken");
+    assert_eq!(
+        harness
+            .state()
+            .project()
+            .sheet_readout_at(CellPos::new(4, 3)),
+        harness
+            .state()
+            .project()
+            .sheet
+            .readouts
+            .iter()
+            .position(|readout| readout.at == CellPos::new(4, 3))
+    );
+    assert!(
+        harness
+            .state()
+            .project()
+            .sheet_readout_at(CellPos::new(4, 3))
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_function_is_copied_and_pasted_into_an_empty_cell() {
+    let mut harness = open_sheet(Studio::new(), 1400.0);
+    choose(&mut harness, "A2 Threshold");
+    harness.get_by_label("Copy").click();
+    harness.run();
+    choose(&mut harness, "D2 empty");
+    harness.get_by_label("Paste a copy here").click();
+    harness.run();
+    assert_eq!(harness.state().project().job.graph.nodes.len(), 4);
+    harness.get_by_label("D2 Threshold copy");
+}
+
+#[test]
+fn a_folder_opens_its_own_sheet_on_a_double_click() -> Result<(), Box<dyn std::error::Error>> {
+    let mut harness = open_sheet_with(Studio::new(), 1400.0, 0.02);
+    let project = harness.state_mut().project_mut();
+    let (threshold, blob) = {
+        let nodes = &project.job.graph.nodes;
+        let find = |name: &str| {
+            nodes
+                .iter()
+                .find(|(_, node)| node.name == name)
+                .map(|(id, _)| *id)
+        };
+        (
+            find("Threshold").ok_or("no Threshold")?,
+            find("Blob").ok_or("no Blob")?,
+        )
+    };
+    project.group(&std::collections::BTreeSet::from([threshold, blob]), "Find")?;
+    harness.run();
+    let at = harness.get_by_label("A2 Find").rect().center();
+    double_click(&mut harness, at);
+    assert_eq!(harness.state().project().scope().len(), 1);
+    // The inside has its own sheet: the tools it holds, and a way back out.
+    harness.get_by_label("A2 Threshold");
+    harness.get_by_label("A3 Blob");
+    assert!(harness.query_by_label("A1 Acquire").is_none());
+    // Both the node editor and the sheet have a way back: either one goes out.
+    harness
+        .get_all_by_role_and_label(Role::Button, "Top level")
+        .next()
+        .ok_or("no way back to the top level")?
+        .click();
+    harness.run();
+    assert!(harness.state().project().scope().is_empty());
+    harness.get_by_label("A1 Acquire");
+    Ok(())
+}
+
+#[test]
+fn a_parameter_reads_a_cell_typed_as_a_reference() -> Result<(), Box<dyn std::error::Error>> {
+    let mut harness = open_sheet(Studio::new(), 1400.0);
+    choose(&mut harness, "A2 Threshold");
+    // The second parameter of the Threshold tool is its level.
+    let field = harness
+        .get_all_by_role(Role::TextInput)
+        .filter(|node| node.accesskit_node().placeholder() == Some("=cell"))
+        .nth(1)
+        .ok_or("no reference field")?;
+    field.focus();
+    harness.run();
+    // The second parameter of the Threshold tool is its level.
+    let field = harness
+        .get_all_by_role(Role::TextInput)
+        .filter(|node| node.accesskit_node().placeholder() == Some("=cell"))
+        .nth(1)
+        .ok_or("no reference field")?;
+    field.type_text("=B3");
+    harness.run();
+    // Enter makes the parameter read the cell.
+    harness.key_press(eframe::egui::Key::Enter);
+    harness.run();
+
+    let threshold = harness
+        .state()
+        .project()
+        .sheet_function_at(CellPos::new(0, 1))
+        .ok_or("no Threshold")?;
+    assert_eq!(
+        harness
+            .state()
+            .project()
+            .sheet_param_wire(threshold, "level"),
+        Some((
+            harness
+                .state()
+                .project()
+                .sheet_function_at(CellPos::new(0, 2))
+                .ok_or("no Blob")?,
+            "count".to_owned(),
+            Some("=B3".to_owned())
+        ))
+    );
     Ok(())
 }

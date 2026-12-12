@@ -1,7 +1,8 @@
 //! The spreadsheet editor: another view of the program, modeled on a vision spreadsheet. A
 //! function cell is a node, a result cell shows one output of a node, and a cell is chosen to be
-//! changed from the bar above the grid. Where the cells are lives in the project's sheet (a file
-//! next to the job), never in the job.
+//! changed from the bar above the grid, or dragged to another cell. A folder or function block is
+//! one function cell that opens its own sheet. Where the cells are lives in the project's sheet (a
+//! file next to the job), never in the job.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Ui, Vec2};
 use tool_api::PortType;
@@ -15,6 +16,9 @@ const CELL_WIDTH: f32 = 130.0;
 /// The height of a cell in points.
 const CELL_HEIGHT: f32 = 24.0;
 
+/// How long after a click a second click on the same cell is a double click, in seconds.
+const DOUBLE_CLICK: f64 = 0.4;
+
 /// What the bar above the grid asks for.
 enum Action {
     AddTool(String),
@@ -25,6 +29,14 @@ enum Action {
     RemoveNode(NodeId),
     RemoveReadout(usize),
     StartMove(NodeId),
+    Copy(NodeId),
+    Paste(NodeId),
+}
+
+/// Where a click on a cell takes the user.
+enum Go {
+    Folder(NodeId),
+    Block(visioncore::BlockId),
 }
 
 /// The state kept between frames: the cell the user chose and the node being moved.
@@ -32,6 +44,12 @@ enum Action {
 struct State {
     cursor: Option<CellPos>,
     moving: Option<NodeId>,
+    /// The function cell that Copy took: Paste makes a tool like it.
+    clip: Option<NodeId>,
+    /// The cell a drag started in.
+    dragging: Option<CellPos>,
+    /// The cell last clicked and when, to tell a double click.
+    last_click: Option<(CellPos, f64)>,
     /// Why the last change was refused.
     message: Option<String>,
 }
@@ -48,21 +66,25 @@ fn cell_rect(origin: Pos2, at: CellPos) -> Rect {
 pub fn show(
     ui: &mut Ui,
     project: &mut Project,
+    graph: &mut crate::GraphEditor,
     timings: &Timings,
     selected: &mut Option<NodeId>,
     palette: &crate::Palette,
 ) {
+    graph.show_path(ui, project);
     project.sheet_place_missing();
     let key = ui.make_persistent_id("sheet-state");
     let mut state: State = ui.data_mut(|data| data.get_temp(key)).unwrap_or_default();
     let mut action = None;
+    let mut go = None;
+    keys(ui, project, &mut state, &mut action);
     bar(ui, project, &state, &mut action);
     if let Some(message) = &state.message {
         ui.colored_label(Color32::LIGHT_RED, message);
     }
     ui.separator();
 
-    let extent = project.sheet.extent().unwrap_or(CellPos::new(0, 0));
+    let extent = project.sheet_extent().unwrap_or(CellPos::new(0, 0));
     let (columns, rows) = (extent.col + 3, extent.row + 4);
     let header = CELL_HEIGHT;
     let row_header = 36.0;
@@ -105,12 +127,16 @@ pub fn show(
                 let at = CellPos::new(col, row);
                 let rect = cell_rect(origin, at);
                 let (text, fill, node) = describe(project, timings, at, palette);
+                let drop_here = state.dragging.is_some()
+                    && ui
+                        .input(|input| input.pointer.hover_pos())
+                        .is_some_and(|pos| rect.contains(pos));
                 let response = ui.interact(
                     rect,
                     ui.make_persistent_id(("cell", col, row)),
-                    Sense::click(),
+                    Sense::click_and_drag(),
                 );
-                let chosen = state.cursor == Some(at);
+                let chosen = state.cursor == Some(at) || drop_here;
                 painter.rect_filled(rect.shrink(0.5), 2.0, fill);
                 painter.rect_stroke(
                     rect.shrink(0.5),
@@ -142,6 +168,36 @@ pub fn show(
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
                 });
+                if response.drag_started() && node.is_some() {
+                    state.dragging = Some(at);
+                }
+                if response.drag_stopped()
+                    && state.dragging == Some(at)
+                    && let Some(target) = ui
+                        .input(|input| input.pointer.hover_pos())
+                        .and_then(|pos| cell_at(origin, pos, columns, rows))
+                {
+                    state.dragging = None;
+                    state.cursor = Some(target);
+                    state.message = drag_to(project, at, target);
+                }
+                if response.drag_stopped() {
+                    state.dragging = None;
+                }
+                if response.clicked() {
+                    // Two clicks on one cell within a short time: the click count of egui is not
+                    // used, so a window that gets its events frame by frame works the same.
+                    let now = ui.input(|input| input.time);
+                    if state
+                        .last_click
+                        .is_some_and(|(cell, then)| cell == at && now - then < DOUBLE_CLICK)
+                    {
+                        go = open_inside(project, at);
+                        state.last_click = None;
+                    } else {
+                        state.last_click = Some((at, now));
+                    }
+                }
                 if response.clicked() {
                     if let Some(moving) = state.moving.take() {
                         if project.sheet_move(moving, at).is_err() {
@@ -161,7 +217,88 @@ pub fn show(
     if let Some(action) = action {
         apply(project, &mut state, selected, action);
     }
+    match go {
+        Some(Go::Folder(folder)) => {
+            graph.enter(project, folder);
+            *selected = None;
+            state = State::default();
+        }
+        Some(Go::Block(block)) => {
+            graph.enter_block(project, block);
+            *selected = None;
+            state = State::default();
+        }
+        None => {}
+    }
     ui.data_mut(|data| data.insert_temp(key, state));
+}
+
+/// The cell under a point of the grid, when there is one.
+fn cell_at(origin: Pos2, pos: Pos2, columns: u32, rows: u32) -> Option<CellPos> {
+    let offset = pos - origin;
+    if offset.x < 0.0 || offset.y < 0.0 {
+        return None;
+    }
+    let (col, row) = (
+        (offset.x / CELL_WIDTH) as u32,
+        (offset.y / CELL_HEIGHT) as u32,
+    );
+    (col < columns && row < rows).then(|| CellPos::new(col, row))
+}
+
+/// What dropping the cell `from` on the cell `to` does: a function cell moves with its result
+/// cells, a result cell moves alone. Gives the reason when the move is refused.
+fn drag_to(project: &mut Project, from: CellPos, to: CellPos) -> Option<String> {
+    if from == to {
+        return None;
+    }
+    let moved = match project.sheet_function_at(from) {
+        Some(node) => project.sheet_move(node, to),
+        None => project.sheet_move_readout(project.sheet_readout_at(from)?, to),
+    };
+    moved.err().map(|error| error.to_string())
+}
+
+/// The inside a double click on a cell opens: a folder or a function block instance.
+fn open_inside(project: &Project, at: CellPos) -> Option<Go> {
+    let id = project.sheet_function_at(at)?;
+    match &project.graph().nodes.get(&id)?.kind {
+        NodeKind::Folder(_) => Some(Go::Folder(id)),
+        NodeKind::Block(instance) => Some(Go::Block(instance.block)),
+        NodeKind::Tool(_) | NodeKind::Script(_) => None,
+    }
+}
+
+/// Copy and paste with the keys, while the pointer is over the sheet and no text field has the
+/// keyboard.
+fn keys(ui: &Ui, project: &Project, state: &mut State, action: &mut Option<Action>) {
+    if !ui.ui_contains_pointer() || ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    let (copy, paste) = ui.input(|input| {
+        (
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Copy)),
+            input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Paste(_))),
+        )
+    });
+    let Some(at) = state.cursor else {
+        return;
+    };
+    if copy && let Some(node) = project.sheet_function_at(at) {
+        state.clip = Some(node);
+    }
+    if paste
+        && !project.sheet_occupied(at)
+        && let Some(node) = state.clip
+    {
+        *action = Some(Action::Paste(node));
+    }
 }
 
 /// What a cell shows: its text, its fill, and the node it stands for.
@@ -171,23 +308,28 @@ fn describe(
     at: CellPos,
     palette: &crate::Palette,
 ) -> (String, Color32, Option<NodeId>) {
-    if let Some(id) = project.sheet.function_at(at) {
+    if let Some(id) = project.sheet_function_at(at) {
         let name = project
-            .job
-            .graph
+            .graph()
             .nodes
             .get(&id)
             .map_or_else(|| "?".to_owned(), |node| node.name.clone());
-        let status = timings.at(&[], false, &id).map(|timing| &timing.status);
+        let status = timings
+            .at(project.scope(), project.open_block().is_some(), &id)
+            .map(|timing| &timing.status);
         let fill = status.map_or(palette.panel, |status| {
             status_color(status).gamma_multiply(0.35)
         });
         return (name, fill, Some(id));
     }
-    if let Some(index) = project.sheet.readout_at(at) {
+    if let Some(index) = project.sheet_readout_at(at) {
         let readout = &project.sheet.readouts[index];
         let value = timings
-            .at(&[], false, &readout.node)
+            .at(
+                project.scope(),
+                project.open_block().is_some(),
+                &readout.node,
+            )
             .and_then(|timing| timing.shown.get(&readout.output))
             .cloned()
             .unwrap_or_else(|| "-".to_owned());
@@ -212,20 +354,29 @@ fn bar(ui: &mut Ui, project: &Project, state: &State, action: &mut Option<Action
             return;
         };
         ui.strong(format!("Cell {}", at.name()));
-        if let Some(id) = project.sheet.function_at(at) {
+        if let Some(id) = project.sheet_function_at(at) {
             function_actions(ui, project, id, action);
-        } else if let Some(index) = project.sheet.readout_at(at) {
+        } else if let Some(index) = project.sheet_readout_at(at) {
             ui.label("a result cell");
             if ui.button("Remove the result cell").clicked() {
                 *action = Some(Action::RemoveReadout(index));
             }
         } else {
-            empty_actions(ui, project, action);
+            empty_actions(ui, project, state, action);
         }
     });
 }
 
-fn empty_actions(ui: &mut Ui, project: &Project, action: &mut Option<Action>) {
+fn empty_actions(ui: &mut Ui, project: &Project, state: &State, action: &mut Option<Action>) {
+    if let Some(node) = state.clip
+        && project.graph().nodes.contains_key(&node)
+        && ui
+            .button("Paste a copy here")
+            .on_hover_text("A tool with the same values and the same inputs")
+            .clicked()
+    {
+        *action = Some(Action::Paste(node));
+    }
     ui.menu_button("Add a tool here", |ui| {
         let tools = crate::menu::tool_items(&project.tools);
         if let Some(id) = crate::menu::show_items(ui, &tools) {
@@ -236,7 +387,7 @@ fn empty_actions(ui: &mut Ui, project: &Project, action: &mut Option<Action>) {
         *action = Some(Action::AddCalculation);
     }
     ui.menu_button("Show a result here", |ui| {
-        for (id, node) in &project.job.graph.nodes {
+        for (id, node) in &project.graph().nodes {
             let Some(ports) = project.ports_of(node) else {
                 continue;
             };
@@ -261,7 +412,7 @@ fn empty_actions(ui: &mut Ui, project: &Project, action: &mut Option<Action>) {
 }
 
 fn function_actions(ui: &mut Ui, project: &Project, id: NodeId, action: &mut Option<Action>) {
-    let Some(node) = project.job.graph.nodes.get(&id) else {
+    let Some(node) = project.graph().nodes.get(&id) else {
         return;
     };
     ui.label(format!("function {}", node.name));
@@ -276,8 +427,7 @@ fn function_actions(ui: &mut Ui, project: &Project, id: NodeId, action: &mut Opt
                 };
                 if let Some(Binding::Wire { node: from, output }) = wired {
                     let source = project
-                        .job
-                        .graph
+                        .graph()
                         .nodes
                         .get(from)
                         .map_or("?", |found| found.name.as_str());
@@ -303,6 +453,16 @@ fn function_actions(ui: &mut Ui, project: &Project, id: NodeId, action: &mut Opt
     }
     if ui.button("Move").clicked() {
         *action = Some(Action::StartMove(id));
+    }
+    if ui
+        .button("Copy")
+        .on_hover_text("Then choose an empty cell and paste")
+        .clicked()
+    {
+        *action = Some(Action::Copy(id));
+    }
+    if matches!(node.kind, NodeKind::Folder(_) | NodeKind::Block(_)) {
+        ui.weak("Double click the cell to open it.");
     }
     if ui.button("Delete the function").clicked() {
         *action = Some(Action::RemoveNode(id));
@@ -343,5 +503,10 @@ fn apply(project: &mut Project, state: &mut State, selected: &mut Option<NodeId>
         }
         Action::RemoveReadout(index) => project.sheet_remove_readout(index),
         Action::StartMove(node) => state.moving = Some(node),
+        Action::Copy(node) => state.clip = Some(node),
+        Action::Paste(node) => match project.sheet_paste(node, at) {
+            Ok(id) => *selected = Some(id),
+            Err(error) => state.message = Some(error.to_string()),
+        },
     }
 }

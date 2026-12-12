@@ -14,6 +14,7 @@ pub fn show(
     selected: Option<NodeId>,
     timings: &crate::Timings,
     breakpoints: &mut std::collections::BTreeSet<NodeId>,
+    devices: &crate::devices_pane::DevicesEditor,
 ) {
     let Some(id) = selected else {
         if let Some(block) = project.open_block().filter(|_| project.scope().is_empty()) {
@@ -118,7 +119,7 @@ pub fn show(
                 ui.add_enabled_ui(wire.is_none(), |ui| {
                     let edited = match &current {
                         ParamValue::Map(map) if matches!(spec.kind, ParamKind::Settings) => {
-                            edit_settings(ui, &test_camera_settings(), map)
+                            edit_settings(ui, &camera_settings(devices, tool), map)
                         }
                         _ => edit_param(ui, spec, &current, name),
                     };
@@ -713,10 +714,20 @@ pub(crate) fn edit_param(
     }
 }
 
-/// The settings a camera of a local run has: the test pictures are read by the file camera.
-/// (A camera of a connected runtime may be another driver; its settings are not edited here yet.)
-fn test_camera_settings() -> Vec<tool_api::ParamSpec> {
-    driver_file_camera::driver().descriptor().settings.clone()
+/// The settings of the camera a node names. With a runtime connected they are those of the
+/// driver the runtime uses for that camera; otherwise every camera is the file camera that reads
+/// the test pictures.
+fn camera_settings(
+    devices: &crate::devices_pane::DevicesEditor,
+    tool: &visioncore::ToolNode,
+) -> Vec<tool_api::ParamSpec> {
+    let name = match tool.params.get("device") {
+        Some(Binding::Literal(ParamValue::Text(name))) => name.as_str(),
+        _ => "",
+    };
+    devices
+        .camera_settings(name)
+        .unwrap_or_else(|| driver_file_camera::driver().descriptor().settings.clone())
 }
 
 /// An editor for the settings of a device, one row for each setting its driver describes. A

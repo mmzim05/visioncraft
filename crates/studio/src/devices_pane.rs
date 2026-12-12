@@ -101,6 +101,22 @@ impl DevicesEditor {
         &self.draft
     }
 
+    /// The settings a program may change on the camera `name`, as the driver of that camera in
+    /// the draft describes them. `None` when the devices were not read from a runtime; empty
+    /// when the runtime has no such camera or its driver has no settings.
+    #[must_use]
+    pub fn camera_settings(&self, name: &str) -> Option<Vec<ParamSpec>> {
+        self.answer.as_ref()?;
+        Some(
+            self.draft
+                .cameras
+                .get(name)
+                .and_then(|camera| self.descriptor(&camera.driver, camera.version))
+                .map(|driver| driver.settings.clone())
+                .unwrap_or_default(),
+        )
+    }
+
     /// Whether the draft differs from what the runtime has.
     #[must_use]
     pub fn changed(&self) -> bool {
@@ -391,5 +407,43 @@ impl DevicesEditor {
                 writable: false,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(camera: &str) -> DevicesAnswer {
+        let file = driver_file_camera::driver().descriptor().clone();
+        let mut config = DevicesConfig::default();
+        config.cameras.insert(
+            camera.to_owned(),
+            CameraConfig {
+                driver: file.id,
+                version: file.version,
+                config: Params::new(),
+            },
+        );
+        DevicesAnswer {
+            config,
+            camera_status: std::collections::BTreeMap::new(),
+            link_status: Vec::new(),
+            link_problems: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_camera_has_the_settings_of_the_driver_the_runtime_uses_for_it() {
+        let mut editor = DevicesEditor::default();
+        assert_eq!(editor.camera_settings("cam"), None, "no runtime read yet");
+        let file = driver_file_camera::driver().descriptor().clone();
+        editor.load(answer("cam"), vec![file.clone()]);
+        assert_eq!(editor.camera_settings("cam"), Some(file.settings));
+        assert_eq!(
+            editor.camera_settings("other"),
+            Some(Vec::new()),
+            "the runtime has no camera of that name"
+        );
     }
 }

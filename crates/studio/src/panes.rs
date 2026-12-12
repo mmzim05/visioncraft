@@ -639,6 +639,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         selected,
                         &self.timings,
                         &mut self.graph.breakpoints,
+                        self.runtimes.devices(),
                     );
                     self.show_test_pictures(ui);
                 }

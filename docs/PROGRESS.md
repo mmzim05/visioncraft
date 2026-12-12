@@ -1049,3 +1049,8 @@ first, physical cameras and PLCs last.)
 - 2026-12-12 (#16): a node's outputs show as short text next to its output pins, outside the node;
   an output that writes to a tag shows the tag's value instead ("-" before a run). Snapshot
   `node_outputs` shows it. Several snapshots changed because the example's count writes to a tag.
+- 2026-12-12 (#16): the Acquire node's settings editor follows the connected runtime: the schema is
+  the settings of the driver the runtime's Devices draft uses for the node's camera, every
+  setting editable. With no runtime read it is the file camera's (`DevicesEditor::camera_settings`,
+  unit test). Not tested against a live runtime with a second driver: the only camera driver built
+  in is the file camera.

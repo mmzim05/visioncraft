@@ -99,7 +99,8 @@ pub fn show(
     let NodeKind::Tool(tool) = &mut node.kind else {
         return;
     };
-    egui::Grid::new("params").num_columns(2).show(ui, |ui| {
+    // One parameter per block, the label above its editor: a narrow pane then cuts nothing off.
+    ui.vertical(|ui| {
         for spec in &descriptor.params {
             let name = ui.label(&spec.label).id;
             let current = match tool.params.get(&spec.name) {
@@ -121,7 +122,7 @@ pub fn show(
                     }
                 });
             });
-            ui.end_row();
+            ui.add_space(4.0);
         }
     });
     if let Some((param, text)) = reference {

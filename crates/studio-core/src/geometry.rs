@@ -15,54 +15,15 @@ pub struct Target {
     pub value: ParamValue,
 }
 
-/// What the user did to a geometry parameter on the image.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Change {
-    /// A handle was dragged to a place, in image coordinates.
-    Move {
-        /// Which of the shape's handles moved.
-        handle: usize,
-        /// Where it is now.
-        to: Point,
-    },
-    /// A corner was added to a polygon at a place, in image coordinates.
-    Add {
-        /// Where the corner is.
-        at: Point,
-    },
-    /// A corner of a polygon was removed.
-    Remove {
-        /// Which corner.
-        handle: usize,
-    },
-}
-
-/// An edit of a geometry parameter made on the image.
+/// A handle dragged on the image.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HandleEdit {
     /// The parameter that changes.
     pub param: String,
-    /// What was done to it.
-    pub change: Change,
-}
-
-/// Whether the value is a polygon, whose corners can be added and removed.
-#[must_use]
-pub const fn is_polygon(value: &ParamValue) -> bool {
-    matches!(value, ParamValue::Region(Region::Polygon(_)))
-}
-
-/// Applies an edit to the parameter's value.
-pub fn apply(value: &mut ParamValue, change: &Change) {
-    match change {
-        Change::Move { handle, to } => move_handle(value, *handle, *to),
-        Change::Add { at } => {
-            add_vertex(value, *at);
-        }
-        Change::Remove { handle } => {
-            remove_vertex(value, *handle);
-        }
-    }
+    /// Which of its handles moved.
+    pub handle: usize,
+    /// Where the handle is now, in image coordinates.
+    pub to: Point,
 }
 
 /// The shape a geometry value stands for, to draw it over the image.
@@ -204,115 +165,9 @@ pub fn move_handle(value: &mut ParamValue, index: usize, to: Point) {
     }
 }
 
-/// Adds a corner to a polygon at `at`, between the two corners of the edge nearest to it, and
-/// returns the new corner's handle index. Any other value is left alone and gives `None`.
-pub fn add_vertex(value: &mut ParamValue, at: Point) -> Option<usize> {
-    let ParamValue::Region(Region::Polygon(points)) = value else {
-        return None;
-    };
-    let count = points.len();
-    let after = (0..count)
-        .min_by(|&a, &b| {
-            let near = |edge: usize| distance_to_edge(at, points[edge], points[(edge + 1) % count]);
-            near(a).total_cmp(&near(b))
-        })
-        .unwrap_or(0);
-    points.insert(after + 1, at);
-    Some(after + 1)
-}
-
-/// Removes corner `index` of a polygon. A polygon keeps at least three corners: with fewer left,
-/// or for an index it lacks or another value, nothing changes and the answer is `false`.
-pub fn remove_vertex(value: &mut ParamValue, index: usize) -> bool {
-    match value {
-        ParamValue::Region(Region::Polygon(points)) if points.len() > 3 && index < points.len() => {
-            points.remove(index);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// How far `at` is from the segment `a`..`b`.
-fn distance_to_edge(at: Point, a: Point, b: Point) -> f64 {
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
-    let length_squared = dx * dx + dy * dy;
-    let along = if length_squared == 0.0 {
-        0.0
-    } else {
-        (((at.x - a.x) * dx + (at.y - a.y) * dy) / length_squared).clamp(0.0, 1.0)
-    };
-    at.distance_to(Point::new(a.x + along * dx, a.y + along * dy))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn square() -> ParamValue {
-        ParamValue::Region(Region::Polygon(vec![
-            Point::new(0.0, 0.0),
-            Point::new(10.0, 0.0),
-            Point::new(10.0, 10.0),
-            Point::new(0.0, 10.0),
-        ]))
-    }
-
-    #[test]
-    fn a_new_corner_goes_into_the_nearest_edge() {
-        let mut value = square();
-        // Just outside the right edge, which runs from corner 1 to corner 2.
-        let index = add_vertex(&mut value, Point::new(12.0, 5.0));
-        assert_eq!(index, Some(2));
-        assert_eq!(
-            handles(&value),
-            vec![
-                Point::new(0.0, 0.0),
-                Point::new(10.0, 0.0),
-                Point::new(12.0, 5.0),
-                Point::new(10.0, 10.0),
-                Point::new(0.0, 10.0),
-            ]
-        );
-        // Near the closing edge, from the last corner back to the first.
-        let mut value = square();
-        assert_eq!(add_vertex(&mut value, Point::new(-2.0, 5.0)), Some(4));
-    }
-
-    #[test]
-    fn an_edit_of_each_kind_changes_the_polygon() {
-        let mut value = square();
-        assert!(is_polygon(&value));
-        apply(
-            &mut value,
-            &Change::Add {
-                at: Point::new(5.0, -3.0),
-            },
-        );
-        assert_eq!(handles(&value).len(), 5);
-        apply(
-            &mut value,
-            &Change::Move {
-                handle: 1,
-                to: Point::new(5.0, -4.0),
-            },
-        );
-        assert_eq!(handles(&value)[1], Point::new(5.0, -4.0));
-        apply(&mut value, &Change::Remove { handle: 1 });
-        assert_eq!(handles(&value).len(), 4);
-    }
-
-    #[test]
-    fn a_polygon_keeps_three_corners() {
-        let mut value = square();
-        assert!(remove_vertex(&mut value, 1));
-        assert_eq!(handles(&value).len(), 3);
-        assert!(!remove_vertex(&mut value, 0));
-        assert_eq!(handles(&value).len(), 3);
-        let mut other = ParamValue::Point(Point::new(1.0, 1.0));
-        assert!(!remove_vertex(&mut other, 0));
-        assert_eq!(add_vertex(&mut other, Point::new(2.0, 2.0)), None);
-    }
 
     fn rect() -> ParamValue {
         ParamValue::Region(Region::Rect(Rect {

@@ -4,7 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui, Vec2};
 use tool_api::{Image, OverlayItem, OverlayRole, OverlayShape, Point, Region};
 
 use crate::theme::Palette;
-use studio_core::geometry::{self, Change, HandleEdit, Target};
+use studio_core::geometry::{self, HandleEdit, Target};
 
 /// How far the picture is zoomed and moved: zoom 1 fits the picture to the pane.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,33 +186,13 @@ impl ImageViewer {
                 (Some((target, handle)), Some(pos)) if target < targets.len() => {
                     edit = Some(HandleEdit {
                         param: targets[target].param.clone(),
-                        change: Change::Move {
-                            handle,
-                            to: to_image(pos),
-                        },
+                        handle,
+                        to: to_image(pos),
                     });
                 }
                 (Some(_), _) => {}
                 (None, _) => {}
             }
-        }
-        // Shift and a click edit a polygon's corners: on a corner it removes it, elsewhere it adds
-        // one in the nearest edge.
-        if response.clicked()
-            && ui.input(|input| input.modifiers.shift)
-            && let Some(pos) = response.interact_pointer_pos()
-            && let Some(target) = targets
-                .iter()
-                .find(|found| geometry::is_polygon(&found.value))
-        {
-            let removed = nearest_handle(std::slice::from_ref(target), pos, &to_screen);
-            edit = Some(HandleEdit {
-                param: target.param.clone(),
-                change: match removed {
-                    Some((_, handle)) => Change::Remove { handle },
-                    None => Change::Add { at: to_image(pos) },
-                },
-            });
         }
         if response.dragged_by(controls.image_pan_button().as_pointer()) && self.grab.is_none() {
             self.view.pan += response.drag_delta();

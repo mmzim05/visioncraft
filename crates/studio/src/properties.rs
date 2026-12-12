@@ -696,11 +696,32 @@ pub(crate) fn edit_param(
             changed.then_some(ParamValue::Region(edited))
         }
         _ => {
-            // Settings come from the device. Until that editor exists the value is shown as it is.
-            ui.weak(format!("{current:?}"));
+            // Settings come from the device. Until that editor exists the value is shown as text.
+            ui.weak(match current {
+                ParamValue::Map(map) => settings_summary(map),
+                other => format!("{other:?}"),
+            });
             None
         }
     }
+}
+
+/// The settings of a device as one line of text: "none set", or `name = value` pairs.
+fn settings_summary(settings: &std::collections::BTreeMap<String, ParamValue>) -> String {
+    if settings.is_empty() {
+        return "none set (the camera's own)".to_owned();
+    }
+    settings
+        .iter()
+        .map(|(name, value)| match value {
+            ParamValue::Number(number) => format!("{name} = {number}"),
+            ParamValue::Integer(integer) => format!("{name} = {integer}"),
+            ParamValue::Bool(flag) => format!("{name} = {flag}"),
+            ParamValue::Text(text) | ParamValue::Choice(text) => format!("{name} = {text}"),
+            _ => format!("{name} = ..."),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A number the user drags or types, named for screen readers. Returns whether it changed.
@@ -836,5 +857,28 @@ fn reshape(region: &Region, wanted: &str) -> Region {
             height: half_h * 2.0,
             angle_deg: angle,
         }),
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn empty_settings_read_as_the_cameras_own() {
+        assert_eq!(
+            settings_summary(&BTreeMap::new()),
+            "none set (the camera's own)"
+        );
+    }
+
+    #[test]
+    fn settings_read_as_name_value_pairs() {
+        let settings = BTreeMap::from([
+            ("gain".to_owned(), ParamValue::Number(2.5)),
+            ("gray".to_owned(), ParamValue::Bool(true)),
+        ]);
+        assert_eq!(settings_summary(&settings), "gain = 2.5, gray = true");
     }
 }

@@ -1039,5 +1039,5 @@ first, physical cameras and PLCs last.)
   nodes with a guessed node size, is not magnified above 1:1, and fits again while the pane changes
   size until the user moves the view (vendored egui-snarl, `PATCHES.md`). Tests that press at pixel
   positions of the default layout moved with it (`tests/common/mod.rs` has the node titles).
-  Open: a node added from the tool list can sit over another node's picture preview; a real
-  camera settings editor (needs camera name to driver).
+  Open: settings of a connected runtime's camera (only the file camera's are edited, see #117).
+  Also done: the Acquire node edits the file camera's settings; new nodes avoid overlapping others.

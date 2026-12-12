@@ -335,11 +335,29 @@ impl GraphEditor {
         tool_id: &str,
     ) -> Result<NodeId, crate::EditError> {
         let node = project.add_tool(tool_id)?;
-        // A grid of three columns and three rows, which is what the editor shows at first, so the
-        // new node is always in view.
-        let slot = self.snarl.nodes_pos_ids().count();
-        let (column, row) = (slot % 3, (slot / 3) % 3);
-        let at = Pos2::new(20.0 + 150.0 * column as f32, 60.0 + 90.0 * row as f32);
+        // A grid of three columns, which is what the editor shows at first, filled from the top so
+        // the new node is in view while there is room.
+        // The first place no node is near: a node with a picture under it is about 170 tall.
+        let taken: Vec<Pos2> = self
+            .snarl
+            .nodes_pos_ids()
+            .map(|(_, position, _)| position)
+            .collect();
+        let place = |slot: usize| {
+            Pos2::new(
+                20.0 + 150.0 * (slot % 3) as f32,
+                60.0 + 90.0 * ((slot / 3) % 12) as f32,
+            )
+        };
+        let free = |at: Pos2| {
+            taken
+                .iter()
+                .all(|other| (other.x - at.x).abs() >= 140.0 || (other.y - at.y).abs() >= 190.0)
+        };
+        let at = (0..36)
+            .map(place)
+            .find(|at| free(*at))
+            .unwrap_or_else(|| place(taken.len()));
         self.snarl.insert_node(at, node);
         self.selected = Some(node);
         Ok(node)

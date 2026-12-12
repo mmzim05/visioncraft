@@ -36,6 +36,9 @@ pub(crate) struct Session {
     /// Set when a scan that stopped at the edited node left the nodes after it for the end of the
     /// edit.
     pub(crate) downstream_due: bool,
+    /// The program a run failed on (it did not pass the checks), so a changed program runs again
+    /// but the same one does not run again and again.
+    pub(crate) failed_on: Option<visioncore::Job>,
 }
 
 impl Session {
@@ -52,6 +55,7 @@ impl Session {
             shown: (None, 0),
             following: false,
             downstream_due: false,
+            failed_on: None,
         }
     }
 }

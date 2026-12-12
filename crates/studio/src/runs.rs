@@ -186,6 +186,7 @@ impl Studio {
         match result {
             Ok(result) => {
                 self.run.following = true;
+                self.run.failed_on = None;
                 if let Some(local) = &self.run.local {
                     self.behavior.tag_values = local.tags();
                 }
@@ -208,6 +209,7 @@ impl Studio {
             }
             Err(error) => {
                 self.behavior.log.push(format!("Run failed: {error}"));
+                self.run.failed_on = Some(self.behavior.project.job.clone());
                 self.run.continuous = false;
             }
         }
@@ -224,6 +226,9 @@ impl Studio {
         let Some(local) = self.run.local.clone() else {
             return;
         };
+        if self.run.failed_on.as_ref() == Some(&self.behavior.project.job) {
+            return;
+        }
         let changed = !local.is_deployed(&self.behavior.project.job);
         if editing {
             if !changed || self.behavior.editor.live_edit != crate::LiveEdit::WhileEditing {

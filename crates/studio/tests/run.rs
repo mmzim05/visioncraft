@@ -580,6 +580,52 @@ fn a_change_runs_the_edited_tool_and_the_tools_after_it_but_not_the_camera()
 }
 
 #[test]
+fn a_program_that_fails_its_checks_is_not_run_again_until_it_changes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("edit-fails")?;
+    let studio = Studio::new()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    // The Threshold node loses its picture: the program no longer passes the checks.
+    let threshold = node_named(harness.state(), "Threshold");
+    let image = harness.state().project().graph().nodes[&threshold].clone();
+    let visioncore::NodeKind::Tool(tool) = &image.kind else {
+        return Err("Threshold is a tool".into());
+    };
+    let mut broken = tool.clone();
+    broken.inputs.remove("image");
+    harness
+        .state_mut()
+        .project_mut()
+        .graph_mut()
+        .nodes
+        .get_mut(&threshold)
+        .ok_or("the node is there")?
+        .kind = visioncore::NodeKind::Tool(broken);
+    for _ in 0..5 {
+        harness.run();
+    }
+    let failures = |harness: &Harness<'static, Studio>| {
+        harness
+            .state()
+            .log()
+            .iter()
+            .filter(|line| line.starts_with("Run failed"))
+            .count()
+    };
+    assert_eq!(failures(&harness), 1);
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
 fn while_the_user_drags_only_the_edited_tool_runs_and_the_tools_after_it_run_at_the_end()
 -> Result<(), Box<dyn std::error::Error>> {
     use eframe::egui::{Event, Modifiers, PointerButton, pos2};

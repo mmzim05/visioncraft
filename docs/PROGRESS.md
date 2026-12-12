@@ -20,9 +20,16 @@ All four pass as of the last update, and CI is green on `main`. Push after every
 
 This repository uses SHA-256 object ids. `actions/checkout` cannot fetch such a repository,
 so the CI jobs check out by hand. Keep that step if you edit the workflow. Tools installed on this machine: `cargo-deny`,
-`cargo-nextest`, `vulkan-swrast`. The user does not allow desktop access (no `grim`,
-`ydotool`, `wtype`). UI checks go through `egui_kittest` and the studio's own
-`--screenshot` option (see Testing in DESIGN.md), never through the desktop.
+`cargo-nextest`, `vulkan-swrast`, `sway`, `grim`, `wtype`, `wayvnc`, `novnc`.
+
+Live UI checks (2026-12-11, the user allowed it): a headless `sway` already runs as
+`WAYLAND_DISPLAY=wayland-1` with `XDG_RUNTIME_DIR=/run/user/1000`. Start the studio with
+`target/debug/visioncraft-studio &`, then `grim out.png` for a screenshot and `wtype` for keys.
+The sway seat has no pointer, so `swaymsg ... cursor` does nothing. Clicks go through noVNC
+(`http://100.64.0.1:6080/vnc.html?autoconnect=true&resize=scale`, 1920x1080) in the Playwright
+browser: `page.mouse.move(x, y)`, `down()`, `up()`. Another studio window may already be open on
+that desktop (not yours: do not kill it). Automated UI tests still go through `egui_kittest`
+and the studio's `--screenshot` option (see Testing in DESIGN.md).
 
 ## Rules that are easy to miss
 

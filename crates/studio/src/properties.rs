@@ -794,7 +794,6 @@ fn region_editor(ui: &mut Ui, region: &mut Region) -> bool {
         Region::Rect(_) => "Rectangle",
         Region::Ellipse(_) => "Ellipse",
         Region::Ring { .. } => "Ring",
-        Region::Polygon(_) => "Polygon",
     };
     let shape = egui::ComboBox::from_id_salt("region-shape")
         .selected_text(name(region))
@@ -841,9 +840,6 @@ fn region_editor(ui: &mut Ui, region: &mut Region) -> bool {
             *inner_radius = inner_radius.max(0.0);
             *outer_radius = outer_radius.max(*inner_radius + 1.0);
         }
-        Region::Polygon(points) => {
-            ui.weak(format!("{} corners: drag them on the image", points.len()));
-        }
     }
     changed
 }
@@ -868,14 +864,6 @@ fn reshape(region: &Region, wanted: &str) -> Region {
             outer_radius,
             ..
         } => (*center, *outer_radius, *outer_radius, 0.0),
-        Region::Polygon(points) => {
-            let count = points.len().max(1) as f64;
-            let center = tool_api::Point::new(
-                points.iter().map(|point| point.x).sum::<f64>() / count,
-                points.iter().map(|point| point.y).sum::<f64>() / count,
-            );
-            (center, 20.0, 20.0, 0.0)
-        }
     };
     match wanted {
         "Ellipse" => Region::Ellipse(tool_api::Ellipse {

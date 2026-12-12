@@ -22,7 +22,6 @@ fn descriptor() -> Descriptor {
             "rectangle",
             "ellipse",
             "ring",
-            "polygon",
             "mask",
             "area",
         ]
@@ -48,8 +47,7 @@ fn descriptor() -> Descriptor {
         changelog:
             "First version. Edit the region on the image; wire a transform in (from a fixture, \
                     say) to make it follow the part. area is in square pixels, or square world \
-                    units after a calibration transform. center is the middle of the region's box \
-                    (for a polygon, its centroid)."
+                    units after a calibration transform. center is the middle of the region."
                 .to_owned(),
     }
 }
@@ -63,14 +61,6 @@ fn area(region: &Region) -> f64 {
             outer_radius,
             ..
         } => std::f64::consts::PI * (outer_radius.powi(2) - inner_radius.powi(2)),
-        Region::Polygon(points) => {
-            let doubled: f64 = points
-                .iter()
-                .zip(points.iter().cycle().skip(1))
-                .map(|(a, b)| a.x * b.y - b.x * a.y)
-                .sum();
-            doubled.abs() / 2.0
-        }
     }
 }
 
@@ -79,13 +69,6 @@ fn center(region: &Region) -> Point {
         Region::Rect(rect) => rect.center,
         Region::Ellipse(ellipse) => ellipse.center,
         Region::Ring { center, .. } => *center,
-        Region::Polygon(points) => {
-            let count = points.len().max(1) as f64;
-            Point::new(
-                points.iter().map(|p| p.x).sum::<f64>() / count,
-                points.iter().map(|p| p.y).sum::<f64>() / count,
-            )
-        }
     }
 }
 
@@ -159,12 +142,6 @@ mod tests {
         assert!(
             (measure(ring, None)?.values.number("area")? - 3.0 * std::f64::consts::PI).abs() < 1e-9
         );
-        let triangle = Region::Polygon(vec![
-            Point::new(0.0, 0.0),
-            Point::new(4.0, 0.0),
-            Point::new(0.0, 3.0),
-        ]);
-        assert_eq!(measure(triangle, None)?.values.number("area")?, 6.0);
         Ok(())
     }
 

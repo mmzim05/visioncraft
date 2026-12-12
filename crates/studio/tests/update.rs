@@ -72,7 +72,12 @@ fn ask_now(harness: &mut Harness<'_, Studio>) {
 fn a_newer_release_shows_a_card_with_its_notes_and_is_remembered_offline()
 -> Result<(), Box<dyn std::error::Error>> {
     let file = file("newer");
-    let mut harness = open(Studio::new().with_updates(file.clone(), newer, false, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file.clone(),
+        newer,
+        false,
+        None,
+    ));
     assert!(harness.query_by_label_contains("Update 9").is_none());
     ask_now(&mut harness);
     wait(&mut harness, |harness| {
@@ -85,7 +90,12 @@ fn a_newer_release_shows_a_card_with_its_notes_and_is_remembered_offline()
     harness.get_by_label("This is VisionCraft 0.0.1.");
 
     // Next session, offline: the answer was kept, so the button is there at once.
-    let mut again = open(Studio::new().with_updates(file.clone(), offline, false, None));
+    let mut again = open(Studio::new().with_example().with_updates(
+        file.clone(),
+        offline,
+        false,
+        None,
+    ));
     again.get_by_label("Update 9.0.0").click();
     again.run();
     again.get_by_label("Version 9.0.0 is available");
@@ -96,7 +106,12 @@ fn a_newer_release_shows_a_card_with_its_notes_and_is_remembered_offline()
 #[test]
 fn skipping_a_version_hides_it_until_a_newer_one_comes() -> Result<(), Box<dyn std::error::Error>> {
     let file = file("skip");
-    let mut harness = open(Studio::new().with_updates(file.clone(), newer, false, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file.clone(),
+        newer,
+        false,
+        None,
+    ));
     ask_now(&mut harness);
     wait(&mut harness, |harness| {
         harness.query_by_label("Skip this version").is_some()
@@ -106,7 +121,11 @@ fn skipping_a_version_hides_it_until_a_newer_one_comes() -> Result<(), Box<dyn s
     assert!(!harness.state().update_card_open());
     assert!(harness.query_by_label_contains("Update 9").is_none());
     // The choice is kept.
-    let again = open(Studio::new().with_updates(file.clone(), offline, false, None));
+    let again = open(
+        Studio::new()
+            .with_example()
+            .with_updates(file.clone(), offline, false, None),
+    );
     assert!(again.query_by_label_contains("Update 9").is_none());
     let _ = std::fs::remove_dir_all(file.parent().ok_or("no folder")?);
     Ok(())
@@ -115,7 +134,12 @@ fn skipping_a_version_hides_it_until_a_newer_one_comes() -> Result<(), Box<dyn s
 #[test]
 fn up_to_date_and_failed_checks_say_so_when_the_user_asked()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open(Studio::new().with_updates(file("same"), same, false, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file("same"),
+        same,
+        false,
+        None,
+    ));
     ask_now(&mut harness);
     wait(&mut harness, |harness| {
         harness
@@ -123,7 +147,12 @@ fn up_to_date_and_failed_checks_say_so_when_the_user_asked()
             .is_some()
     })?;
 
-    let mut harness = open(Studio::new().with_updates(file("offline"), offline, false, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file("offline"),
+        offline,
+        false,
+        None,
+    ));
     ask_now(&mut harness);
     wait(&mut harness, |harness| {
         harness
@@ -136,7 +165,7 @@ fn up_to_date_and_failed_checks_say_so_when_the_user_asked()
 
 #[test]
 fn a_launcher_that_manages_the_install_gets_the_update() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open(Studio::new().with_updates(
+    let mut harness = open(Studio::new().with_example().with_updates(
         file("managed"),
         newer,
         false,
@@ -157,7 +186,12 @@ fn the_studio_asks_by_itself_only_when_allowed_and_a_day_has_passed()
 -> Result<(), Box<dyn std::error::Error>> {
     // A development build: not allowed, so it never asks by itself.
     let before = ASKED.load(Ordering::SeqCst);
-    let mut harness = open(Studio::new().with_updates(file("dev"), counted, false, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file("dev"),
+        counted,
+        false,
+        None,
+    ));
     harness.run();
     std::thread::sleep(Duration::from_millis(100));
     harness.run();
@@ -165,7 +199,12 @@ fn the_studio_asks_by_itself_only_when_allowed_and_a_day_has_passed()
 
     // A release build: it asks at the first frame, quietly, and the button shows.
     let file = file("auto");
-    let mut harness = open(Studio::new().with_updates(file.clone(), counted, true, None));
+    let mut harness = open(Studio::new().with_example().with_updates(
+        file.clone(),
+        counted,
+        true,
+        None,
+    ));
     wait(&mut harness, |harness| {
         harness.query_by_label("Update 9.0.0").is_some()
     })?;
@@ -175,7 +214,12 @@ fn the_studio_asks_by_itself_only_when_allowed_and_a_day_has_passed()
         "an automatic check opens nothing"
     );
     // Asked less than a day ago: the next session does not ask again.
-    let mut again = open(Studio::new().with_updates(file.clone(), counted, true, None));
+    let mut again = open(Studio::new().with_example().with_updates(
+        file.clone(),
+        counted,
+        true,
+        None,
+    ));
     again.run();
     std::thread::sleep(Duration::from_millis(100));
     again.run();

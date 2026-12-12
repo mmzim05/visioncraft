@@ -41,7 +41,9 @@ fn trust_the_fingerprint_sign_in_and_deploy_from_the_pane() -> Result<(), Box<dy
     let server = start("pane")?;
     let file = std::env::temp_dir().join(format!("studio-runtimes-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&file);
-    let studio = Studio::new().with_runtimes_file(file.clone());
+    let studio = Studio::new()
+        .with_example()
+        .with_runtimes_file(file.clone());
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1000.0))
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
@@ -249,7 +251,7 @@ fn the_pane_shows_the_crash_reports_and_acknowledges_them() -> Result<(), Box<dy
             server.address, server.fingerprint
         ),
     )?;
-    let studio = Studio::new().with_runtimes_file(file);
+    let studio = Studio::new().with_example().with_runtimes_file(file);
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1000.0))
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
@@ -305,7 +307,7 @@ fn the_pane_manages_the_accounts_of_a_runtime() -> Result<(), Box<dyn Error>> {
             server.address, server.fingerprint
         ),
     )?;
-    let studio = Studio::new().with_runtimes_file(file);
+    let studio = Studio::new().with_example().with_runtimes_file(file);
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1400.0))
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);

@@ -90,7 +90,7 @@ fn choose(harness: &mut Harness<'_, Studio>, label: &str) {
 
 #[test]
 fn the_sheet_places_the_example_program() {
-    let harness = open_sheet(Studio::new(), 800.0);
+    let harness = open_sheet(Studio::new().with_example(), 800.0);
     // Each node of the program has its function cell, in the order the wires need, and the tools
     // that ask for result cells have them next to the function.
     harness.get_by_label("A1 Acquire");
@@ -106,6 +106,7 @@ fn the_sheet_places_the_example_program() {
 fn a_run_fills_the_result_cells() -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("results")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -138,7 +139,7 @@ fn a_run_fills_the_result_cells() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn cells_get_tools_wires_results_and_moves() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open_sheet(Studio::new(), 1400.0);
+    let mut harness = open_sheet(Studio::new().with_example(), 1400.0);
 
     // An empty cell gets a tool: the bar offers it for the chosen cell.
     choose(&mut harness, "A5 empty");
@@ -237,7 +238,7 @@ fn cells_get_tools_wires_results_and_moves() -> Result<(), Box<dyn std::error::E
 
 #[test]
 fn a_cell_is_dragged_to_another_cell() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open_sheet_with(Studio::new(), 1400.0, 0.02);
+    let mut harness = open_sheet_with(Studio::new().with_example(), 1400.0, 0.02);
     let target = harness.get_by_label("D4 empty").rect().center();
     let from = harness.get_by_label("A3 Blob").rect().center();
     drag(&mut harness, from, target);
@@ -280,7 +281,7 @@ fn a_cell_is_dragged_to_another_cell() -> Result<(), Box<dyn std::error::Error>>
 
 #[test]
 fn a_function_is_copied_and_pasted_into_an_empty_cell() {
-    let mut harness = open_sheet(Studio::new(), 1400.0);
+    let mut harness = open_sheet(Studio::new().with_example(), 1400.0);
     choose(&mut harness, "A2 Threshold");
     harness.get_by_label("Copy").click();
     harness.run();
@@ -293,7 +294,7 @@ fn a_function_is_copied_and_pasted_into_an_empty_cell() {
 
 #[test]
 fn a_folder_opens_its_own_sheet_on_a_double_click() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open_sheet_with(Studio::new(), 1400.0, 0.02);
+    let mut harness = open_sheet_with(Studio::new().with_example(), 1400.0, 0.02);
     let project = harness.state_mut().project_mut();
     let (threshold, blob) = {
         let nodes = &project.job.graph.nodes;
@@ -331,7 +332,7 @@ fn a_folder_opens_its_own_sheet_on_a_double_click() -> Result<(), Box<dyn std::e
 
 #[test]
 fn a_parameter_reads_a_cell_typed_as_a_reference() -> Result<(), Box<dyn std::error::Error>> {
-    let mut harness = open_sheet(Studio::new(), 1400.0);
+    let mut harness = open_sheet(Studio::new().with_example(), 1400.0);
     choose(&mut harness, "A2 Threshold");
     // The second parameter of the Threshold tool is its level.
     let field = harness

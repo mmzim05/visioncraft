@@ -17,10 +17,10 @@ fn harness(studio: Studio) -> Harness<'static, Studio> {
 
 #[test]
 fn the_default_workspace_is_drawn_in_dark_and_light() {
-    let mut dark = harness(Studio::new());
+    let mut dark = harness(Studio::new().with_example());
     dark.run();
     dark.snapshot("shell_dark");
-    let mut studio = Studio::new();
+    let mut studio = Studio::new().with_example();
     studio.set_mode(Mode::Light);
     let mut light = harness(studio);
     light.run();
@@ -32,7 +32,7 @@ fn the_default_workspace_is_drawn_in_dark_and_light() {
 
 #[test]
 fn every_pane_has_a_tab_or_a_title() {
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     // Tabbed panes show their titles; the others show what they hold.
     for text in [
@@ -54,7 +54,7 @@ fn every_pane_has_a_tab_or_a_title() {
 
 #[test]
 fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     assert!(
         harness
@@ -81,7 +81,7 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
 
 #[test]
 fn a_selected_node_has_an_outline() {
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     // Clicking a node selects it. The Threshold node's body is at (713, 303) in this window.
     click_at(&mut harness, eframe::egui::pos2(713.0, 303.0));
@@ -90,7 +90,7 @@ fn a_selected_node_has_an_outline() {
 
 #[test]
 fn a_pane_is_switched_off_and_on_in_the_view_menu() {
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     assert!(harness.query_by_label("Search tools").is_some());
     for expect_shown in [false, true] {
@@ -138,7 +138,7 @@ fn drag(harness: &mut Harness<'static, Studio>, button: eframe::egui::PointerBut
 #[test]
 fn only_the_middle_button_moves_the_view_of_the_node_editor() {
     use eframe::egui::PointerButton;
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     drag(&mut harness, PointerButton::Primary);
     harness.snapshot("nodes_left_button_drag");
@@ -149,7 +149,7 @@ fn only_the_middle_button_moves_the_view_of_the_node_editor() {
 #[test]
 fn the_scroll_wheel_zooms_the_node_editor() {
     use eframe::egui::{Event, Modifiers, MouseWheelUnit, pos2, vec2};
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     harness.event(Event::PointerMoved(pos2(720.0, 340.0)));
     harness.step();
@@ -170,7 +170,7 @@ fn the_scroll_wheel_zooms_the_node_editor() {
 
 #[test]
 fn the_tag_table_looks_like_a_spreadsheet() {
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     harness.get_by_label("Tags").click();
     harness.run();
@@ -182,7 +182,7 @@ fn the_tag_table_looks_like_a_spreadsheet() {
 #[test]
 fn a_wire_let_go_on_the_canvas_offers_the_tools_that_fit_it() {
     use eframe::egui::{Event, Modifiers, PointerButton, pos2};
-    let mut harness = harness(Studio::new());
+    let mut harness = harness(Studio::new().with_example());
     harness.run();
     // The image output pin of the Acquire node, dragged to an empty place and let go.
     let (pin, empty) = (pos2(594.0, 310.0), pos2(640.0, 480.0));
@@ -233,5 +233,15 @@ fn a_wire_let_go_on_the_canvas_offers_the_tools_that_fit_it() {
     assert!(
         matches!(blur, Some(visioncore::Binding::Wire { output, .. }) if output == "image"),
         "{blur:?}"
+    );
+}
+
+#[test]
+fn the_studio_starts_with_an_empty_project() {
+    let studio = Studio::new();
+    assert!(studio.project().job.graph.nodes.is_empty());
+    assert_eq!(
+        studio.project().job.name,
+        studio::Project::new(studio::builtin_tools()).job.name
     );
 }

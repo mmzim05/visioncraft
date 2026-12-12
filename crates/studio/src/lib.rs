@@ -109,6 +109,19 @@ impl Studio {
         }
     }
 
+    /// Starts with the example program (grab, threshold, count blobs) in place of an empty
+    /// project, to try the studio or to test it.
+    #[must_use]
+    pub fn with_example(mut self) -> Self {
+        let (project, placed) = Project::example(builtin_tools());
+        self.history = studio_core::history::History::new(&project.job);
+        self.behavior
+            .graph
+            .rebuild(&project, &placed.into_iter().collect());
+        self.behavior.project = project;
+        self
+    }
+
     /// The folder the local camera reads its pictures from.
     #[must_use]
     pub fn with_camera_folder(mut self, folder: std::path::PathBuf) -> Self {

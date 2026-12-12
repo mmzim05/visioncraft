@@ -26,6 +26,7 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("run")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -114,6 +115,7 @@ fn run_continuously_keeps_scanning_until_it_is_switched_off()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("continuous")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -159,6 +161,7 @@ fn the_test_pictures_are_chosen_on_the_acquire_node() -> Result<(), Box<dyn std:
     let folder = pictures("camera-choice")?;
     // No folder is set: the camera does not exist and the grab fails.
     let studio = Studio::new()
+        .with_example()
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
     let mut harness = Harness::builder()
@@ -213,6 +216,7 @@ fn a_breakpoint_stops_the_scan_before_its_node_until_the_user_goes_on()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("breakpoint")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -288,6 +292,7 @@ fn a_breakpoint_inside_a_folder_stops_there_and_the_timings_list_the_inner_node(
     project.save(&dir, &std::collections::BTreeMap::new())?;
 
     let mut studio = Studio::new()
+        .with_example()
         .with_data_dir(dir.join("runtime"))
         .with_gpu(GpuChoice::Software);
     studio.open_project(&dir)?;
@@ -336,7 +341,9 @@ fn the_test_pictures_are_saved_with_the_project_and_not_deployed()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("saved-pictures")?;
     let project = folder.join("project");
-    let mut first = Studio::new().with_camera_folder(folder.clone());
+    let mut first = Studio::new()
+        .with_example()
+        .with_camera_folder(folder.clone());
     first.save_project_as(&project)?;
     // The program file does not name the pictures: they stay in the studio's own file.
     let program = std::fs::read_dir(&project)?
@@ -346,6 +353,7 @@ fn the_test_pictures_are_saved_with_the_project_and_not_deployed()
     assert!(!program);
     assert!(project.join("test-pictures.json").is_file());
     let mut second = Studio::new()
+        .with_example()
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
     second.open_project(&project)?;
@@ -364,6 +372,7 @@ fn the_test_pictures_are_saved_with_the_project_and_not_deployed()
 fn clicking_a_node_shows_that_nodes_image_and_overlay() -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("node-image")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -397,6 +406,7 @@ fn each_node_with_an_image_shows_a_small_picture_until_preferences_hide_it()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("node-previews")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_settings_dir(folder.join("settings"))
@@ -435,6 +445,7 @@ fn the_film_strip_shows_the_test_pictures_of_the_selected_acquire_node()
         .ok_or("bad picture")?
         .save(folder.join("washers.png"))?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -458,6 +469,7 @@ fn the_film_strip_stays_on_the_pictures_while_another_node_is_selected()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("film-strip-stays")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -483,6 +495,7 @@ fn picking_a_picture_on_the_film_strip_runs_the_program_with_it()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("film-strip-pick")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -551,6 +564,7 @@ fn a_change_runs_the_edited_tool_and_the_tools_after_it_but_not_the_camera()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("edit-runs")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -584,7 +598,10 @@ fn the_acquire_node_edits_the_settings_of_the_file_camera() -> Result<(), Box<dy
 {
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new().with_example(),
+        );
     harness.run();
     common::click_at(&mut harness, common::ACQUIRE_TITLE);
     harness.get_by_label("Camera settings");
@@ -612,6 +629,7 @@ fn a_program_that_fails_its_checks_is_not_run_again_until_it_changes()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = pictures("edit-fails")?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -664,6 +682,7 @@ fn while_the_user_drags_only_the_edited_tool_runs_and_the_tools_after_it_run_at_
         r#"{"live_edit":"WhileEditing"}"#,
     )?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_settings_dir(folder.join("settings"))
@@ -710,7 +729,10 @@ fn an_output_offers_a_new_tag_of_its_type() -> Result<(), Box<dyn std::error::Er
     use eframe::egui::accesskit::Role;
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new().with_example(),
+        );
     harness.run();
     common::click_at(&mut harness, common::BLOB_TITLE);
     let tags = harness.state().project().job.tags.tags.len();

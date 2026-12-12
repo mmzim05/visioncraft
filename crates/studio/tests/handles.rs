@@ -19,6 +19,7 @@ fn dragging_a_handle_changes_the_region_of_the_selected_node() -> Result<(), Box
         .ok_or("bad picture")?
         .save(folder.join("washers.png"))?;
     let studio = Studio::new()
+        .with_example()
         .with_camera_folder(folder.clone())
         .with_data_dir(folder.join("runtime"))
         .with_gpu(GpuChoice::Software);

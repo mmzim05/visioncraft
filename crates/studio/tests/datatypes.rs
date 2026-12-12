@@ -22,7 +22,10 @@ fn a_data_type_is_defined_with_members_and_a_tag_becomes_an_array_of_it()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1400.0))
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new().with_example(),
+        );
     harness.run();
     harness.get_by_label("Tags").click();
     harness.run();

@@ -346,7 +346,6 @@ fn draw_region(
                 painter.circle_stroke(middle, (edge.x - middle.x).abs(), stroke);
             }
         }
-        Region::Polygon(points) => closed(points.iter().map(|p| to_screen(*p)).collect()),
     }
 }
 

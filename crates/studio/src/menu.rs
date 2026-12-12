@@ -468,6 +468,7 @@ mod tests {
     #[test]
     fn the_menu_bar_has_four_menus() {
         let titles: Vec<_> = Studio::new()
+            .with_example()
             .menus()
             .iter()
             .map(|(title, _)| *title)
@@ -477,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_new_project_lists_no_function_blocks_to_export() {
-        let menus = Studio::new().menus();
+        let menus = Studio::new().with_example().menus();
         assert_eq!(
             labels(menu(&menus, "File")),
             [
@@ -493,7 +494,7 @@ mod tests {
 
     #[test]
     fn undo_and_redo_are_greyed_out_without_history() {
-        let menus = Studio::new().menus();
+        let menus = Studio::new().with_example().menus();
         let history = [Command::Undo, Command::Redo];
         for item in menu(&menus, "Edit") {
             if let Item::Action {
@@ -508,7 +509,7 @@ mod tests {
 
     #[test]
     fn save_shows_ctrl_s_and_redo_shows_the_shifted_combination() {
-        let menus = Studio::new().menus();
+        let menus = Studio::new().with_example().menus();
         let shortcut_of = |title: &str, wanted: &Command| {
             menu(&menus, title).iter().find_map(|item| match item {
                 Item::Action {

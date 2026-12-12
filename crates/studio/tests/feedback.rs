@@ -25,7 +25,7 @@ fn open(studio: Studio) -> Harness<'static, Studio> {
 
 #[test]
 fn quit_in_the_file_menu_asks_the_window_to_close() {
-    let mut harness = open(Studio::new());
+    let mut harness = open(Studio::new().with_example());
     assert!(!harness.state().wants_to_quit());
     harness.get_by_label("File").click();
     harness.run();
@@ -36,7 +36,7 @@ fn quit_in_the_file_menu_asks_the_window_to_close() {
 
 #[test]
 fn about_shows_the_version_and_closes() {
-    let mut harness = open(Studio::new());
+    let mut harness = open(Studio::new().with_example());
     harness.get_by_label("Help").click();
     harness.run();
     harness.get_by_label("About VisionCraft").click();
@@ -51,7 +51,7 @@ fn about_shows_the_version_and_closes() {
 fn report_a_problem_writes_the_log_and_the_program_and_says_where()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = folder("report");
-    let mut harness = open(Studio::new().with_studio_dir(dir.clone()));
+    let mut harness = open(Studio::new().with_example().with_studio_dir(dir.clone()));
     harness.get_by_label("Help").click();
     harness.run();
     harness.get_by_label("Report a problem...").click();
@@ -81,6 +81,7 @@ fn the_sample_pictures_run_the_example_program_without_any_folder_of_the_users()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = folder("samples");
     let studio = Studio::new()
+        .with_example()
         .with_studio_dir(dir.clone())
         .with_data_dir(dir.join("runtime"))
         .with_gpu(GpuChoice::Software);
@@ -108,13 +109,13 @@ fn a_crash_report_left_by_the_last_session_is_announced_once()
     let dir = folder("crashed");
     std::fs::create_dir_all(dir.join("crashes"))?;
     std::fs::write(dir.join("crashes").join("crash-1.txt"), "boom")?;
-    let studio = Studio::new().with_studio_dir(dir.clone());
+    let studio = Studio::new().with_example().with_studio_dir(dir.clone());
     let log = studio.log().join("\n");
     assert!(
         log.contains("crashed last time") && log.contains("crash-1.txt"),
         "{log}"
     );
-    let again = Studio::new().with_studio_dir(dir.clone());
+    let again = Studio::new().with_example().with_studio_dir(dir.clone());
     assert!(again.log().iter().all(|line| !line.contains("crashed")));
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())

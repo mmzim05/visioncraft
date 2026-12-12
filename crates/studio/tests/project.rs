@@ -114,7 +114,7 @@ fn the_tool_list_searches_and_a_click_adds_the_tool_to_the_program()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(
             |ui, studio: &mut studio::Studio| studio.show(ui),
-            studio::Studio::new(),
+            studio::Studio::new().with_example(),
         );
     harness.run();
     assert_eq!(harness.state().project().job.graph.nodes.len(), 3);
@@ -151,7 +151,7 @@ fn the_project_pane_sets_what_triggers_a_scan() -> Result<(), Box<dyn std::error
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(
             |ui, studio: &mut studio::Studio| studio.show(ui),
-            studio::Studio::new(),
+            studio::Studio::new().with_example(),
         );
     harness.run();
     harness.get_by_label("Project").click();
@@ -195,7 +195,7 @@ fn undo_and_redo_step_through_edits_and_the_title_shows_unsaved_changes()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(
             |ui, studio: &mut studio::Studio| studio.show(ui),
-            studio::Studio::new(),
+            studio::Studio::new().with_example(),
         );
     harness.run();
     let nodes =
@@ -248,7 +248,7 @@ fn a_node_can_be_renamed_and_switched_off_in_the_properties_pane()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(
             |ui, studio: &mut studio::Studio| studio.show(ui),
-            studio::Studio::new(),
+            studio::Studio::new().with_example(),
         );
     harness.run();
     let title = eframe::egui::pos2(713.0, 287.0);
@@ -464,7 +464,7 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     .into_iter()
     .collect();
     project.save(&dir, &positions)?;
-    let mut studio = studio::Studio::new();
+    let mut studio = studio::Studio::new().with_example();
     studio.open_project(&dir)?;
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
@@ -1114,7 +1114,7 @@ fn the_tool_list_groups_by_category_and_a_search_finds_a_tool_by_its_other_names
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         .build_ui_state(
             |ui, studio: &mut studio::Studio| studio.show(ui),
-            studio::Studio::new(),
+            studio::Studio::new().with_example(),
         );
     harness.run();
     // Without a search, the tools are in groups that open on a click.

@@ -72,7 +72,9 @@ fn layouts_are_saved_listed_loaded_and_deleted() -> Result<(), Box<dyn Error>> {
 fn the_view_menu_saves_the_layout_and_offers_it_again_and_the_last_layout_returns()
 -> Result<(), Box<dyn Error>> {
     let dir = dir("menu");
-    let mut studio = Studio::new().with_workspaces_dir(dir.clone());
+    let mut studio = Studio::new()
+        .with_example()
+        .with_workspaces_dir(dir.clone());
     studio.set_layout(small());
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
@@ -113,7 +115,9 @@ fn the_view_menu_saves_the_layout_and_offers_it_again_and_the_last_layout_return
     assert_eq!(harness.state().layout(), mine);
     // The layout of the last session is what a new studio starts with.
     harness.state().save_last_workspace()?;
-    let next = Studio::new().with_workspaces_dir(dir.clone());
+    let next = Studio::new()
+        .with_example()
+        .with_workspaces_dir(dir.clone());
     assert_eq!(next.layout(), mine);
     // A workspace can be deleted from the menu; the layout of the last session stays.
     harness.get_by_label("View").click();

@@ -18,7 +18,7 @@ fn the_script_is_edited_checked_and_given_pins_in_the_properties_pane()
     let dir = std::env::temp_dir().join("studio-script-pane");
     let _ = std::fs::remove_dir_all(&dir);
     project.save(&dir, &std::collections::BTreeMap::new())?;
-    let mut studio = Studio::new();
+    let mut studio = Studio::new().with_example();
     studio.open_project(&dir)?;
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1400.0))
@@ -107,7 +107,7 @@ fn a_script_node_can_have_its_own_time_limit() -> Result<(), Box<dyn std::error:
     let dir = std::env::temp_dir().join("studio-script-limit");
     let _ = std::fs::remove_dir_all(&dir);
     project.save(&dir, &std::collections::BTreeMap::new())?;
-    let mut studio = Studio::new();
+    let mut studio = Studio::new().with_example();
     studio.open_project(&dir)?;
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 1400.0))

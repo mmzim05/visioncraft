@@ -360,6 +360,19 @@ first, and it must be very fast.
   image pane (regions, line and circle handles, caliper boxes) and the changes are
   written to the node's parameters. When a geometry parameter is bound to a wire or
   a tag, the region is shown with no handles.
+- **Regions** are rectangle, ellipse or ring (decided 2026-12-12). There is no polygon
+  region: every number of a region must be bindable to a variable, and a polygon would
+  need a tag for each corner. Polygons in machine vision are rare. (The polygon
+  annotation tool for AI masks is separate and stays.)
+- **Camera settings:** the Acquire node's settings editor follows the runtime the
+  studio is connected to, and every setting of that runtime's driver is editable.
+  With no runtime it uses the file camera's settings (decided 2026-12-12).
+- **Studio start:** the studio starts with an empty project, no nodes and no test
+  pictures chosen (decided 2026-12-12).
+- **Outputs on the node graph:** a node's numeric outputs are shown next to its output
+  ports, outside the node. Once a tag is connected to the output, the tag's value is
+  shown there instead (decided 2026-12-12).
+- **Node editor view:** a pane resize refits the view until the user pans.
 - **Spreadsheet editor:** modeled on the Cognex In-Sight spreadsheet. It is another
   view of the same graph, not a separate project type, and the user can switch
   between it and the node editor at any time.

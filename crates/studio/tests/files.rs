@@ -19,7 +19,10 @@ fn the_file_menu_saves_the_project_and_opens_it_again() -> Result<(), Box<dyn Er
     let folder = folder("menu");
     let mut harness = Harness::builder()
         .with_size(eframe::egui::vec2(1280.0, 800.0))
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new());
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new().with_example(),
+        );
     harness.run();
     let saved_job = harness.state().project().job.clone();
 
@@ -67,13 +70,13 @@ fn a_function_block_is_exported_from_one_studio_and_imported_into_another()
     project.add_block_pin(block, true, "in", PortType::LReal)?;
     project.save(&dir.join("first"), &std::collections::BTreeMap::new())?;
 
-    let mut first = Studio::new();
+    let mut first = Studio::new().with_example();
     first.open_project(&dir.join("first"))?;
     let file = dir.join("library").join("smooth.block.json");
     first.export_block(block, &file)?;
     assert!(file.is_file());
 
-    let mut second = Studio::new();
+    let mut second = Studio::new().with_example();
     second.import_block(&file)?;
     let log = second.log().join("\n");
     assert!(log.contains("Imported the function block Smooth"), "{log}");

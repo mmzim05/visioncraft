@@ -160,13 +160,11 @@ pub enum Region {
         /// Outer radius.
         outer_radius: f64,
     },
-    /// A closed polygon.
-    Polygon(Vec<Point>),
 }
 
 impl Region {
     /// Checks that the region has finite numbers and a real shape: rectangles and ellipses
-    /// with a positive size, rings with `0 <= inner < outer`, polygons with three corners.
+    /// with a positive size, rings with `0 <= inner < outer`.
     pub fn validate(&self) -> Result<(), String> {
         let finite = |values: &[f64]| values.iter().all(|value| value.is_finite());
         match self {
@@ -205,12 +203,6 @@ impl Region {
                 ok.then_some(())
                     .ok_or_else(|| "a ring needs 0 <= inner < outer".to_owned())
             }
-            Self::Polygon(points) => {
-                let ok =
-                    points.len() >= 3 && points.iter().all(|point| finite(&[point.x, point.y]));
-                ok.then_some(())
-                    .ok_or_else(|| "a polygon needs three finite corners".to_owned())
-            }
         }
     }
 
@@ -227,7 +219,6 @@ impl Region {
                 let distance = center.distance_to(point);
                 distance >= *inner_radius && distance <= *outer_radius
             }
-            Self::Polygon(vertices) => polygon_contains(vertices, point),
         }
     }
 
@@ -244,7 +235,6 @@ impl Region {
                 outer_radius,
                 ..
             } => circle_extremes(*center, *outer_radius),
-            Self::Polygon(vertices) => vertices.clone(),
         };
         let mut min = Point::new(f64::MAX, f64::MAX);
         let mut max = Point::new(f64::MIN, f64::MIN);
@@ -261,27 +251,6 @@ fn circle_extremes(center: Point, radius: f64) -> Vec<Point> {
         Point::new(center.x - radius, center.y - radius),
         Point::new(center.x + radius, center.y + radius),
     ]
-}
-
-fn polygon_contains(vertices: &[Point], point: Point) -> bool {
-    let mut inside = false;
-    let mut previous = match vertices.last() {
-        Some(last) => *last,
-        None => return false,
-    };
-    for &current in vertices {
-        let crosses = (current.y > point.y) != (previous.y > point.y);
-        if crosses {
-            let x_at_y = (previous.x - current.x) * (point.y - current.y)
-                / (previous.y - current.y)
-                + current.x;
-            if point.x < x_at_y {
-                inside = !inside;
-            }
-        }
-        previous = current;
-    }
-    inside
 }
 
 /// A 2D affine transform: `x' = a*x + b*y + tx`, `y' = c*x + d*y + ty`.
@@ -412,9 +381,6 @@ impl Transform {
                 inner_radius: inner_radius * scale,
                 outer_radius: outer_radius * scale,
             },
-            Region::Polygon(vertices) => {
-                Region::Polygon(vertices.iter().map(|point| self.apply(*point)).collect())
-            }
         }
     }
 }
@@ -737,18 +703,6 @@ mod tests {
         };
         assert!(rect.contains(Point::new(0.0, 4.0)));
         assert!(!rect.contains(Point::new(4.0, 0.0)));
-    }
-
-    #[test]
-    fn polygon_contains_uses_even_odd_rule() {
-        let square = Region::Polygon(vec![
-            Point::new(0.0, 0.0),
-            Point::new(4.0, 0.0),
-            Point::new(4.0, 4.0),
-            Point::new(0.0, 4.0),
-        ]);
-        assert!(square.contains(Point::new(2.0, 2.0)));
-        assert!(!square.contains(Point::new(5.0, 2.0)));
     }
 
     #[test]

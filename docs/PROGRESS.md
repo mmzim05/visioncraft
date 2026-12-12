@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-11 (live UI pass through sway; node editor first view; properties pane).
+Last updated: 2026-12-12 (question session answers: no polygon region, empty start).
 
 ## How to check the tree
 
@@ -1041,3 +1041,8 @@ first, physical cameras and PLCs last.)
   positions of the default layout moved with it (`tests/common/mod.rs` has the node titles).
   Open: settings of a connected runtime's camera (only the file camera's are edited, see #117).
   Also done: the Acquire node edits the file camera's settings; new nodes avoid overlapping others.
+- 2026-12-12 (#16, #117): the user answered the UI questions (recorded in DESIGN.md, Studio). Done:
+  polygon removed from `Region` (and the corner editing reverted); the studio starts with an empty
+  project (`Studio::with_example()` loads the example, tests use it). To do: the Acquire node's
+  settings follow the connected runtime with every setting editable; numeric outputs next to a
+  node's output ports, the tag's value once a tag is connected.

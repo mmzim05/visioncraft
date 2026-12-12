@@ -85,7 +85,6 @@ pub fn handles(value: &ParamValue) -> Vec<Point> {
             Point::new(center.x + inner_radius, center.y),
             Point::new(center.x + outer_radius, center.y),
         ],
-        ParamValue::Region(Region::Polygon(points)) => points.clone(),
         _ => Vec::new(),
     }
 }
@@ -154,11 +153,6 @@ pub fn move_handle(value: &mut ParamValue, index: usize, to: Point) {
                 1 => *inner_radius = distance.clamp(0.0, *outer_radius - MIN_SIZE),
                 2 => *outer_radius = distance.max(*inner_radius + MIN_SIZE),
                 _ => {}
-            }
-        }
-        ParamValue::Region(Region::Polygon(points)) => {
-            if let Some(point) = points.get_mut(index) {
-                *point = to;
             }
         }
         _ => {}

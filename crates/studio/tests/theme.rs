@@ -47,7 +47,7 @@ fn an_omarchy_theme_is_copied_once_and_not_followed() -> Result<(), Box<dyn Erro
     std::fs::create_dir_all(omarchy.join("nordic"))?;
     std::fs::write(omarchy.join("nordic/colors.toml"), DARK)?;
     let file = dir.join("settings").join("theme");
-    let mut studio = Studio::new().with_theme_file(file.clone());
+    let mut studio = Studio::new().with_example().with_theme_file(file.clone());
     studio.import_theme_from(std::slice::from_ref(&omarchy), "nordic")?;
     assert_eq!(studio.palette().accent, Color32::from_rgb(0x3d, 0x7b, 0xff));
     assert_eq!(studio.saved_themes(), vec!["nordic".to_owned()]);
@@ -57,7 +57,7 @@ fn an_omarchy_theme_is_copied_once_and_not_followed() -> Result<(), Box<dyn Erro
         omarchy.join("nordic/colors.toml"),
         DARK.replace("#3d7bff", "#ff7b3d"),
     )?;
-    let next = Studio::new().with_theme_file(file.clone());
+    let next = Studio::new().with_example().with_theme_file(file.clone());
     assert_eq!(next.palette().accent, Color32::from_rgb(0x3d, 0x7b, 0xff));
     // A theme that is not installed, or a name that leaves the folder, is an error.
     let mut studio = next;
@@ -69,7 +69,7 @@ fn an_omarchy_theme_is_copied_once_and_not_followed() -> Result<(), Box<dyn Erro
     assert!(studio.use_saved_theme("../x").is_err());
     // A saved name whose file is gone gives the dark theme.
     std::fs::remove_dir_all(dir.join("settings/themes"))?;
-    let gone = Studio::new().with_theme_file(file);
+    let gone = Studio::new().with_example().with_theme_file(file);
     assert_eq!(gone.palette().mode, Mode::Dark);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
@@ -84,7 +84,7 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     // A saved choice is applied at start.
     std::fs::create_dir_all(dir.join("settings"))?;
     std::fs::write(&file, "light")?;
-    let studio = Studio::new().with_theme_file(file.clone());
+    let studio = Studio::new().with_example().with_theme_file(file.clone());
     assert_eq!(studio.palette().mode, Mode::Light);
 
     // The choice in the View menu is saved, also into a folder that does not exist yet.
@@ -102,7 +102,7 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
     assert_eq!(std::fs::read_to_string(&file)?, "dark");
 
     // The next session starts dark again.
-    let next = Studio::new().with_theme_file(file.clone());
+    let next = Studio::new().with_example().with_theme_file(file.clone());
     assert_eq!(next.palette().mode, Mode::Dark);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
@@ -110,7 +110,7 @@ fn the_studio_remembers_the_theme_the_user_chose() -> Result<(), Box<dyn Error>>
 
 #[test]
 fn every_omarchy_theme_ships_with_the_studio_and_works_without_any_folder() {
-    let mut studio = Studio::new();
+    let mut studio = Studio::new().with_example();
     let themes = studio.themes();
     assert_eq!(themes.len(), 24);
     for name in ["catppuccin", "nord", "tokyo-night", "white"] {

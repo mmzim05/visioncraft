@@ -9,7 +9,10 @@ fn harness() -> Harness<'static, Studio> {
         .with_size(eframe::egui::vec2(1280.0, 800.0))
         // The window gets one event a frame: frames close in time make a double click.
         .with_step_dt(0.02)
-        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), Studio::new())
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new().with_example(),
+        )
 }
 
 fn button(harness: &mut Harness<'static, Studio>, at: Pos2, which: PointerButton, pressed: bool) {

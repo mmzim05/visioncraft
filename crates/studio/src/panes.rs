@@ -145,9 +145,9 @@ impl Behavior {
         } else {
             Vec::new()
         };
-        let (project, placed) = crate::Project::example(crate::builtin_tools());
+        let project = crate::Project::new(crate::builtin_tools());
         let mut graph = crate::GraphEditor::new();
-        graph.rebuild(&project, &placed.into_iter().collect());
+        graph.rebuild(&project, &std::collections::BTreeMap::new());
         Self {
             tools,
             tool_filter: String::new(),

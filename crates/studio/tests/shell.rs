@@ -63,7 +63,7 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
             .is_some()
     );
     // Click the title of the threshold node, where the default workspace draws it.
-    let title = eframe::egui::pos2(791.0, 317.0);
+    let title = eframe::egui::pos2(713.0, 287.0);
     harness.hover_at(title);
     harness.run();
     harness.drag_at(title);
@@ -83,8 +83,8 @@ fn selecting_a_node_shows_its_parameters_from_the_descriptor() {
 fn a_selected_node_has_an_outline() {
     let mut harness = harness(Studio::new());
     harness.run();
-    // Clicking a node selects it. The Threshold node's body is at (780, 345) in this window.
-    click_at(&mut harness, eframe::egui::pos2(780.0, 345.0));
+    // Clicking a node selects it. The Threshold node's body is at (713, 303) in this window.
+    click_at(&mut harness, eframe::egui::pos2(713.0, 303.0));
     harness.snapshot("selected_node_outline");
 }
 
@@ -185,7 +185,7 @@ fn a_wire_let_go_on_the_canvas_offers_the_tools_that_fit_it() {
     let mut harness = harness(Studio::new());
     harness.run();
     // The image output pin of the Acquire node, dragged to an empty place and let go.
-    let (pin, empty) = (pos2(660.0, 353.0), pos2(640.0, 480.0));
+    let (pin, empty) = (pos2(594.0, 310.0), pos2(640.0, 480.0));
     harness.event(Event::PointerMoved(pin));
     harness.step();
     let button = |pos, pressed| Event::PointerButton {

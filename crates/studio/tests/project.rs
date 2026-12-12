@@ -251,7 +251,7 @@ fn a_node_can_be_renamed_and_switched_off_in_the_properties_pane()
             studio::Studio::new(),
         );
     harness.run();
-    let title = eframe::egui::pos2(791.0, 317.0);
+    let title = eframe::egui::pos2(713.0, 287.0);
     harness.hover_at(title);
     harness.run();
     harness.drag_at(title);
@@ -491,7 +491,7 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     // The editor draws in a zoomed, panned layer, so the button's own rectangle is not where it
     // is on screen: press where the folder's Open button is drawn.
     // A click on the folder's title selects it, and the properties pane shows its pins.
-    press(&mut harness, Pos2::new(858.0, 401.0));
+    press(&mut harness, Pos2::new(738.0, 334.0));
     harness.get_by_label("Folder");
     harness.get_by_label_contains("x: ");
     harness.get_by_label_contains("y: ");
@@ -527,7 +527,7 @@ fn a_folder_is_opened_from_its_node_and_left_from_the_path_above_the_editor()
     second.click();
     harness.run();
     assert_eq!(pins(&harness), ["x"]);
-    let at = Pos2::new(940.0, 401.0);
+    let at = Pos2::new(790.0, 334.0);
     press(&mut harness, at);
     assert_eq!(harness.state().project().scope().len(), 1);
     // Inside: the path, and the two pin nodes with the folder's pins.

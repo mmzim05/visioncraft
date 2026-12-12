@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-11 (node previews; answers to the night questions).
+Last updated: 2026-12-11 (live UI pass through sway; node editor first view; properties pane).
 
 ## How to check the tree
 
@@ -1032,3 +1032,12 @@ first, physical cameras and PLCs last.)
   went from about 260 to 39 lines. Menu items now show their shortcut, so tests find "Undo" with
   `get_by_label_contains`. `a_plc_over_modbus...` once failed and did not repeat: it picks its port by
   binding and releasing it, which can race with other test binaries.
+- 2026-12-11 (live UI pass, #16): the studio was run and clicked on the sway desktop. Fixed: camera
+  settings read as text, not `Map({})`; the Properties pane stacks each parameter under its label (a
+  narrow pane cut off the controls); a program that fails its checks is no longer run again every
+  frame (`Session::failed_on`, runs again once it changes); the node editor's first view fits the
+  nodes with a guessed node size, is not magnified above 1:1, and fits again while the pane changes
+  size until the user moves the view (vendored egui-snarl, `PATCHES.md`). Tests that press at pixel
+  positions of the default layout moved with it (`tests/common/mod.rs` has the node titles).
+  Open: a node added from the tool list can sit over another node's picture preview; a real
+  camera settings editor (needs camera name to driver).

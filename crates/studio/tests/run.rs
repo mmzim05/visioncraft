@@ -221,7 +221,7 @@ fn a_breakpoint_stops_the_scan_before_its_node_until_the_user_goes_on()
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
     harness.run();
     // Select the threshold node and put a breakpoint before it.
-    let title = eframe::egui::pos2(791.0, 317.0);
+    let title = eframe::egui::pos2(713.0, 287.0);
     harness.hover_at(title);
     harness.run();
     harness.drag_at(title);
@@ -647,7 +647,7 @@ fn while_the_user_drags_only_the_edited_tool_runs_and_the_tools_after_it_run_at_
     harness.get_by_label("Run once").click();
     harness.run();
     // The Threshold node is the one being edited.
-    common::click_at(&mut harness, eframe::egui::pos2(780.0, 329.0));
+    common::click_at(&mut harness, eframe::egui::pos2(713.0, 287.0));
     let blob_before = timing_of(harness.state(), "Blob");
     let threshold_before = timing_of(harness.state(), "Threshold");
     // The mouse button is down, as when a slider is dragged.

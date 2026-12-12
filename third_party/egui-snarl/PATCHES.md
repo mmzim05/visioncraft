@@ -21,3 +21,9 @@ Wire bends (VisionCraft issue #109): `Snarl` keeps points a wire is drawn throug
 of `ui.rs` draws a bent wire as one wire from point to point and hit-tests each part. A double click
 on a wire adds a point there, a point is dragged to move it, and a right click or a double click on
 it takes it away.
+
+The first view (`SnarlState::initial`) fits the nodes' positions plus a guessed node size of 140 by
+90, so a node hangs less off the right and bottom of the pane (VisionCraft issue #16).
+Until the user moves the view, a changed pane rect fits it again (the pane has another size on the first frame).
+The first view pads the nodes by 30 instead of 100.
+The first view is not magnified above 1:1.

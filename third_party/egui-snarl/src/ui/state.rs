@@ -219,6 +219,13 @@ impl SelectedNodes {
     }
 }
 
+/// The view the editor fitted by itself, and the rect it fitted it to.
+#[derive(Clone, Copy)]
+struct AutoFit {
+    rect: Rect,
+    to_global: TSTransform,
+}
+
 #[derive(Clone)]
 struct SnarlStateData {
     to_global: TSTransform,
@@ -256,8 +263,19 @@ impl SnarlState {
     ) -> Self {
         let Some(data) = SnarlStateData::load(cx, id) else {
             cx.request_discard("Initial placing");
-            return Self::initial(id, snarl, ui_rect, min_scale, max_scale);
+            return Self::fitted(cx, id, snarl, ui_rect, min_scale, max_scale);
         };
+
+        // The first view was fitted to the rect of the first frame, which can be another size than
+        // the pane ends up with. Until the user moves the view, a new rect fits it again
+        // (VisionCraft issue #16).
+        let fitted = cx.data(|d| d.get_temp::<AutoFit>(id));
+        if let Some(fitted) = fitted
+            && fitted.to_global == data.to_global
+            && fitted.rect != ui_rect
+        {
+            return Self::fitted(cx, id, snarl, ui_rect, min_scale, max_scale);
+        }
 
         let mut selected_nodes = SelectedNodes::load(cx, id).0;
         let dirty = prune_selected_nodes(&mut selected_nodes, snarl);
@@ -276,15 +294,40 @@ impl SnarlState {
         }
     }
 
+    /// The first view, and a note of what it was fitted to.
+    fn fitted<T>(
+        cx: &Context,
+        id: Id,
+        snarl: &Snarl<T>,
+        ui_rect: Rect,
+        min_scale: f32,
+        max_scale: f32,
+    ) -> Self {
+        let state = Self::initial(id, snarl, ui_rect, min_scale, max_scale);
+        cx.data_mut(|d| {
+            d.insert_temp(
+                id,
+                AutoFit {
+                    rect: ui_rect,
+                    to_global: state.to_global,
+                },
+            );
+        });
+        state
+    }
+
     fn initial<T>(id: Id, snarl: &Snarl<T>, ui_rect: Rect, min_scale: f32, max_scale: f32) -> Self {
         let mut bb = Rect::NOTHING;
 
+        // A node's size is not known yet: its position is its top left corner, so a node's body
+        // is taken as about this big (VisionCraft issue #16), and the view centers on the nodes.
         for (_, node) in &snarl.nodes {
             bb.extend_with(node.pos);
+            bb.extend_with(node.pos + egui::vec2(140.0, 90.0));
         }
 
         if bb.is_finite() {
-            bb = bb.expand(100.0);
+            bb = bb.expand(30.0);
         } else if ui_rect.is_finite() {
             bb = ui_rect;
         } else {
@@ -292,7 +335,8 @@ impl SnarlState {
         }
 
         let scaling2 = ui_rect.size() / bb.size();
-        let scaling = scaling2.min_elem().clamp(min_scale, max_scale);
+        // A few nodes are not magnified to fill the pane (VisionCraft issue #16).
+        let scaling = scaling2.min_elem().min(1.0).clamp(min_scale, max_scale);
 
         let to_global = transform_matching_points(bb.center(), ui_rect.center(), scaling);
 

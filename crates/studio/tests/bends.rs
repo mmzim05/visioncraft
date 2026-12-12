@@ -23,7 +23,7 @@ fn button(harness: &mut Harness<'static, Studio>, at: Pos2, which: PointerButton
 }
 
 /// Where the wire from the Acquire node to the Threshold node is in the default layout.
-const WIRE: Pos2 = pos2(701.0, 353.0);
+const WIRE: Pos2 = pos2(628.0, 310.0);
 
 fn bends(harness: &Harness<'static, Studio>) -> Vec<(f32, f32)> {
     harness

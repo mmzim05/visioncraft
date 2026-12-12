@@ -6,10 +6,10 @@ use egui_kittest::Harness;
 use studio::Studio;
 
 /// Where the title of the Acquire node is in the default layout of a 1280 by 800 window.
-pub const ACQUIRE_TITLE: Pos2 = pos2(643.0, 329.0);
+pub const ACQUIRE_TITLE: Pos2 = pos2(577.0, 287.0);
 
 /// Where the title of the Blob node is.
-pub const BLOB_TITLE: Pos2 = pos2(919.0, 329.0);
+pub const BLOB_TITLE: Pos2 = pos2(853.0, 287.0);
 
 /// Presses and releases the left mouse button at `pos`, drawing a frame after each step.
 pub fn click_at(harness: &mut Harness<'static, Studio>, pos: Pos2) {

@@ -70,6 +70,10 @@ pub struct GraphEditor {
     /// Where each node was after the last snap, and where it would be without the rounding.
     snap_seen: BTreeMap<SnarlId, egui::Pos2>,
     snap_free: BTreeMap<SnarlId, egui::Pos2>,
+    /// The top left corner of the node view on the screen the last time it was drawn. The view
+    /// starts with its graph position (0, 0) at the corner of the window, not of the view, so a
+    /// node placed from the tool list is offset by this to land inside the view.
+    view_origin: egui::Pos2,
 }
 
 /// What the last run left, for the numbers shown next to the nodes.
@@ -94,6 +98,7 @@ impl GraphEditor {
             pins_seen: 0,
             snap_seen: BTreeMap::new(),
             snap_free: BTreeMap::new(),
+            view_origin: Pos2::ZERO,
         }
     }
 
@@ -353,8 +358,8 @@ impl GraphEditor {
             .collect();
         let place = |slot: usize| {
             Pos2::new(
-                20.0 + 150.0 * (slot % 3) as f32,
-                60.0 + 90.0 * ((slot / 3) % 12) as f32,
+                self.view_origin.x + 20.0 + 150.0 * (slot % 3) as f32,
+                self.view_origin.y + 60.0 + 90.0 * ((slot / 3) % 12) as f32,
             )
         };
         let free = |at: Pos2| {
@@ -512,6 +517,7 @@ impl GraphEditor {
             ..SnarlStyle::new()
         };
         let widget = || SnarlWidget::new().id(editor_id).style(style);
+        self.view_origin = ui.max_rect().min;
         widget().show(&mut self.snarl, &mut viewer, ui);
         self.snap_nodes(editor);
         let dragging = ui.input(|input| input.pointer.any_down());

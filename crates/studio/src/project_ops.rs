@@ -99,6 +99,14 @@ impl Studio {
         self.history.unsaved(&self.behavior.project.job)
     }
 
+    /// Where each node sits in the node view.
+    #[must_use]
+    pub fn node_positions(
+        &self,
+    ) -> std::collections::BTreeMap<visioncore::NodeId, visioncore::NodePosition> {
+        self.behavior.graph.positions()
+    }
+
     /// Puts a job from the history in place and redraws the node editor, keeping the positions.
     pub(crate) fn show_job(&mut self, job: visioncore::Job) {
         let positions = self.behavior.graph.positions();

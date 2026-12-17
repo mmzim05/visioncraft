@@ -809,3 +809,34 @@ fn draw_and_render_overlay_burn_a_label_into_the_picture_of_the_camera()
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
+
+#[test]
+fn a_tool_added_from_the_list_lands_inside_the_node_view() -> Result<(), Box<dyn std::error::Error>>
+{
+    let studio = Studio::new();
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness
+        .get_by_role_and_label(eframe::egui::accesskit::Role::TextInput, "Search tools")
+        .focus();
+    harness.run();
+    harness
+        .get_by_role_and_label(eframe::egui::accesskit::Role::TextInput, "Search tools")
+        .type_text("draw");
+    harness.run();
+    harness.get_by_label_contains("Draw  (").click();
+    harness.run();
+    // The node view lies right of the tool list and below its own tab, which is the "Nodes" label.
+    let tab = harness.get_by_label("Nodes").rect();
+    let positions = harness.state().node_positions();
+    let at = positions.values().next().ok_or("no node was added")?;
+    assert!(
+        at.x >= tab.min.x && at.y >= tab.max.y,
+        "the node is at ({}, {}), the node view starts at {tab:?}",
+        at.x,
+        at.y
+    );
+    Ok(())
+}

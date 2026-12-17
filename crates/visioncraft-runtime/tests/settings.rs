@@ -113,6 +113,19 @@ fn the_log_folder_and_file_size_are_set_and_must_make_sense()
         Some(std::path::PathBuf::from("/var/log/vc"))
     );
     assert_eq!(config.log_max_bytes, 2 * 1024 * 1024);
+    assert_eq!(config.log_folder_max_bytes, 100 * 1024 * 1024);
+    let settings = Settings::parse("data_dir = \"/x\"\nlog_folder_max_mb = 500")?;
+    assert_eq!(
+        settings.runtime_config().log_folder_max_bytes,
+        500 * 1024 * 1024
+    );
+    for bad in ["0", "1000001"] {
+        let text = format!("data_dir = \"/x\"\nlog_folder_max_mb = {bad}");
+        assert!(
+            Settings::parse(&text).is_err(),
+            "log_folder_max_mb = {bad} must be refused"
+        );
+    }
     for bad in ["0", "1025"] {
         let text = format!("data_dir = \"/x\"\nlog_max_mb = {bad}");
         assert!(

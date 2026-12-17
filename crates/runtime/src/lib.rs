@@ -52,6 +52,9 @@ pub enum GpuChoice {
 /// The default size of one log file before a new one starts: 10 MiB.
 pub const DEFAULT_LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
 
+/// The default cap on the whole log folder (100 MB).
+pub const DEFAULT_LOG_FOLDER_MAX_BYTES: u64 = 100 * 1024 * 1024;
+
 /// How a runtime starts.
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
@@ -71,6 +74,9 @@ pub struct RuntimeConfig {
     pub log_dir: Option<PathBuf>,
     /// How big a log file may get before it is renamed and a new one starts.
     pub log_max_bytes: u64,
+    /// How much the whole log folder may hold. A write that would pass it deletes the oldest
+    /// rotated files first and fails when none is left. 0 means no cap.
+    pub log_folder_max_bytes: u64,
     /// The cameras, by the name programs use.
     pub cameras: BTreeMap<String, CameraConfig>,
     /// The protocol links that share tags with the outside world (PLCs, for example).
@@ -89,6 +95,7 @@ impl RuntimeConfig {
             device_budget: visioncore::DEFAULT_DEVICE_BUDGET,
             log_dir: None,
             log_max_bytes: DEFAULT_LOG_MAX_BYTES,
+            log_folder_max_bytes: DEFAULT_LOG_FOLDER_MAX_BYTES,
             cameras: BTreeMap::new(),
             protocols: Vec::new(),
         }
@@ -677,6 +684,7 @@ fn log_root(config: &RuntimeConfig) -> LogRoot {
             .unwrap_or_else(|| config.data_dir.join("logs")),
         config.log_max_bytes,
     )
+    .with_folder_cap(config.log_folder_max_bytes)
 }
 
 /// Opens the cameras, with the GPU as the accelerator the tools may use and the log folder

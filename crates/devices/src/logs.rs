@@ -4,6 +4,11 @@
 //! goes: every file lives under the runtime's log root, so a program cannot write anywhere
 //! else. A file that would grow past the size cap is renamed to `<name>.1` (replacing the older
 //! one) and a new file starts, so a file takes at most twice the cap on disk.
+//!
+//! The folder as a whole may have a cap too. A write that would pass it first deletes the
+//! oldest rotated files (`name.1`), and fails when that is not enough: the files being written
+//! are never deleted, and a program cannot fill the disk. The folder may pass the cap by up to
+//! one file, because a file is rotated, not cut.
 
 use parking_lot::Mutex;
 use std::io::Write;
@@ -21,8 +26,11 @@ const MAX_NAME: usize = 200;
 pub struct LogRoot {
     root: PathBuf,
     max_bytes: u64,
-    /// One writer at a time, so two nodes never mix their lines or rotate a file twice.
-    writing: Mutex<()>,
+    /// The most the whole folder may hold, or 0 for no cap.
+    folder_max_bytes: u64,
+    /// One writer at a time, so two nodes never mix their lines or rotate a file twice. It holds
+    /// what the folder is known to weigh, or `None` when it has to be measured again.
+    writing: Mutex<Option<u64>>,
 }
 
 impl LogRoot {
@@ -32,8 +40,16 @@ impl LogRoot {
         Self {
             root: root.into(),
             max_bytes,
-            writing: Mutex::new(()),
+            folder_max_bytes: 0,
+            writing: Mutex::new(None),
         }
+    }
+
+    /// The same log root with a cap on the whole folder, in bytes (0 for none).
+    #[must_use]
+    pub fn with_folder_cap(mut self, bytes: u64) -> Self {
+        self.folder_max_bytes = bytes;
+        self
     }
 
     /// The folder the files are in.
@@ -54,7 +70,7 @@ impl LogRoot {
         let failed = |action: &str, error: std::io::Error| {
             ToolError::Failed(format!("log file '{file}': cannot {action}: {error}"))
         };
-        let _writing = self.writing.lock();
+        let mut weight = self.writing.lock();
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| failed("create the folder", error))?;
         }
@@ -63,13 +79,56 @@ impl LogRoot {
             let mut older = path.clone().into_os_string();
             older.push(".1");
             std::fs::rename(&path, &older).map_err(|error| failed("start a new file", error))?;
+            // The rename may have replaced an older file: measure the folder again.
+            *weight = None;
+        }
+        if self.folder_max_bytes > 0 {
+            self.make_room(&mut weight, text.len() as u64)
+                .map_err(|error| failed("make room", error))?;
         }
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&path)
             .and_then(|mut open| open.write_all(text.as_bytes()))
-            .map_err(|error| failed("write", error))
+            .map_err(|error| failed("write", error))?;
+        if let Some(known) = weight.as_mut() {
+            *known += text.len() as u64;
+        }
+        Ok(())
+    }
+
+    /// Makes sure `extra` more bytes fit under the folder cap: measures the folder when its
+    /// weight is not known, deletes the oldest rotated files while it is over, and fails when
+    /// nothing is left to delete.
+    fn make_room(&self, weight: &mut Option<u64>, extra: u64) -> Result<(), std::io::Error> {
+        let known = *weight;
+        if known.is_some_and(|total| total + extra <= self.folder_max_bytes) {
+            return Ok(());
+        }
+        let mut files = Vec::new();
+        collect(&self.root, &mut files)?;
+        let mut total: u64 = files.iter().map(|file| file.size).sum();
+        // Oldest first; the name breaks a tie, so the order is the same every time.
+        let mut rotated: Vec<&Found> = files.iter().filter(|file| file.rotated).collect();
+        rotated.sort_by(|a, b| (a.modified, &a.path).cmp(&(b.modified, &b.path)));
+        for file in rotated {
+            if total + extra <= self.folder_max_bytes {
+                break;
+            }
+            std::fs::remove_file(&file.path)?;
+            total -= file.size;
+        }
+        if total + extra > self.folder_max_bytes {
+            *weight = Some(total);
+            return Err(std::io::Error::other(format!(
+                "the log folder holds {total} bytes of its {} and has no older file left to \
+                 delete, so nothing more can be written until files are removed",
+                self.folder_max_bytes
+            )));
+        }
+        *weight = Some(total);
+        Ok(())
     }
 
     /// The full path of a file name, when the name is a plain relative path.
@@ -94,6 +153,133 @@ impl LogRoot {
         }
         Ok(self.root.join(file))
     }
+}
+
+/// The facility messages are sent with: `local0`, which is for the site's own programs.
+const SYSLOG_FACILITY: u8 = 16;
+
+/// The longest syslog message sent, in bytes. A UDP datagram this size passes every network
+/// path; RFC 5424 asks receivers to accept at least 480.
+const SYSLOG_MAX: usize = 1024;
+
+/// The port syslog uses when the node gives none.
+const SYSLOG_PORT: u16 = 514;
+
+/// Sends log lines to syslog servers over UDP, as RFC 5424 messages from the app `visioncraft`.
+/// A server name is resolved once and its socket kept, so a scan does not wait for the name
+/// service every time.
+#[derive(Debug, Default)]
+pub struct Syslog {
+    targets: Mutex<std::collections::HashMap<String, (std::net::UdpSocket, std::net::SocketAddr)>>,
+}
+
+impl Syslog {
+    /// Sends `line` to `server` (`host` or `host:port`) with a severity of 0 (emergency) to 7
+    /// (debug). A line break becomes a space and a line over 1024 bytes is cut.
+    ///
+    /// # Errors
+    ///
+    /// The severity is above 7, the server does not resolve, or the datagram cannot be sent.
+    pub fn send(&self, server: &str, severity: u8, line: &str) -> Result<(), ToolError> {
+        use std::net::{ToSocketAddrs, UdpSocket};
+
+        let failed = |what: &str, error: std::io::Error| {
+            ToolError::Failed(format!("syslog server '{server}': cannot {what}: {error}"))
+        };
+        if severity > 7 {
+            return Err(ToolError::Failed(format!(
+                "syslog severity {severity} is above 7"
+            )));
+        }
+        let message = syslog_message(severity, &utc_now(), line);
+        let mut targets = self.targets.lock();
+        if !targets.contains_key(server) {
+            let name = if server
+                .rsplit_once(':')
+                .is_some_and(|(_, port)| port.parse::<u16>().is_ok())
+            {
+                server.to_owned()
+            } else {
+                format!("{server}:{SYSLOG_PORT}")
+            };
+            let address = name
+                .to_socket_addrs()
+                .map_err(|error| failed("find it", error))?
+                .next()
+                .ok_or_else(|| {
+                    ToolError::Failed(format!("syslog server '{server}' has no address"))
+                })?;
+            let any = if address.is_ipv4() {
+                "0.0.0.0:0"
+            } else {
+                "[::]:0"
+            };
+            let socket = UdpSocket::bind(any).map_err(|error| failed("open a socket", error))?;
+            targets.insert(server.to_owned(), (socket, address));
+        }
+        let Some((socket, address)) = targets.get(server) else {
+            return Err(ToolError::Failed(
+                "the syslog socket was not kept".to_owned(),
+            ));
+        };
+        socket
+            .send_to(&message, address)
+            .map(|_| ())
+            .map_err(|error| failed("send", error))
+    }
+}
+
+/// An RFC 5424 message: priority, version 1, the time, no host name, the app `visioncraft`, no
+/// process id, message id or structured data, and the text (marked as UTF-8 with a byte order
+/// mark), cut to [`SYSLOG_MAX`] bytes at a character boundary.
+fn syslog_message(severity: u8, time: &str, line: &str) -> Vec<u8> {
+    let head = format!(
+        "<{}>1 {time} - visioncraft - - - \u{feff}",
+        u16::from(SYSLOG_FACILITY) * 8 + u16::from(severity)
+    );
+    let mut text = one_line(line);
+    let room = SYSLOG_MAX.saturating_sub(head.len());
+    if text.len() > room {
+        let mut end = room;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    format!("{head}{text}").into_bytes()
+}
+
+/// A file of the log folder.
+struct Found {
+    path: PathBuf,
+    size: u64,
+    modified: std::time::SystemTime,
+    /// Whether it is a rotated file (`name.1`), which may be deleted.
+    rotated: bool,
+}
+
+/// Every file under `folder`, with its size and age.
+fn collect(folder: &Path, files: &mut Vec<Found>) -> Result<(), std::io::Error> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if meta.is_dir() {
+            collect(&entry.path(), files)?;
+        } else {
+            files.push(Found {
+                rotated: entry.file_name().to_string_lossy().ends_with(".1"),
+                modified: meta.modified()?,
+                size: meta.len(),
+                path: entry.path(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// The text with every line break replaced by a space.
@@ -185,5 +371,120 @@ mod tests {
         assert_eq!(kept, 2);
         let _ = std::fs::remove_dir_all(&root);
         Ok(())
+    }
+
+    /// A rotated file with a size and an age: `hours` old.
+    fn rotated(root: &Path, name: &str, bytes: usize, hours: u64) -> Result<(), std::io::Error> {
+        let path = root.join(name);
+        std::fs::write(&path, vec![b'x'; bytes])?;
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(when)
+    }
+
+    #[test]
+    fn a_folder_over_its_cap_loses_its_oldest_rotated_files_first()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = folder("cap");
+        std::fs::create_dir_all(&root)?;
+        rotated(&root, "old.log.1", 100, 5)?;
+        rotated(&root, "newer.log.1", 100, 2)?;
+        rotated(&root, "newest.log.1", 100, 1)?;
+        // 300 bytes are there and the cap is 320: the line (21 bytes of time, a space, 14 of text
+        // and a newline: 37) needs one file gone, and one is enough.
+        let logs = LogRoot::new(&root, 10_000).with_folder_cap(320);
+        logs.append("a.log", "a line of text")?;
+        assert!(!root.join("old.log.1").exists(), "the oldest goes first");
+        assert!(root.join("newer.log.1").exists());
+        assert!(root.join("newest.log.1").exists());
+        assert!(root.join("a.log").exists());
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_with_nothing_left_to_delete_refuses_the_write()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = folder("full");
+        // The cap holds two lines of this size and no rotated file exists to be deleted.
+        let logs = LogRoot::new(&root, 10_000).with_folder_cap(60);
+        logs.append("a.log", "one")?;
+        logs.append("a.log", "two")?;
+        let error = logs.append("a.log", "three").err().map(|e| e.to_string());
+        assert!(
+            error.is_some_and(|text| text.contains("no older file left to delete")),
+            "a full folder must refuse"
+        );
+        // What was written is still there.
+        let text = std::fs::read_to_string(root.join("a.log"))?;
+        assert_eq!(text.lines().count(), 2, "{text}");
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn rotation_inside_a_cap_keeps_the_folder_bounded() -> Result<(), ToolError> {
+        let root = folder("bounded");
+        // Files of 100 bytes at most, a folder of 300: many lines never grow it past that.
+        let logs = LogRoot::new(&root, 100).with_folder_cap(300);
+        for number in 0..60 {
+            logs.append("a.log", &format!("line number {number}"))?;
+            logs.append("b.log", &format!("line number {number}"))?;
+        }
+        let mut files = Vec::new();
+        collect(&root, &mut files).map_err(|error| ToolError::Failed(error.to_string()))?;
+        let total: u64 = files.iter().map(|file| file.size).sum();
+        assert!(total <= 300, "the folder holds {total} bytes");
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn a_syslog_message_has_the_priority_the_time_and_the_text() {
+        let message = syslog_message(3, "2026-12-17T10:00:00Z", "part\n7 failed");
+        // local0 (16) * 8 + error (3) = 131; the byte order mark comes before the text.
+        assert_eq!(
+            String::from_utf8_lossy(&message),
+            "<131>1 2026-12-17T10:00:00Z - visioncraft - - - \u{feff}part 7 failed"
+        );
+    }
+
+    #[test]
+    fn a_long_syslog_message_is_cut_at_a_character() {
+        let line = "é".repeat(2000);
+        let message = syslog_message(6, "2026-12-17T10:00:00Z", &line);
+        assert!(message.len() <= SYSLOG_MAX);
+        assert!(String::from_utf8(message).is_ok(), "never half a character");
+    }
+
+    #[test]
+    fn a_syslog_server_receives_the_datagram() -> Result<(), Box<dyn std::error::Error>> {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        server.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+        let address = server.local_addr()?;
+        let syslog = Syslog::default();
+        syslog.send(&address.to_string(), 5, "hello from a node")?;
+        let mut buffer = [0_u8; 2048];
+        let (length, _) = server.recv_from(&mut buffer)?;
+        let text = String::from_utf8_lossy(&buffer[..length]).into_owned();
+        assert!(text.starts_with("<133>1 20"), "{text}");
+        assert!(
+            text.ends_with(" - visioncraft - - - \u{feff}hello from a node"),
+            "{text}"
+        );
+        // The same server again reuses the socket.
+        syslog.send(&address.to_string(), 5, "again")?;
+        let (length, _) = server.recv_from(&mut buffer)?;
+        assert!(String::from_utf8_lossy(&buffer[..length]).ends_with("again"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_severity_or_server_is_refused() {
+        let syslog = Syslog::default();
+        assert!(syslog.send("127.0.0.1:1", 8, "x").is_err());
+        assert!(syslog.send("no such host.invalid", 6, "x").is_err());
     }
 }

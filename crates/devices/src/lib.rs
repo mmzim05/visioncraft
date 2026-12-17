@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use driver_api::{BoundTag, Camera, DeviceStatus, DriverRegistry, Link, Mapping};
-pub use logs::LogRoot;
+pub use logs::{LogRoot, Syslog};
 use serde::{Deserialize, Serialize};
 use tool_api::{Environment, Image, ParamSpec, Params, PortType, ToolError, Value};
 
@@ -188,6 +188,7 @@ pub struct Devices {
     slots: BTreeMap<String, Slot>,
     accelerator: Option<Arc<dyn Any + Send + Sync>>,
     logs: Option<LogRoot>,
+    syslog: Syslog,
 }
 
 impl Devices {
@@ -219,6 +220,7 @@ impl Devices {
             slots,
             accelerator: None,
             logs: None,
+            syslog: Syslog::default(),
         }
     }
 
@@ -266,6 +268,10 @@ impl Environment for Devices {
             },
             |logs| logs.append(file, line),
         )
+    }
+
+    fn log_syslog(&self, server: &str, severity: u8, line: &str) -> Result<(), ToolError> {
+        self.syslog.send(server, severity, line)
     }
 
     fn grab(&self, device: &str, settings: &Params) -> Result<Image, ToolError> {

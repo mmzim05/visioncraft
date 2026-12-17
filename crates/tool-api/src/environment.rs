@@ -23,6 +23,18 @@ pub trait Environment: Send + Sync {
         Err(ToolError::Failed("this runtime keeps no logs".to_owned()))
     }
 
+    /// Sends one message to a syslog server over UDP (RFC 5424). `server` is `host` or
+    /// `host:port` (514 without a port), and `severity` is 0 (emergency) to 7 (debug).
+    ///
+    /// # Errors
+    ///
+    /// The runtime cannot send syslog, the server name does not resolve, or the send fails.
+    fn log_syslog(&self, _server: &str, _severity: u8, _line: &str) -> Result<(), ToolError> {
+        Err(ToolError::Failed(
+            "this runtime cannot send syslog messages".to_owned(),
+        ))
+    }
+
     /// The accelerator (a GPU context) of this runtime, if it has one.
     ///
     /// This crate does not know the type: a GPU library downcasts it. A tool that finds none,

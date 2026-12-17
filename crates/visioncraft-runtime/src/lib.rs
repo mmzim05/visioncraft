@@ -71,6 +71,11 @@ pub struct Settings {
     /// and 1024. A file is kept once, as `name.1`, so a file takes at most twice this.
     #[serde(default = "default_log_max_mb")]
     pub log_max_mb: u64,
+    /// How many megabytes the whole log folder may hold (default 100). A write that would pass
+    /// it deletes the oldest rotated files (`name.1`) first, and fails when none is left.
+    /// Between 1 and 1000000.
+    #[serde(default = "default_log_folder_max_mb")]
+    pub log_folder_max_mb: u64,
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
@@ -117,6 +122,10 @@ fn default_log_max_mb() -> u64 {
     runtime::DEFAULT_LOG_MAX_BYTES / (1024 * 1024)
 }
 
+fn default_log_folder_max_mb() -> u64 {
+    runtime::DEFAULT_LOG_FOLDER_MAX_BYTES / (1024 * 1024)
+}
+
 const fn yes() -> bool {
     true
 }
@@ -139,6 +148,12 @@ impl Settings {
             return Err(StartError::Invalid(format!(
                 "log_max_mb is {}: it must be between 1 and 1024",
                 settings.log_max_mb
+            )));
+        }
+        if !(1..=1_000_000).contains(&settings.log_folder_max_mb) {
+            return Err(StartError::Invalid(format!(
+                "log_folder_max_mb is {}: it must be between 1 and 1000000",
+                settings.log_folder_max_mb
             )));
         }
         Ok(settings)
@@ -171,6 +186,7 @@ impl Settings {
         config.device_budget = self.gpu_cache_mb * 1024 * 1024;
         config.log_dir.clone_from(&self.log_dir);
         config.log_max_bytes = self.log_max_mb * 1024 * 1024;
+        config.log_folder_max_bytes = self.log_folder_max_mb * 1024 * 1024;
         config.cameras = self.cameras.clone();
         config.protocols = self.protocols.clone();
         config

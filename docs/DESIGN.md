@@ -453,7 +453,10 @@ first, and it must be very fast.
   node paths relative to it. An authorised user can whitelist extra folders on the
   runtime. Size cap (2026-12-10): a file that would pass `log_max_mb` (default 10) is
   renamed to `name.1`, replacing the older one, and a new file starts, so a file takes at
-  most twice the cap. A cap on the whole folder is still to be designed.
+  most twice the cap. Folder cap (2026-12-17, decided without the user): `log_folder_max_mb`
+  (default 100). A write that would pass it first deletes the oldest rotated files (`name.1`,
+  by age) and fails the node when none is left, so the files being written are never deleted
+  and a program cannot fill the disk. The folder may pass the cap by up to one file.
 - **Health:** a System heartbeat tag toggles on a timer (about every second),
   independent of scans, because in triggered mode scans can be far apart. A
   supervisor restarts a crashed runtime into the deactivated state. A crash writes a

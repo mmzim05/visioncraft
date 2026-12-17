@@ -28,3 +28,7 @@ gpu_cache_mb = 512
 # Megabytes a log file may reach before it is renamed to name.1 and a new file starts (1 to 1024,
 # default 10). A file takes at most twice this on disk.
 log_max_mb = 10
+
+# Megabytes the whole log folder may hold (1 to 1000000, default 100). A write that would pass it
+# first deletes the oldest rotated files (name.1) and fails the Log node when none is left.
+log_folder_max_mb = 100

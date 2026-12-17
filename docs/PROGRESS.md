@@ -1089,4 +1089,10 @@ first, physical cameras and PLCs last.)
   between scans" and `Project::set_script_keeps_state`. The interface (a `state` variable and
   entry) was chosen without the user. Not done in #81: tag access from scripts, a memory limit
   (needs `monty-alloc` installed as the global allocator of every binary: a decision), worker processes.
+- 2026-12-17 (#21): the Log node has a syslog destination (`destination`, `syslog_server`,
+  `severity`; `Environment::log_syslog`, `devices::Syslog`: UDP, RFC 5424, facility local0, app
+  `visioncraft`, text cut to 1024 bytes, the server resolved once per name) and the log folder has
+  a cap (`log_folder_max_mb`, default 100: oldest rotated files go first, the node fails when none is
+  left; `LogRoot::with_folder_cap`). Both decided without the user. Open in #21: the whitelist of
+  extra folders (needs a way to name them and a role to set them: a question).
 

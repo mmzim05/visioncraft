@@ -34,7 +34,10 @@ pub use script::{
     SCRIPT_STATE_MAX_BYTES, SCRIPT_STATE_NAME, SCRIPT_TIME_LIMIT_MAX_MS, ScriptEngine,
     ScriptRequest, script_pin_problems, script_pin_type_ok,
 };
-pub use sheet::{CellPos, Readout, SHEET_SCHEMA_VERSION, Sheet, column_name};
+pub use sheet::{
+    Align, CellPos, CellStyle, Content, NumberFormat, Readout, SHEET_SCHEMA_VERSION, Sheet,
+    column_name,
+};
 pub use tags::{StoreError, Tag, TagFolder, TagStore, TagTable, carry_over, system};
 pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};
 pub use validate::{Problem, validate};

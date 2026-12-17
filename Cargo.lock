@@ -6097,6 +6097,7 @@ dependencies = [
  "devices",
  "runtime-client",
  "serde_json",
+ "sheet-formula",
  "thiserror 2.0.21",
  "tool-api",
  "visioncore",

@@ -12,6 +12,7 @@ publish = false
 devices.workspace = true
 runtime-client = { path = "../runtime-client" }
 serde_json.workspace = true
+sheet-formula = { path = "../sheet-formula" }
 thiserror.workspace = true
 tool-api.workspace = true
 visioncore.workspace = true

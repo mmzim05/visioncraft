@@ -11,7 +11,9 @@ pub mod history;
 pub mod project;
 pub mod review;
 pub mod sheet;
+pub mod sheet_cells;
 pub mod tool_list;
 
 pub use files::FileError;
 pub use project::{EditError, Project, ToolSocket, type_name_in};
+pub use sheet_cells::{CopiedCell, SheetValues, content_text, display, parse_typed, sheet_value};

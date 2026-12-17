@@ -98,6 +98,100 @@ pub struct Readout {
     pub label: String,
 }
 
+/// What is typed into a cell.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Content {
+    /// A number.
+    Number(f64),
+    /// Text.
+    Text(String),
+    /// True or false.
+    Bool(bool),
+    /// A formula, without the `=` in front.
+    Formula(String),
+}
+
+/// How text sits in its cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Align {
+    /// Text on the left, numbers on the right.
+    #[default]
+    General,
+    /// On the left.
+    Left,
+    /// In the middle.
+    Center,
+    /// On the right.
+    Right,
+}
+
+/// How a number is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NumberFormat {
+    /// As short as it can be written.
+    #[default]
+    General,
+    /// A fixed number of decimals, with or without a separator between thousands.
+    Number {
+        /// Digits after the point.
+        decimals: u8,
+        /// Whether 1234 shows as 1,234.
+        thousands: bool,
+    },
+    /// Times 100 with a percent sign.
+    Percent {
+        /// Digits after the point.
+        decimals: u8,
+    },
+    /// Powers of ten: `1.23E+03`.
+    Scientific {
+        /// Digits after the point.
+        decimals: u8,
+    },
+}
+
+/// What a cell looks like. A cell nobody formatted has the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellStyle {
+    /// Bold text.
+    pub bold: bool,
+    /// Slanted text.
+    pub italic: bool,
+    /// Underlined text.
+    pub underline: bool,
+    /// Where the text sits.
+    pub align: Align,
+    /// The color of the text, when it is not the sheet's.
+    pub color: Option<[u8; 3]>,
+    /// The color behind the text.
+    pub fill: Option<[u8; 3]>,
+    /// How a number shows.
+    pub format: NumberFormat,
+}
+
+/// A set of values by cell, saved as a list because a JSON object cannot have cells as keys.
+mod by_cell {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::CellPos;
+
+    pub fn serialize<S: Serializer, T: Serialize>(
+        map: &BTreeMap<CellPos, T>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(map.iter())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<CellPos, T>, D::Error> {
+        let list: Vec<(CellPos, T)> = Vec::deserialize(deserializer)?;
+        Ok(list.into_iter().collect())
+    }
+}
+
 /// The spreadsheet view of a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sheet {
@@ -107,6 +201,18 @@ pub struct Sheet {
     pub cells: BTreeMap<NodeId, CellPos>,
     /// The result cells.
     pub readouts: Vec<Readout>,
+    /// What was typed into cells that are not function or result cells.
+    #[serde(default, with = "by_cell")]
+    pub contents: BTreeMap<CellPos, Content>,
+    /// How cells look. A cell may be formatted and empty.
+    #[serde(default, with = "by_cell")]
+    pub styles: BTreeMap<CellPos, CellStyle>,
+    /// The width of the columns that are not the standard width, in points.
+    #[serde(default)]
+    pub col_widths: BTreeMap<u32, f32>,
+    /// The height of the rows that are not the standard height, in points.
+    #[serde(default)]
+    pub row_heights: BTreeMap<u32, f32>,
 }
 
 impl Default for Sheet {
@@ -115,6 +221,10 @@ impl Default for Sheet {
             schema_version: SHEET_SCHEMA_VERSION,
             cells: BTreeMap::new(),
             readouts: Vec::new(),
+            contents: BTreeMap::new(),
+            styles: BTreeMap::new(),
+            col_widths: BTreeMap::new(),
+            row_heights: BTreeMap::new(),
         }
     }
 }
@@ -134,6 +244,7 @@ impl Sheet {
     pub fn occupied(&self, at: CellPos) -> bool {
         self.cells.values().any(|cell| *cell == at)
             || self.readouts.iter().any(|readout| readout.at == at)
+            || self.contents.contains_key(&at)
     }
 
     /// The node whose function cell is `at`.
@@ -158,7 +269,9 @@ impl Sheet {
             .cells
             .values()
             .copied()
-            .chain(self.readouts.iter().map(|readout| readout.at));
+            .chain(self.readouts.iter().map(|readout| readout.at))
+            .chain(self.contents.keys().copied())
+            .chain(self.styles.keys().copied());
         positions.fold(None, |found: Option<CellPos>, at| {
             Some(found.map_or(at, |known| {
                 CellPos::new(known.col.max(at.col), known.row.max(at.row))

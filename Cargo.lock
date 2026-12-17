@@ -7236,6 +7236,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sheet-formula",
  "thiserror 2.0.21",
  "tool-api",
  "uuid",

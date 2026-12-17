@@ -116,6 +116,10 @@ impl SheetEditor {
     }
 
     fn do_action(&mut self, ui: &eframe::egui::Ui, project: &mut Project, action: SheetAction) {
+        if !project.sheet_is_top() && action != SheetAction::SelectAll {
+            self.message = Some(studio_core::sheet_cells::TOP_ONLY.to_owned());
+            return;
+        }
         let (first, last) = self.block();
         let rows = last.row - first.row + 1;
         let cols = last.col - first.col + 1;

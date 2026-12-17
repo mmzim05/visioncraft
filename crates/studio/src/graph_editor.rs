@@ -137,7 +137,13 @@ impl GraphEditor {
             );
         }
         let first = usize::from(inside);
-        for (index, (id, _)) in project.graph().nodes.iter().enumerate() {
+        // A formula of the sheet is a node of the job, but it is the sheet's: not drawn here.
+        let shown = project
+            .graph()
+            .nodes
+            .iter()
+            .filter(|(id, _)| !project.is_formula_node(**id));
+        for (index, (id, _)) in shown.enumerate() {
             let at = positions.get(id).map_or_else(
                 || Pos2::new(20.0 + 150.0 * (index + first) as f32, 60.0),
                 |at| Pos2::new(at.x, at.y),

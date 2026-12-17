@@ -144,7 +144,7 @@ impl Project {
             .graph
             .nodes
             .keys()
-            .filter(|id| !self.sheet.cells.contains_key(id))
+            .filter(|id| !self.sheet.cells.contains_key(id) && !self.is_formula_node(**id))
             .copied()
             .collect();
         if missing.is_empty() {
@@ -410,6 +410,9 @@ impl Project {
             let readout = &self.sheet.readouts[index];
             return Ok((readout.node, readout.output.clone()));
         }
+        if let Some(formula) = self.sheet.formula_nodes.get(&at) {
+            return Ok((*formula, visioncore::formula::RESULT.to_owned()));
+        }
         let Some(node) = self.sheet_function_at(at) else {
             return Err(EditError::Invalid(format!(
                 "the cell {} is empty",
@@ -444,7 +447,7 @@ impl Project {
         param: &str,
         text: &str,
     ) -> Result<(), EditError> {
-        let (from, output) = self.sheet_reference(text)?;
+        let (from, mut output) = self.sheet_reference(text)?;
         if from == node {
             return Err(EditError::Invalid(
                 "a tool cannot read its own result".to_owned(),
@@ -459,6 +462,10 @@ impl Project {
             .descriptor_of(found)
             .and_then(|descriptor| descriptor.params.iter().find(|spec| spec.name == param))
             .ok_or_else(|| EditError::Unknown(format!("the parameter '{param}'")))?;
+        // A formula also gives its result as a whole number, for the parameters that take those.
+        if self.is_formula_node(from) && matches!(spec.kind, tool_api::ParamKind::Integer { .. }) {
+            visioncore::formula::WHOLE.clone_into(&mut output);
+        }
         let port = self.output_type(from, &output)?;
         if !param_takes(&spec.kind, &port) {
             return Err(EditError::Invalid(format!(
@@ -523,7 +530,14 @@ impl Project {
             .readouts
             .iter()
             .find(|readout| readout.node == *from && readout.output == *output)
-            .map(|readout| format!("={}", readout.at.name()));
+            .map(|readout| format!("={}", readout.at.name()))
+            .or_else(|| {
+                self.sheet
+                    .formula_nodes
+                    .iter()
+                    .find(|(_, formula)| *formula == from)
+                    .map(|(at, _)| format!("={}", at.name()))
+            });
         Some((*from, output.clone(), cell))
     }
 

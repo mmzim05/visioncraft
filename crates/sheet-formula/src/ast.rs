@@ -100,6 +100,36 @@ impl Expr {
         found
     }
 
+    /// Every name that is not a function the formula uses, such as `Blob.count`.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        self.collect_names(&mut found);
+        found
+    }
+
+    fn collect_names(&self, found: &mut Vec<String>) {
+        match self {
+            Self::Name(name) => found.push(name.clone()),
+            Self::Unary(_, inner) | Self::Percent(inner) => inner.collect_names(found),
+            Self::Binary(_, left, right) => {
+                left.collect_names(found);
+                right.collect_names(found);
+            }
+            Self::Call(_, arguments) => {
+                for argument in arguments {
+                    argument.collect_names(found);
+                }
+            }
+            Self::Number(_)
+            | Self::Text(_)
+            | Self::Bool(_)
+            | Self::Error(_)
+            | Self::Ref(_)
+            | Self::Range(..) => {}
+        }
+    }
+
     fn collect(&self, found: &mut Vec<(Addr, Addr)>) {
         match self {
             Self::Ref(at) => found.push((*at, *at)),

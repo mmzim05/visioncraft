@@ -12,6 +12,7 @@ pub mod project;
 pub mod review;
 pub mod sheet;
 pub mod sheet_cells;
+pub mod sheet_formulas;
 pub mod tool_list;
 
 pub use files::FileError;

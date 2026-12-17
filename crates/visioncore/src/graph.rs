@@ -132,6 +132,18 @@ pub struct FolderNode {
     pub body: Subgraph,
 }
 
+/// What a script node's code is written in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScriptLanguage {
+    /// Python, run by the script engine the program has.
+    #[default]
+    Python,
+    /// A spreadsheet formula (`SUM(A1:A3)*2`), run by the executor itself. Its input pins are the
+    /// cells and names it reads (`C6`, `Blob_count`) and it has one output pin, `result`. The
+    /// studio makes these nodes from the formulas typed into the cells of the sheet.
+    Formula,
+}
+
 /// A node that runs a Python script. Each input pin is a variable of the script, which ends
 /// with a dictionary that has a value for each output pin.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -142,8 +154,11 @@ pub struct ScriptNode {
     pub output_pins: Vec<Pin>,
     /// Input bindings by pin name.
     pub inputs: BTreeMap<String, InputBinding>,
-    /// The script.
+    /// The script, or the formula when the language is a formula.
     pub code: String,
+    /// What the code is written in.
+    #[serde(default, skip_serializing_if = "is_default_language")]
+    pub language: ScriptLanguage,
     /// How long one run may take, in milliseconds. `None` uses the engine's own limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_limit_ms: Option<u32>,
@@ -153,6 +168,10 @@ pub struct ScriptNode {
     /// scan, also when its inputs did not change.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keeps_state: bool,
+}
+
+fn is_default_language(language: &ScriptLanguage) -> bool {
+    *language == ScriptLanguage::Python
 }
 
 /// What a node does.

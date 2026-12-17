@@ -357,6 +357,7 @@ impl Studio {
         let pointer_down = ui.input(|input| input.pointer.any_down());
         // A node added in the node editor gets its cell now, so it is one step with the node.
         self.behavior.project.sheet_place_missing();
+        self.behavior.project.sync_formulas();
         self.history
             .observe(&Step::of(&self.behavior.project), pointer_down);
         self.update_title(ui.ctx());

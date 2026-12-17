@@ -187,3 +187,47 @@ fn a_typed_cell_is_undone_and_redone_like_a_node() -> Test {
     assert_eq!(text_of(&harness, "C5")?, "42");
     Ok(())
 }
+
+#[test]
+fn a_typed_formula_is_a_node_of_the_job_that_undo_takes_away_with_it() -> Test {
+    let mut harness = open();
+    let before = harness.state().project().job.graph.nodes.len();
+    click(&mut harness, "C5 empty");
+    type_in(&mut harness, "=1+2");
+    let project = harness.state().project();
+    assert_eq!(project.job.graph.nodes.len(), before + 1);
+    assert_eq!(project.sheet.formula_nodes.len(), 1);
+    // One undo takes back the cell and its node together.
+    press(&mut harness, Key::Z, Modifiers::COMMAND);
+    let project = harness.state().project();
+    assert_eq!(project.job.graph.nodes.len(), before);
+    assert!(project.sheet.formula_nodes.is_empty());
+    assert_eq!(text_of(&harness, "C5")?, "");
+    Ok(())
+}
+
+#[test]
+fn typed_cells_are_refused_inside_a_folder() -> Test {
+    let mut harness = open();
+    let project = harness.state_mut().project_mut();
+    let named = |project: &studio::Project, name: &str| {
+        project
+            .job
+            .graph
+            .nodes
+            .iter()
+            .find(|(_, node)| node.name == name)
+            .map(|(id, _)| *id)
+    };
+    let threshold = named(project, "Threshold").ok_or("no Threshold")?;
+    let blob = named(project, "Blob").ok_or("no Blob")?;
+    project.group(&std::collections::BTreeSet::from([threshold, blob]), "Find")?;
+    let folder = named(project, "Find").ok_or("no folder")?;
+    project.enter(folder)?;
+    harness.run();
+    click(&mut harness, "C5 empty");
+    harness.event(Event::Text("5".to_owned()));
+    harness.run();
+    harness.get_by_label_contains("top-level sheet");
+    Ok(())
+}

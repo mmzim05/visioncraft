@@ -703,10 +703,17 @@ impl<'a> Executor<'a> {
         reader: &Reader,
         scan: &mut Scan,
     ) -> Result<Done, Stop> {
-        let Some(engine) = self.scripts else {
-            return Err(Stop::Failed(
-                "this program cannot run scripts: it has no script engine".to_owned(),
-            ));
+        let formulas = crate::formula::FormulaEngine;
+        let engine: &dyn crate::script::ScriptEngine = match script.language {
+            crate::graph::ScriptLanguage::Formula => &formulas,
+            crate::graph::ScriptLanguage::Python => {
+                let Some(engine) = self.scripts else {
+                    return Err(Stop::Failed(
+                        "this program cannot run scripts: it has no script engine".to_owned(),
+                    ));
+                };
+                engine
+            }
         };
         let mut given = BTreeMap::new();
         let mut inputs = Values::new();
@@ -727,7 +734,10 @@ impl<'a> Executor<'a> {
         }
         let params = Params::new();
         // A result is the script's own: another code gives another result.
-        let key = format!("script:{}", script.code);
+        let key = match script.language {
+            crate::graph::ScriptLanguage::Formula => format!("formula:{}", script.code),
+            crate::graph::ScriptLanguage::Python => format!("script:{}", script.code),
+        };
         let now = self.scans;
         if script.keeps_state {
             return self.script_with_state(engine, script, path, &given, key, scan);

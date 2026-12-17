@@ -9,6 +9,10 @@ use visioncore::{CellPos, CellStyle, Content, NodeId};
 
 use crate::project::{EditError, Project};
 
+/// Why typed cells, formats and sizes are refused inside a folder or a function block.
+pub const TOP_ONLY: &str =
+    "typed cells, formats and sizes belong to the top-level sheet: go back to the top level";
+
 /// A cell taken from the sheet for the clipboard: where it was relative to the first cell of the
 /// copied block, what was in it and how it looked.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,14 +46,7 @@ impl SheetValues {
 /// a cell, so they are `#N/A` there.
 #[must_use]
 pub fn sheet_value(value: &tool_api::Value) -> Value {
-    match value {
-        tool_api::Value::Integer(integer) => Value::Number(integer.value() as f64),
-        tool_api::Value::Real(real) => Value::Number(f64::from(*real)),
-        tool_api::Value::LReal(real) => Value::Number(*real),
-        tool_api::Value::Bool(flag) => Value::Bool(*flag),
-        tool_api::Value::Text(text) => Value::Text(text.clone()),
-        _ => Value::Error(sheet_formula::CellError::Na),
-    }
+    visioncore::formula::to_sheet_value(value)
 }
 
 /// What a typed text means: `=1+2` is a formula, `3.5` a number, `TRUE` a truth value, nothing
@@ -127,6 +124,9 @@ impl Project {
     /// The text starts with `=` and is not a formula, or the cell is a function cell or a result
     /// cell.
     pub fn sheet_set_text(&mut self, at: CellPos, text: &str) -> Result<(), EditError> {
+        if !self.sheet_is_top() {
+            return Err(EditError::Invalid(TOP_ONLY.to_owned()));
+        }
         let content = parse_typed(text)?;
         if self.sheet.function_at(at).is_some() || self.sheet.readout_at(at).is_some() {
             return Err(EditError::Invalid(format!(
@@ -142,16 +142,21 @@ impl Project {
                 self.sheet.contents.remove(&at);
             }
         }
+        self.sync_formulas();
         Ok(())
     }
 
     /// Empties the cells of a block: what was typed in, and the format too when `formats` is set.
     /// Function cells and result cells stay.
     pub fn sheet_clear(&mut self, from: CellPos, to: CellPos, formats: bool) {
+        if !self.sheet_is_top() {
+            return;
+        }
         self.sheet.contents.retain(|at, _| !in_block(*at, from, to));
         if formats {
             self.sheet.styles.retain(|at, _| !in_block(*at, from, to));
         }
+        self.sync_formulas();
     }
 
     /// How a cell looks.
@@ -162,6 +167,9 @@ impl Project {
 
     /// Changes how every cell of a block looks. A style that is the default again is not kept.
     pub fn sheet_restyle(&mut self, from: CellPos, to: CellPos, change: &dyn Fn(&mut CellStyle)) {
+        if !self.sheet_is_top() {
+            return;
+        }
         for row in from.row.min(to.row)..=from.row.max(to.row) {
             for col in from.col.min(to.col)..=from.col.max(to.col) {
                 let at = CellPos::new(col, row);
@@ -178,6 +186,9 @@ impl Project {
 
     /// Sets the width of a column in points; `None` is the standard width.
     pub fn sheet_set_col_width(&mut self, col: u32, width: Option<f32>) {
+        if !self.sheet_is_top() {
+            return;
+        }
         match width {
             Some(width) => self.sheet.col_widths.insert(col, width.clamp(16.0, 800.0)),
             None => self.sheet.col_widths.remove(&col),
@@ -186,6 +197,9 @@ impl Project {
 
     /// Sets the height of a row in points; `None` is the standard height.
     pub fn sheet_set_row_height(&mut self, row: u32, height: Option<f32>) {
+        if !self.sheet_is_top() {
+            return;
+        }
         match height {
             Some(height) => self
                 .sheet
@@ -203,6 +217,9 @@ impl Project {
     ///
     /// The cells to remove hold a function cell.
     pub fn sheet_edit(&mut self, edit: Edit) -> Result<(), EditError> {
+        if !self.sheet_is_top() {
+            return Err(EditError::Invalid(TOP_ONLY.to_owned()));
+        }
         let moved = |at: CellPos| {
             edit.cell(at.col, at.row)
                 .map(|(col, row)| CellPos::new(col, row))
@@ -236,6 +253,16 @@ impl Project {
             };
             sheet.contents.insert(new, content);
         }
+        let formula_nodes = std::mem::take(&mut sheet.formula_nodes);
+        let mut gone = Vec::new();
+        for (at, id) in formula_nodes {
+            match moved(at) {
+                Some(new) => {
+                    sheet.formula_nodes.insert(new, id);
+                }
+                None => gone.push(id),
+            }
+        }
         let styles = std::mem::take(&mut sheet.styles);
         for (at, style) in styles {
             if let Some(new) = moved(at) {
@@ -262,6 +289,10 @@ impl Project {
                 })
             }
         }
+        for id in gone {
+            self.remove_node(id);
+        }
+        self.sync_formulas();
         Ok(())
     }
 
@@ -292,6 +323,9 @@ impl Project {
     /// addresses that are not fixed with `$`, as it would by hand. A cell that is a function cell
     /// or a result cell is left as it is.
     pub fn sheet_paste_cells(&mut self, at: CellPos, cells: &[CopiedCell], from: CellPos) {
+        if !self.sheet_is_top() {
+            return;
+        }
         let dcol = i64::from(at.col) - i64::from(from.col);
         let drow = i64::from(at.row) - i64::from(from.row);
         for cell in cells {
@@ -319,11 +353,15 @@ impl Project {
                 self.sheet.styles.insert(target, cell.style);
             }
         }
+        self.sync_formulas();
     }
 
     /// Fills a block downwards (or to the right) from its first row (or column): each cell
     /// copies the one before it, formulas shifted.
     pub fn sheet_fill(&mut self, from: CellPos, to: CellPos, down: bool) {
+        if !self.sheet_is_top() {
+            return;
+        }
         let (first_col, first_row) = (from.col.min(to.col), from.row.min(to.row));
         let (last_col, last_row) = (from.col.max(to.col), from.row.max(to.row));
         let origin = CellPos::new(first_col, first_row);

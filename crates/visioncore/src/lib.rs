@@ -5,6 +5,7 @@
 
 mod bends;
 mod executor;
+pub mod formula;
 mod graph;
 mod id;
 mod job;
@@ -22,7 +23,7 @@ pub use executor::{
 };
 pub use graph::{
     Binding, BlockNode, FailurePolicy, FolderNode, FunctionBlock, Graph, InputBinding, Job, Node,
-    NodeKind, ParamBinding, Pin, ScriptNode, Subgraph, ToolNode, Trigger,
+    NodeKind, ParamBinding, Pin, ScriptLanguage, ScriptNode, Subgraph, ToolNode, Trigger,
 };
 pub use id::{
     BlockId, BlockMark, DataTypeId, DataTypeMark, FolderId, FolderMark, Id, IdError, NodeId,

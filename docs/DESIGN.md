@@ -424,9 +424,26 @@ first, and it must be very fast.
     about 60 functions, `#CIRCULAR!` detection, `Expr::shifted` (copy) and `Expr::adjusted`
     (`Edit`: rows or columns put in or removed; a reference to a removed cell is `#REF!`). A name that
     is not a function (`Blob.count`) is asked from the program through `Cells::name`.
-  - **Order:** 1 engine (done), 2 sheet model with contents, styles and edits, 3 the studio
-    editor, 4 formulas that run in the runtime (a formula node), so the sheet is a program and not
-    a display.
+  - **Order:** 1 engine, 2 sheet model with contents, styles and edits, 3 the studio editor,
+    4 formulas that run in the runtime, so the sheet is a program and not a display (all four
+    started 2026-12-17; the limits are below).
+  - **A formula is a node (step 4).** A formula typed into a cell of the top-level sheet is kept
+    twice on purpose: as the cell's content (what is edited, copied and moved with rows and
+    columns) and as a formula node in the job, a script node whose language is `Formula`, named
+    after its cell (`=C7`) and made by `Project::sync_formulas`. Its input pins are the cells it
+    reads (`C6`, each cell of a range) and the names it uses (`Blob.count` is the pin
+    `Blob_count`), wired to the function cell, result cell, formula node or typed value that is
+    there; its one output is `result`, an LREAL. The executor runs it itself (no script engine
+    needed) and a node's parameter can read it like a result cell (`=C7` in the bar). The node
+    keeps its id while the cell has a formula, so a wired parameter survives a moved row. The
+    node editor does not draw formula nodes. The studio also calculates the sheet itself, so
+    cells show values before a run.
+  - **Limits, to be lifted later:** typed cells, formats, sizes and row and column edits exist
+    only on the top-level sheet (inside a folder or function block the sheet has function and
+    result cells only); a formula node gives a number (text and error results fail the node, a
+    truth value is 1 or 0); a formula that reads itself, even through others, is not made a
+    node (the studio shows `#CIRCULAR!`); undo covers cells and their nodes as one step, because
+    the history step is the job plus its sheet.
 - **Tag table:** a Siemens-style table with name, data type, folder, retentive flag,
   comment and a live value when connected to a runtime. Arrays and data types show
   as expandable rows.

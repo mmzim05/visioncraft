@@ -62,6 +62,7 @@ fn script_job(code: &str, a: f64) -> Job {
         code: code.to_owned(),
         time_limit_ms: None,
         keeps_state: false,
+        ..visioncore::ScriptNode::default()
     };
     job.graph.add(Node::new("Add up", NodeKind::Script(node)));
     job

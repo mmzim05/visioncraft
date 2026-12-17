@@ -207,6 +207,10 @@ pub struct Sheet {
     /// How cells look. A cell may be formatted and empty.
     #[serde(default, with = "by_cell")]
     pub styles: BTreeMap<CellPos, CellStyle>,
+    /// The formula nodes the formulas of `contents` were turned into, by cell. They are made and
+    /// kept by the studio (see `Project::sync_formulas`), so the program runs the formulas.
+    #[serde(default, with = "by_cell")]
+    pub formula_nodes: BTreeMap<CellPos, NodeId>,
     /// The width of the columns that are not the standard width, in points.
     #[serde(default)]
     pub col_widths: BTreeMap<u32, f32>,
@@ -222,6 +226,7 @@ impl Default for Sheet {
             cells: BTreeMap::new(),
             readouts: Vec::new(),
             contents: BTreeMap::new(),
+            formula_nodes: BTreeMap::new(),
             styles: BTreeMap::new(),
             col_widths: BTreeMap::new(),
             row_heights: BTreeMap::new(),

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::device::DeviceValue;
 use crate::error::ToolError;
 use crate::image::Image;
+use crate::overlay::DrawnItem;
 
 /// A position in image or world coordinates. Image `y` grows downward.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -523,6 +524,8 @@ pub enum PortType {
     Blob,
     /// An [`Edge`].
     Edge,
+    /// Shapes drawn on purpose, with their own colors: a list of [`DrawnItem`].
+    Overlay,
     /// A list whose items all have the given type.
     List(Box<PortType>),
     /// A record: named members, as in a user-defined data type.
@@ -555,6 +558,7 @@ impl fmt::Display for PortType {
             Self::Ellipse => formatter.write_str("ellipse"),
             Self::Region => formatter.write_str("region"),
             Self::Transform => formatter.write_str("transform"),
+            Self::Overlay => formatter.write_str("overlay"),
             Self::Blob => formatter.write_str("blob"),
             Self::Edge => formatter.write_str("edge"),
         }
@@ -598,6 +602,8 @@ pub enum Value {
     Blob(Blob),
     /// An edge.
     Edge(Edge),
+    /// Shapes drawn on purpose, each with its own color, opacity and width.
+    Overlay(Vec<DrawnItem>),
     /// A record of named members.
     Record(BTreeMap<String, Value>),
     /// A list of values that all share one type.
@@ -626,6 +632,7 @@ impl Value {
                 circle.center.x, circle.center.y, circle.radius
             ),
             Self::List { items, .. } => format!("{} item(s)", items.len()),
+            Self::Overlay(items) => format!("{} shape(s)", items.len()),
             other => other.port_type().to_string(),
         }
     }
@@ -660,6 +667,7 @@ impl Value {
             Self::Transform(_) => PortType::Transform,
             Self::Blob(_) => PortType::Blob,
             Self::Edge(_) => PortType::Edge,
+            Self::Overlay(_) => PortType::Overlay,
             Self::List { item_type, .. } => PortType::List(Box::new(item_type.clone())),
             Self::Record(members) => PortType::Record(
                 members

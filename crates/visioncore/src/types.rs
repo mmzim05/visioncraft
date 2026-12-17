@@ -132,6 +132,7 @@ fn scalar_default(port_type: &PortType) -> Option<Value> {
             strength: 0.0,
             rising: false,
         }),
+        PortType::Overlay => Value::Overlay(Vec::new()),
         PortType::Image | PortType::List(_) | PortType::Record(_) => return None,
     })
 }

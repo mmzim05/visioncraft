@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68; color match #69; polar unwrap #67).
+Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68; color match #69; polar unwrap #67; draw and render overlay #79, #80).
 
 ## How to check the tree
 
@@ -1095,4 +1095,14 @@ first, physical cameras and PLCs last.)
   a cap (`log_folder_max_mb`, default 100: oldest rotated files go first, the node fails when none is
   left; `LogRoot::with_folder_cap`). Both decided without the user. Open in #21: the whitelist of
   extra folders (needs a way to name them and a role to set them: a question).
+- 2026-12-17 (#79, #80, #31): the overlay port type. `tool_api::DrawnItem` (shape, RGB color,
+  opacity, width), `Value::Overlay`, `PortType::Overlay`, `Values::overlay`/`opt_overlay`; script pins
+  cannot have it. `tools/draw` (`vision.draw`): optional inputs overlay, point, line, circle, region,
+  text and `at`; params color (#rrggbb), opacity, width, text_height; output the longer overlay
+  and Info side-output items so the viewer shows them. `tools/render-overlay` (`vision.render-overlay`):
+  CPU rasterizer (anti-aliased distance coverage, `font8x8` for text, MIT) producing 8-bit RGB. Not
+  done: an image shape for draw (the issue says "image"), a GPU renderer, the viewer showing a
+  wired overlay on its own (draw nodes show their shapes as Info items), studio tests of the two
+  nodes by hand. Choices (font, port shape, point as a cross, text anchored top left) made without the user.
 
+- 2026-12-17: the `runtime` integration test binary dies with SIGSEGV in about 3 of 4 runs on this machine, also at commit e2fe126 (before the work above), so it is not new. Single-threaded runs pass. Suspect the software Vulkan driver (libEGL warnings are shown too). Not investigated further. The script test in it also got a 1 s time limit, as the default 50 ms failed once on a busy machine.

@@ -1,0 +1,21 @@
+[package]
+name = "tool-render-overlay"
+description = "VisionCraft tool: render overlay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+font8x8 = { version = "0.3.1", default-features = false }
+tool-api.workspace = true
+vision-toolkit.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+tool-draw = { path = "../draw" }
+
+[lints]
+workspace = true

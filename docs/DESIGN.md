@@ -208,7 +208,11 @@ code. Agents can program VisionCraft through an MCP server (see [MCP server](#mc
   is watching.
 - Draw nodes (region, text, shape, image) produce an overlay port type with
   explicit colors, widths and opacity, bindable to tags. A render-overlay node
-  burns an overlay into an image.
+  burns an overlay into an image. The overlay port type (2026-12-17, decided without the
+  user) is `Value::Overlay(Vec<DrawnItem>)` / `PortType::Overlay`: a list of shapes (the
+  semantic-overlay shapes) each with an RGB color, an opacity and a width (the text height for
+  text). A draw node appends to the overlay it gets, so draw nodes chain; the semantic
+  side-output overlay of tools is unchanged.
 - Every node run reports status (ok, failed, skipped, disabled), duration and a
   plain-language message. Any node's inputs and outputs can be inspected.
 - Results are not logged automatically. Logging is optional and set up by the user.

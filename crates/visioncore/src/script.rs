@@ -88,7 +88,7 @@ pub fn script_pin_type_ok(port_type: &PortType) -> bool {
         | PortType::Ellipse => true,
         PortType::List(item) => script_pin_type_ok(item),
         PortType::Record(fields) => fields.values().all(script_pin_type_ok),
-        PortType::Image | PortType::Region | PortType::Transform => false,
+        PortType::Image | PortType::Region | PortType::Transform | PortType::Overlay => false,
     }
 }
 

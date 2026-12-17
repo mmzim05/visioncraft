@@ -86,8 +86,8 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 
 | Node | Status | Notes |
 | --- | --- | --- |
-| Draw region, text, shape and image | Planned | |
-| Render overlay | Planned | |
+| Draw region, text, shape and image | Testing | `vision.draw`: adds a point, line, circle, region and text (at a point) to an overlay with color (#rrggbb), opacity, width and text height, which can be tags. No image shape yet. Unit tests |
+| Render overlay | Testing | `vision.render-overlay`: burns an overlay into an 8-bit RGB copy of an image; anti-aliased lines, circles and outlines, 8 x 8 ASCII font scaled by whole numbers. Host (CPU) only. Unit tests and a golden test on a real photo (draw then render) |
 | Dataset | Planned | |
 | Python script | Planned | Depends on the Monty spike |
 | Logging | Planned | |

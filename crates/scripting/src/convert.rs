@@ -108,7 +108,11 @@ pub fn to_python(value: &Value) -> Result<MontyObject, String> {
                 .map(|(name, member)| Ok((text_key(name), to_python(member)?)))
                 .collect::<Result<Vec<_>, String>>()?,
         ),
-        Value::Image(_) | Value::Device(_) | Value::Region(_) | Value::Transform(_) => {
+        Value::Image(_)
+        | Value::Device(_)
+        | Value::Region(_)
+        | Value::Transform(_)
+        | Value::Overlay(_) => {
             return Err(format!(
                 "a value of type {} has no form in a script",
                 value.port_type()

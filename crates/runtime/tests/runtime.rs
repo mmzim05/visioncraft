@@ -790,7 +790,8 @@ fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestRes
                 ("b".to_owned(), Binding::Literal(Value::LReal(4.5))),
             ]),
             code: "{'sum': a + b}".to_owned(),
-            time_limit_ms: None,
+            // The test machine may be busy with other tests: the default 50 ms is too tight.
+            time_limit_ms: Some(1000),
             keeps_state: false,
         }),
     );

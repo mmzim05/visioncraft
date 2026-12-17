@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use crate::device::DeviceValue;
 use crate::error::ToolError;
 use crate::image::Image;
+use crate::overlay::DrawnItem;
 use crate::value::{Line, Point, PortType, Region, Transform, Value};
 
 /// A set of named values: the inputs a tool receives or the outputs it returns.
@@ -145,6 +146,27 @@ impl Values {
             Value::Region(region) => Ok(region),
             other => Err(Self::wrong_type(name, PortType::Region, other)),
         }
+    }
+
+    /// The overlay stored under `name`.
+    ///
+    /// # Errors
+    ///
+    /// The input is missing or is not an overlay.
+    pub fn overlay(&self, name: &str) -> Result<&[DrawnItem], ToolError> {
+        match self.required(name)? {
+            Value::Overlay(items) => Ok(items),
+            other => Err(Self::wrong_type(name, PortType::Overlay, other)),
+        }
+    }
+
+    /// The value of an input as an optional overlay.
+    ///
+    /// # Errors
+    ///
+    /// The input exists and is not an overlay.
+    pub fn opt_overlay(&self, name: &str) -> Result<Option<&[DrawnItem]>, ToolError> {
+        self.get(name).map(|_| self.overlay(name)).transpose()
     }
 
     /// The transform stored under `name`.

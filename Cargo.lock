@@ -2204,6 +2204,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "font8x8"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875488b8711a968268c7cf5d139578713097ca4635a76044e8fe8eedf831d07e"
+
+[[package]]
 name = "foreign-types"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6612,6 +6618,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-draw"
+version = "0.0.1"
+dependencies = [
+ "tool-api",
+]
+
+[[package]]
 name = "tool-edge-points"
 version = "0.0.1"
 dependencies = [
@@ -6780,6 +6793,17 @@ dependencies = [
  "testkit",
  "tool-api",
  "vision-gpu",
+ "vision-toolkit",
+]
+
+[[package]]
+name = "tool-render-overlay"
+version = "0.0.1"
+dependencies = [
+ "font8x8",
+ "testkit",
+ "tool-api",
+ "tool-draw",
  "vision-toolkit",
 ]
 
@@ -7253,6 +7277,7 @@ dependencies = [
  "tool-convert",
  "tool-convolve",
  "tool-crop",
+ "tool-draw",
  "tool-edge-points",
  "tool-equalize",
  "tool-find-circle",
@@ -7271,6 +7296,7 @@ dependencies = [
  "tool-polar-unwrap",
  "tool-region",
  "tool-region-stats",
+ "tool-render-overlay",
  "tool-resize",
  "tool-rotate",
  "tool-sobel",

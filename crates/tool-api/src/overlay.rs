@@ -54,6 +54,21 @@ impl OverlayItem {
     }
 }
 
+/// One shape drawn on purpose, with its own look: what a draw node puts on an overlay wire,
+/// and what a render-overlay node burns into an image. Unlike an [`OverlayItem`] it has explicit
+/// colors, not a role for the viewer's theme.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DrawnItem {
+    /// What to draw.
+    pub shape: OverlayShape,
+    /// Red, green and blue, 0 to 255.
+    pub color: [u8; 3],
+    /// How much of the color shows, 0 (nothing) to 1 (fully).
+    pub opacity: f64,
+    /// Line width in pixels. For text, the height of a capital letter in pixels.
+    pub width: f64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,6 +81,22 @@ mod tests {
         );
         let json = serde_json::to_string(&item)?;
         assert_eq!(serde_json::from_str::<OverlayItem>(&json)?, item);
+        Ok(())
+    }
+
+    #[test]
+    fn drawn_item_round_trips_through_json() -> Result<(), serde_json::Error> {
+        let item = DrawnItem {
+            shape: OverlayShape::Text {
+                at: Point::new(3.0, 4.0),
+                text: "OK".to_owned(),
+            },
+            color: [0, 255, 0],
+            opacity: 0.5,
+            width: 16.0,
+        };
+        let json = serde_json::to_string(&item)?;
+        assert_eq!(serde_json::from_str::<DrawnItem>(&json)?, item);
         Ok(())
     }
 }

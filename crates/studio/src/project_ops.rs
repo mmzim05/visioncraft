@@ -16,7 +16,7 @@ impl Studio {
             .graph
             .rebuild(&project, &placed.into_iter().collect());
         self.behavior.graph.reset_view();
-        self.history.reset(&project.job, false);
+        self.history.reset(&crate::Step::of(&project), false);
         self.run.following = false;
         self.behavior.timings.clear();
         self.behavior.project = project;
@@ -51,7 +51,8 @@ impl Studio {
             .save(folder, &self.behavior.graph.positions())?;
         self.save_test_pictures(folder)?;
         self.behavior.folder = Some(folder.to_owned());
-        self.history.mark_saved(&self.behavior.project.job);
+        self.history
+            .mark_saved(&crate::Step::of(&self.behavior.project));
         self.behavior
             .log
             .push(format!("Saved the project to {}.", folder.display()));
@@ -68,7 +69,7 @@ impl Studio {
         self.behavior.graph.rebuild(&project, &positions);
         self.behavior.graph.reset_view();
         self.behavior.graph.selected = None;
-        self.history.reset(&project.job, true);
+        self.history.reset(&crate::Step::of(&project), true);
         self.run.following = false;
         self.behavior.timings.clear();
         self.behavior.project = project;
@@ -83,22 +84,23 @@ impl Studio {
 
     /// Takes back the last edit.
     pub fn undo(&mut self) {
-        if let Some(job) = self.history.undo(&self.behavior.project.job) {
-            self.show_job(job);
+        if let Some(step) = self.history.undo(&crate::Step::of(&self.behavior.project)) {
+            self.show_step(step);
         }
     }
 
     /// Does the last undone edit again.
     pub fn redo(&mut self) {
-        if let Some(job) = self.history.redo(&self.behavior.project.job) {
-            self.show_job(job);
+        if let Some(step) = self.history.redo(&crate::Step::of(&self.behavior.project)) {
+            self.show_step(step);
         }
     }
 
     /// Whether the program differs from what was last saved.
     #[must_use]
     pub fn unsaved(&self) -> bool {
-        self.history.unsaved(&self.behavior.project.job)
+        self.history
+            .unsaved(&crate::Step::of(&self.behavior.project))
     }
 
     /// Where each node sits in the node view.
@@ -109,10 +111,11 @@ impl Studio {
         self.behavior.graph.positions()
     }
 
-    /// Puts a job from the history in place and redraws the node editor, keeping the positions.
-    pub(crate) fn show_job(&mut self, job: visioncore::Job) {
+    /// Puts a step from the history in place and redraws the node editor, keeping the positions.
+    pub(crate) fn show_step(&mut self, step: crate::Step) {
         let positions = self.behavior.graph.positions();
-        self.behavior.project.job = job;
+        self.behavior.project.job = step.job;
+        self.behavior.project.sheet = step.sheet;
         self.behavior
             .graph
             .rebuild(&self.behavior.project, &positions);

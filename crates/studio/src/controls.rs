@@ -61,6 +61,36 @@ pub enum Control {
     ToggleFullscreen,
     /// Opens the About window.
     About,
+    /// Copy the selected cells.
+    SheetCopy,
+    /// Cut the selected cells.
+    SheetCut,
+    /// Paste the copied cells.
+    SheetPaste,
+    /// Clear the selected cells.
+    SheetClear,
+    /// Select every cell.
+    SheetSelectAll,
+    /// Bold.
+    SheetBold,
+    /// Italic.
+    SheetItalic,
+    /// Underline.
+    SheetUnderline,
+    /// Fill down.
+    SheetFillDown,
+    /// Fill right.
+    SheetFillRight,
+    /// Edit the cell.
+    SheetEdit,
+    /// Insert rows.
+    SheetInsertRows,
+    /// Delete rows.
+    SheetDeleteRows,
+    /// Insert columns.
+    SheetInsertCols,
+    /// Delete columns.
+    SheetDeleteCols,
     /// Drag with this mouse button to move the node editor's view.
     PanNodes,
     /// Turn the wheel to zoom the node editor.
@@ -78,6 +108,8 @@ enum Place {
     Window,
     /// The node editor.
     NodeEditor,
+    /// The spreadsheet.
+    Sheet,
     /// The image pane.
     Image,
 }
@@ -252,7 +284,7 @@ impl Binding {
 
 impl Control {
     /// Every control, in the order the Keybinds page lists them.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 44] = [
         Self::NewProject,
         Self::OpenProject,
         Self::Save,
@@ -278,6 +310,21 @@ impl Control {
         Self::StepOnce,
         Self::ToggleFullscreen,
         Self::About,
+        Self::SheetCopy,
+        Self::SheetCut,
+        Self::SheetPaste,
+        Self::SheetClear,
+        Self::SheetSelectAll,
+        Self::SheetBold,
+        Self::SheetItalic,
+        Self::SheetUnderline,
+        Self::SheetFillDown,
+        Self::SheetFillRight,
+        Self::SheetEdit,
+        Self::SheetInsertRows,
+        Self::SheetDeleteRows,
+        Self::SheetInsertCols,
+        Self::SheetDeleteCols,
         Self::PanNodes,
         Self::ZoomNodes,
         Self::PanImage,
@@ -313,6 +360,21 @@ impl Control {
             Self::StepOnce => "Run",
             Self::ToggleFullscreen => "View",
             Self::About => "View",
+            Self::SheetCopy
+            | Self::SheetCut
+            | Self::SheetPaste
+            | Self::SheetClear
+            | Self::SheetSelectAll
+            | Self::SheetBold
+            | Self::SheetItalic
+            | Self::SheetUnderline
+            | Self::SheetFillDown
+            | Self::SheetFillRight
+            | Self::SheetEdit
+            | Self::SheetInsertRows
+            | Self::SheetDeleteRows
+            | Self::SheetInsertCols
+            | Self::SheetDeleteCols => "Sheet",
             Self::PanNodes => "Mouse and wheel",
             Self::ZoomNodes => "Mouse and wheel",
             Self::PanImage => "Mouse and wheel",
@@ -332,6 +394,21 @@ impl Control {
             | Self::DeleteNodesAlternative
             | Self::GroupNodes
             | Self::ToggleNodesEnabled => Place::NodeEditor,
+            Self::SheetCopy
+            | Self::SheetCut
+            | Self::SheetPaste
+            | Self::SheetClear
+            | Self::SheetSelectAll
+            | Self::SheetBold
+            | Self::SheetItalic
+            | Self::SheetUnderline
+            | Self::SheetFillDown
+            | Self::SheetFillRight
+            | Self::SheetEdit
+            | Self::SheetInsertRows
+            | Self::SheetDeleteRows
+            | Self::SheetInsertCols
+            | Self::SheetDeleteCols => Place::Sheet,
             Self::PanNodes | Self::ZoomNodes => Place::NodeEditor,
             Self::PanImage | Self::ZoomImage => Place::Image,
             _ => Place::Window,
@@ -353,6 +430,29 @@ impl Control {
                 | Self::DeleteNodesAlternative
                 | Self::GroupNodes
                 | Self::ToggleNodesEnabled
+        )
+    }
+
+    /// Whether the control works only while the pointer is over the spreadsheet.
+    #[must_use]
+    pub const fn is_sheet_key(self) -> bool {
+        matches!(
+            self,
+            Self::SheetCopy
+                | Self::SheetCut
+                | Self::SheetPaste
+                | Self::SheetClear
+                | Self::SheetSelectAll
+                | Self::SheetBold
+                | Self::SheetItalic
+                | Self::SheetUnderline
+                | Self::SheetFillDown
+                | Self::SheetFillRight
+                | Self::SheetEdit
+                | Self::SheetInsertRows
+                | Self::SheetDeleteRows
+                | Self::SheetInsertCols
+                | Self::SheetDeleteCols
         )
     }
 
@@ -390,6 +490,21 @@ impl Control {
             Self::StepOnce => "Step through the program",
             Self::ToggleFullscreen => "Full screen",
             Self::About => "About VisionCraft",
+            Self::SheetCopy => "Copy the selected cells",
+            Self::SheetCut => "Cut the selected cells",
+            Self::SheetPaste => "Paste the copied cells",
+            Self::SheetClear => "Clear the selected cells",
+            Self::SheetSelectAll => "Select every cell",
+            Self::SheetBold => "Bold",
+            Self::SheetItalic => "Italic",
+            Self::SheetUnderline => "Underline",
+            Self::SheetFillDown => "Fill down",
+            Self::SheetFillRight => "Fill right",
+            Self::SheetEdit => "Edit the cell",
+            Self::SheetInsertRows => "Insert rows",
+            Self::SheetDeleteRows => "Delete rows",
+            Self::SheetInsertCols => "Insert columns",
+            Self::SheetDeleteCols => "Delete columns",
             Self::PanNodes => "Move the view of the node editor",
             Self::ZoomNodes => "Zoom the node editor",
             Self::PanImage => "Move the picture in the image pane",
@@ -428,6 +543,21 @@ impl Control {
             Self::StepOnce => Binding::Key(Chord::new(false, false, egui::Key::F10)),
             Self::ToggleFullscreen => Binding::Key(Chord::new(false, false, egui::Key::F11)),
             Self::About => Binding::Key(Chord::new(false, false, egui::Key::F1)),
+            Self::SheetCopy => Binding::Key(Chord::new(true, false, egui::Key::C)),
+            Self::SheetCut => Binding::Key(Chord::new(true, false, egui::Key::X)),
+            Self::SheetPaste => Binding::Key(Chord::new(true, false, egui::Key::V)),
+            Self::SheetClear => Binding::Key(Chord::new(false, false, egui::Key::Delete)),
+            Self::SheetSelectAll => Binding::Key(Chord::new(true, false, egui::Key::A)),
+            Self::SheetBold => Binding::Key(Chord::new(true, false, egui::Key::B)),
+            Self::SheetItalic => Binding::Key(Chord::new(true, false, egui::Key::I)),
+            Self::SheetUnderline => Binding::Key(Chord::new(true, false, egui::Key::U)),
+            Self::SheetFillDown => Binding::Key(Chord::new(true, false, egui::Key::D)),
+            Self::SheetFillRight => Binding::Key(Chord::new(true, false, egui::Key::R)),
+            Self::SheetEdit => Binding::Key(Chord::new(false, false, egui::Key::F2)),
+            Self::SheetInsertRows => Binding::Key(Chord::new(true, false, egui::Key::Plus)),
+            Self::SheetDeleteRows => Binding::Key(Chord::new(true, false, egui::Key::Minus)),
+            Self::SheetInsertCols => Binding::Key(Chord::new(true, true, egui::Key::Plus)),
+            Self::SheetDeleteCols => Binding::Key(Chord::new(true, true, egui::Key::Minus)),
             Self::PanNodes => Binding::Drag(Button::Middle),
             Self::ZoomNodes => Binding::Wheel { ctrl: false },
             Self::PanImage => Binding::Drag(Button::Primary),

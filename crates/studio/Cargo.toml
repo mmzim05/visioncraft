@@ -33,6 +33,7 @@ scripting = { path = "../scripting" }
 updater = { path = "../updater" }
 serde.workspace = true
 studio-core = { path = "../studio-core" }
+sheet-formula = { path = "../sheet-formula" }
 package.workspace = true
 vision-gpu = { workspace = true, features = ["compile"] }
 visioncore.workspace = true

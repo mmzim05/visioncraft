@@ -81,6 +81,8 @@ pub struct Behavior {
     pub project: crate::Project,
     /// The node editor's view of it.
     pub graph: crate::GraphEditor,
+    /// The sheet editor's view.
+    pub sheet: crate::SheetEditor,
     /// The image of the last run.
     pub viewer: crate::viewer::ImageViewer,
     /// What the runs reported, oldest first.
@@ -162,6 +164,7 @@ impl Behavior {
             previews: crate::previews::NodePreviews::default(),
             project,
             graph,
+            sheet: crate::SheetEditor::new(),
             viewer: crate::viewer::ImageViewer::default(),
             log: Vec::new(),
             runtimes: crate::Runtimes::default(),
@@ -654,7 +657,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Sheet => {
                     let mut selected = self.graph.selected;
-                    crate::sheet::show(
+                    self.sheet.show(
                         ui,
                         &mut self.project,
                         &mut self.graph,

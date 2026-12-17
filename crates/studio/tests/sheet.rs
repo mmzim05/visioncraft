@@ -28,7 +28,7 @@ fn open_sheet(studio: Studio, height: f32) -> Harness<'static, Studio> {
 /// in time.
 fn open_sheet_with(studio: Studio, height: f32, step: f32) -> Harness<'static, Studio> {
     let mut harness = Harness::builder()
-        .with_size(eframe::egui::vec2(1280.0, height))
+        .with_size(eframe::egui::vec2(2000.0, height))
         .with_step_dt(step)
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
     harness.run();

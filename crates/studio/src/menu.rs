@@ -332,26 +332,39 @@ impl Studio {
     /// The keys of the Keybinds page. Not while a text field has the keyboard, where the keys
     /// belong to the field. The keys of the node editor only count while the pointer is over it.
     pub(crate) fn shortcuts(&mut self, ui: &egui::Ui) {
-        if ui.ctx().egui_wants_keyboard_input() || self.chrome.capturing.is_some() {
+        if ui.ctx().text_edit_focused() || self.chrome.capturing.is_some() {
             return;
         }
         let over_editor = self.behavior.graph.hovered();
+        let over_sheet = self.behavior.sheet.hovered();
         let shortcuts = self.behavior.controls.shortcuts();
         let pressed: Vec<Control> = ui.input_mut(|input| {
             shortcuts
                 .into_iter()
                 .filter(|(control, _)| over_editor || !control.is_editor_key())
+                .filter(|(control, _)| over_sheet || !control.is_sheet_key())
                 .filter(|(_, shortcut)| input.consume_shortcut(shortcut))
                 .map(|(control, _)| control)
                 .collect()
         });
         let mut pressed = pressed;
         if over_editor {
-            pressed.extend(self.clipboard_presses(ui));
+            pressed.extend(self.clipboard_presses(
+                ui,
+                [Control::CopyNodes, Control::CutNodes, Control::PasteNodes],
+            ));
+        }
+        if over_sheet {
+            pressed.extend(self.clipboard_presses(
+                ui,
+                [Control::SheetCopy, Control::SheetCut, Control::SheetPaste],
+            ));
         }
         for control in pressed {
             if let Some(command) = Command::of_control(control) {
                 self.run_command(command, ui.ctx());
+            } else if let Some(action) = crate::SheetAction::of_control(control) {
+                self.behavior.sheet.request(action);
             } else if let Some(action) = crate::EditorAction::of_control(control) {
                 self.behavior.graph.request(action);
             }
@@ -360,7 +373,11 @@ impl Studio {
 
     /// The window turns Ctrl+C, Ctrl+X and Ctrl+V into copy, cut and paste events and sends no key
     /// press for them. They count as the shortcut of the control that has that key now.
-    fn clipboard_presses(&self, ui: &egui::Ui) -> Vec<Control> {
+    fn clipboard_presses(
+        &self,
+        ui: &egui::Ui,
+        [copy_to, cut_to, paste_to]: [Control; 3],
+    ) -> Vec<Control> {
         let (copy, cut, paste) = ui.input(|input| {
             let has = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
             (
@@ -370,9 +387,9 @@ impl Studio {
             )
         });
         [
-            (Control::CopyNodes, egui::Key::C, copy),
-            (Control::CutNodes, egui::Key::X, cut),
-            (Control::PasteNodes, egui::Key::V, paste),
+            (copy_to, egui::Key::C, copy),
+            (cut_to, egui::Key::X, cut),
+            (paste_to, egui::Key::V, paste),
         ]
         .into_iter()
         .filter(|(control, key, happened)| {

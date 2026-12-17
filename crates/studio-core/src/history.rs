@@ -1,4 +1,5 @@
-//! Undo and redo of edits to the program.
+//! Undo and redo of edits to the program. The studio keeps a job together with its sheet as one
+//! step, so a typed cell can be undone like a node.
 //!
 //! The program is small next to a picture, so each undo step is a copy of the whole job: simple
 //! and never wrong. A change is noticed by comparing the job with the last one seen, once a frame.
@@ -11,19 +12,19 @@ use visioncore::Job;
 const DEPTH: usize = 200;
 
 /// The edit history of a program.
-pub struct History {
-    undo: Vec<Job>,
-    redo: Vec<Job>,
+pub struct History<T = Job> {
+    undo: Vec<T>,
+    redo: Vec<T>,
     /// The job as of the last frame without a change in progress.
-    seen: Job,
+    seen: T,
     /// The job as it was last saved, to tell whether there is anything to save.
-    saved: Option<Job>,
+    saved: Option<T>,
 }
 
-impl History {
+impl<T: Clone + PartialEq> History<T> {
     /// A history that starts at `job`, which counts as unsaved until [`History::mark_saved`].
     #[must_use]
-    pub fn new(job: &Job) -> Self {
+    pub fn new(job: &T) -> Self {
         Self {
             undo: Vec::new(),
             redo: Vec::new(),
@@ -34,7 +35,7 @@ impl History {
 
     /// Starts over at `job`, for a new or an opened project. `saved` says whether the job is what
     /// is on disk.
-    pub fn reset(&mut self, job: &Job, saved: bool) {
+    pub fn reset(&mut self, job: &T, saved: bool) {
         self.undo.clear();
         self.redo.clear();
         self.seen = job.clone();
@@ -42,7 +43,7 @@ impl History {
     }
 
     /// Looks at the job once a frame. While `pointer_down` a change is left for later.
-    pub fn observe(&mut self, job: &Job, pointer_down: bool) {
+    pub fn observe(&mut self, job: &T, pointer_down: bool) {
         if *job == self.seen || pointer_down {
             return;
         }
@@ -69,7 +70,7 @@ impl History {
 
     /// Takes one step back. Returns the job to show, or `None` when there is nothing to undo.
     /// `current` is the job as it is now, so the step can be redone.
-    pub fn undo(&mut self, current: &Job) -> Option<Job> {
+    pub fn undo(&mut self, current: &T) -> Option<T> {
         let previous = self.undo.pop()?;
         self.redo.push(current.clone());
         self.seen = previous.clone();
@@ -77,7 +78,7 @@ impl History {
     }
 
     /// Takes one step forward again.
-    pub fn redo(&mut self, current: &Job) -> Option<Job> {
+    pub fn redo(&mut self, current: &T) -> Option<T> {
         let next = self.redo.pop()?;
         self.undo.push(current.clone());
         self.seen = next.clone();
@@ -85,13 +86,13 @@ impl History {
     }
 
     /// Notes that `job` is what is on disk now.
-    pub fn mark_saved(&mut self, job: &Job) {
+    pub fn mark_saved(&mut self, job: &T) {
         self.saved = Some(job.clone());
     }
 
     /// Whether the job differs from what was last saved (or was never saved).
     #[must_use]
-    pub fn unsaved(&self, job: &Job) -> bool {
+    pub fn unsaved(&self, job: &T) -> bool {
         self.saved.as_ref() != Some(job)
     }
 }

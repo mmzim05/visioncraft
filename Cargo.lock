@@ -6076,6 +6076,7 @@ dependencies = [
  "scripting",
  "serde",
  "serde_json",
+ "sheet-formula",
  "studio-core",
  "testkit",
  "testserver",

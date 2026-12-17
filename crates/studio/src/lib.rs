@@ -28,7 +28,7 @@ mod runs;
 mod runtimes;
 mod session;
 mod settings_file;
-mod sheet;
+mod sheet_editor;
 mod tags;
 mod theme;
 mod theming;
@@ -45,6 +45,7 @@ pub use panes::Pane;
 pub use previews::NodePreviews;
 pub use runtime::GpuChoice;
 pub use runtimes::{KnownRuntime, Runtimes};
+pub use sheet_editor::{SheetAction, SheetEditor};
 pub use studio_core::{EditError, FileError, Project, ToolSocket, type_name_in};
 pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_theme_dirs};
@@ -85,8 +86,24 @@ pub struct Studio {
     workspaces: Option<Workspaces>,
     /// The folder the controls and the node editor preferences are saved in.
     settings_dir: Option<std::path::PathBuf>,
-    history: studio_core::history::History,
+    history: studio_core::history::History<Step>,
     status: String,
+}
+
+/// One step of the undo history: the program and the sheet that goes with it.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Step {
+    job: visioncore::Job,
+    sheet: visioncore::Sheet,
+}
+
+impl Step {
+    pub(crate) fn of(project: &Project) -> Self {
+        Self {
+            job: project.job.clone(),
+            sheet: project.sheet.clone(),
+        }
+    }
 }
 
 impl Studio {
@@ -94,7 +111,7 @@ impl Studio {
     #[must_use]
     pub fn new() -> Self {
         let behavior = panes::Behavior::new();
-        let history = studio_core::history::History::new(&behavior.project.job);
+        let history = studio_core::history::History::new(&Step::of(&behavior.project));
         Self {
             tree: default_workspace(),
             behavior,
@@ -114,7 +131,7 @@ impl Studio {
     #[must_use]
     pub fn with_example(mut self) -> Self {
         let (project, placed) = Project::example(builtin_tools());
-        self.history = studio_core::history::History::new(&project.job);
+        self.history = studio_core::history::History::new(&Step::of(&project));
         self.behavior
             .graph
             .rebuild(&project, &placed.into_iter().collect());
@@ -338,8 +355,10 @@ impl Studio {
         }
         self.shortcuts(ui);
         let pointer_down = ui.input(|input| input.pointer.any_down());
+        // A node added in the node editor gets its cell now, so it is one step with the node.
+        self.behavior.project.sheet_place_missing();
         self.history
-            .observe(&self.behavior.project.job, pointer_down);
+            .observe(&Step::of(&self.behavior.project), pointer_down);
         self.update_title(ui.ctx());
         if let Some(frame) = self.behavior.runtimes.take_frame() {
             self.show_remote_frame(ui.ctx(), frame);
@@ -378,15 +397,17 @@ pub fn default_workspace() -> Tree<Pane> {
     let viewer = tiles.insert_pane(Pane::Viewer);
     let strip = tiles.insert_pane(Pane::FilmStrip);
     let picture = tiles.insert_vertical_tile(vec![viewer, strip]);
-    let nodes = tiles.insert_pane(Pane::NodeEditor);
+    let node_editor = tiles.insert_pane(Pane::NodeEditor);
+    // The sheet is a workspace like the node editor: a tab beside it.
+    let sheet = tiles.insert_pane(Pane::Sheet);
+    let nodes = tiles.insert_tab_tile(vec![node_editor, sheet]);
     let middle_top = tiles.insert_horizontal_tile(vec![picture, nodes]);
     let log = tiles.insert_pane(Pane::Log);
     let tags = tiles.insert_pane(Pane::Tags);
     let runtimes = tiles.insert_pane(Pane::Runtimes);
     let timings = tiles.insert_pane(Pane::Timings);
     let devices = tiles.insert_pane(Pane::Devices);
-    let sheet = tiles.insert_pane(Pane::Sheet);
-    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, sheet, runtimes, devices]);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes, devices]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);

@@ -13,11 +13,34 @@ fn harness(studio: Studio) -> Harness<'static, Studio> {
         .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio)
 }
 
+fn open_keybinds(harness: &mut Harness<'static, Studio>) {
+    harness.run();
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.get_by_label_contains("Keybinds...").click();
+    harness.run();
+}
+
+/// The place of a control among the "Change" buttons of the Keybinds window.
+fn row_of(control: Control) -> usize {
+    Control::ALL
+        .iter()
+        .position(|each| {
+            *each == control && !matches!(each, Control::ZoomNodes | Control::ZoomImage)
+        })
+        .map_or(0, |at| {
+            at - Control::ALL[..at]
+                .iter()
+                .filter(|each| matches!(each, Control::ZoomNodes | Control::ZoomImage))
+                .count()
+        })
+}
+
 fn open_preferences(harness: &mut Harness<'static, Studio>) {
     harness.run();
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Preferences...").click();
+    harness.get_by_label_contains("Preferences...").click();
     harness.run();
 }
 
@@ -29,25 +52,25 @@ fn a_control_is_changed_by_pressing_its_new_key_and_the_change_is_saved()
     let file = dir.join("controls.json");
     let studio = Studio::new().with_example().with_settings_dir(dir.clone());
     let mut harness = harness(studio);
-    open_preferences(&mut harness);
-    // The rows are in the order of `Control::ALL`: Save is the fourth "Change" button.
+    open_keybinds(&mut harness);
+    // The rows are in the order of `Control::ALL`.
     harness
         .get_all_by_label("Change")
-        .nth(3)
+        .nth(row_of(Control::Save))
         .ok_or("no Change button for Save")?
         .click();
     harness.run();
-    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    harness.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::W);
     harness.run();
     let saved = Controls::load(&file);
     assert!(matches!(
         saved.binding(Control::Save),
-        Binding::Key(chord) if chord.label() == "Ctrl+Shift+S"
+        Binding::Key(chord) if chord.label() == "Ctrl+Shift+W"
     ));
     // A key another control already has is refused, and says which.
     harness
         .get_all_by_label("Change")
-        .nth(3)
+        .nth(row_of(Control::Save))
         .ok_or("no Change button for Save")?
         .click();
     harness.run();
@@ -59,7 +82,7 @@ fn a_control_is_changed_by_pressing_its_new_key_and_the_change_is_saved()
             .is_some()
     );
     // Reset all brings the defaults back, in memory and in the file.
-    harness.get_by_label("Reset all").click();
+    harness.get_by_label("Reset all keybinds").click();
     harness.run();
     assert_eq!(Controls::load(&file), Controls::default());
     let _ = std::fs::remove_dir_all(&dir);
@@ -73,13 +96,23 @@ fn the_pan_button_is_pressed_in_and_kept() -> Result<(), Box<dyn Error>> {
     let _ = std::fs::remove_dir_all(&dir);
     let file = dir.join("controls.json");
     let mut harness = harness(Studio::new().with_example().with_settings_dir(dir.clone()));
-    open_preferences(&mut harness);
+    open_keybinds(&mut harness);
+    // Only the row of the pan button is left, so it is on show.
+    harness.get_by_label("Find").click();
+    harness.run();
+    harness.get_by_label("Find").type_text("Move the view");
+    harness.run();
     harness
         .get_all_by_label("Change")
-        .nth(4)
+        .next()
         .ok_or("no Change button for the pan")?
         .click();
     harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("Press the new mouse button")
+            .is_some()
+    );
     // The next mouse button pressed anywhere becomes the pan button.
     let at = pos2(40.0, 780.0);
     for pressed in [true, false] {

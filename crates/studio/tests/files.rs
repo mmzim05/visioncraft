@@ -28,7 +28,7 @@ fn the_file_menu_saves_the_project_and_opens_it_again() -> Result<(), Box<dyn Er
 
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Save as...").click();
+    harness.get_by_label_contains("Save as...").click();
     harness.run();
     // The window offers a path to type over.
     harness.get_by_role_and_label(Role::TextInput, "Folder path");
@@ -43,13 +43,13 @@ fn the_file_menu_saves_the_project_and_opens_it_again() -> Result<(), Box<dyn Er
     // A new project has other ids; opening the folder brings the saved program back.
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("New project").click();
+    harness.get_by_label_contains("New project").click();
     harness.run();
     assert_ne!(harness.state().project().job, saved_job);
     assert!(harness.state().project_folder().is_none());
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Open project...").click();
+    harness.get_by_label_contains("Open project...").click();
     harness.run();
     harness.state_mut().set_dialog_path(&path);
     harness.run();

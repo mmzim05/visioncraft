@@ -339,8 +339,15 @@ first, and it must be very fast.
   theme file in the user's themes folder wins over a built-in one of the same name. An Omarchy
   theme installed on the PC that the studio does not have is copied in once when picked.
 - **Controls:** every key, mouse button and wheel action is one entry of a table
-  (`crates/studio/src/controls.rs`) that the user changes on the Edit > Preferences page and the
-  studio saves next to its other settings. Defaults: the scroll wheel zooms the node editor and
+  (`crates/studio/src/controls.rs`) that the user changes on the Edit > Keybinds page (Ctrl+K; it
+  was a section of Preferences until 2026-12-17, #119) and the studio saves next to its other
+  settings. The page has a search box and a heading for File, Edit, Nodes, Run, View and Mouse and
+  wheel. Keys of the Nodes group (select all, copy, cut, paste, duplicate, delete, group, switch on
+  or off) count only while the pointer is over the node editor, so the other panes keep their keys.
+  A window sends Ctrl+C, Ctrl+X and Ctrl+V as clipboard events with no key press, so those three
+  are matched through the events (copying also puts the node names on the system clipboard: the
+  window sends a paste event only for a non-empty clipboard). Nodes are copied inside the studio
+  (`Project::copy_nodes`, `paste_nodes`); folders are not copied. Defaults: the scroll wheel zooms the node editor and
   the middle button pans it. The theme is chosen there too (a theme is a preference); Edit > Settings shows where the studio keeps its files.
 - **Node editor background:** plain, a grid or points (Edit > Preferences, saved in `editor.json`),
   with optional snapping: a moved node lands on the nearest crossing. egui-snarl has no dots, so

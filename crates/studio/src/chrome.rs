@@ -30,6 +30,10 @@ pub(crate) struct Chrome {
     pub(crate) settings_open: bool,
     /// Whether the Preferences window is open.
     pub(crate) preferences_open: bool,
+    /// Whether the Keybinds window is open.
+    pub(crate) keybinds_open: bool,
+    /// What the Keybinds window is filtered by.
+    pub(crate) keybind_filter: String,
     /// The control waiting for the user to press its new key or button.
     pub(crate) capturing: Option<crate::Control>,
     /// Why the last change on the Preferences page was refused.

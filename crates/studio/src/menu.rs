@@ -6,7 +6,7 @@ use eframe::egui;
 use visioncore::BlockId;
 
 use crate::chrome::{Dialog, DialogKind};
-use crate::{Control, Mode, Pane, Studio, Workspaces, default_workspace};
+use crate::{Binding, Chord, Control, Mode, Pane, Studio, Workspaces, default_workspace};
 
 /// One line of a menu. `C` is what choosing it asks for.
 pub(crate) enum Item<C> {
@@ -166,16 +166,32 @@ pub(crate) enum Command {
     ReportProblem,
     CheckForUpdates,
     About,
+    OpenKeybinds,
+    RunOnce,
+    ToggleContinuous,
+    StepOnce,
+    ToggleFullscreen,
 }
 
 impl Command {
     /// The command a control runs, when it runs one.
     const fn of_control(control: Control) -> Option<Self> {
         match control {
+            Control::NewProject => Some(Self::NewProject),
+            Control::OpenProject => Some(Self::OpenProject),
+            Control::Save => Some(Self::Save),
+            Control::SaveAs => Some(Self::SaveAs),
+            Control::Quit => Some(Self::Quit),
             Control::Undo => Some(Self::Undo),
             Control::Redo | Control::RedoAlternative => Some(Self::Redo),
-            Control::Save => Some(Self::Save),
-            Control::PanNodes | Control::ZoomNodes | Control::PanImage | Control::ZoomImage => None,
+            Control::OpenPreferences => Some(Self::OpenPreferences),
+            Control::OpenKeybinds => Some(Self::OpenKeybinds),
+            Control::RunOnce => Some(Self::RunOnce),
+            Control::RunContinuously => Some(Self::ToggleContinuous),
+            Control::StepOnce => Some(Self::StepOnce),
+            Control::ToggleFullscreen => Some(Self::ToggleFullscreen),
+            Control::About => Some(Self::About),
+            _ => None,
         }
     }
 }
@@ -248,6 +264,7 @@ impl Studio {
             Item::Separator,
             self.command_item("Settings...", Command::OpenSettings),
             self.command_item("Preferences...", Command::OpenPreferences),
+            self.command_item("Keybinds...", Command::OpenKeybinds),
         ]
     }
 
@@ -266,6 +283,7 @@ impl Studio {
                     })
                     .collect(),
             ),
+            self.command_item("Full screen", Command::ToggleFullscreen),
             self.command_item("Reset layout", Command::ResetLayout)
                 .keep_open(),
             self.command_item("Save layout as workspace...", Command::SaveWorkspace),
@@ -311,23 +329,59 @@ impl Studio {
         }
     }
 
-    /// Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, Ctrl+S. Not while a text field has the keyboard, where
-    /// Ctrl+Z belongs to the field.
+    /// The keys of the Keybinds page. Not while a text field has the keyboard, where the keys
+    /// belong to the field. The keys of the node editor only count while the pointer is over it.
     pub(crate) fn shortcuts(&mut self, ui: &egui::Ui) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        if ui.ctx().egui_wants_keyboard_input() || self.chrome.capturing.is_some() {
             return;
         }
+        let over_editor = self.behavior.graph.hovered();
         let shortcuts = self.behavior.controls.shortcuts();
-        let pressed: Vec<Command> = ui.input_mut(|input| {
+        let pressed: Vec<Control> = ui.input_mut(|input| {
             shortcuts
                 .into_iter()
+                .filter(|(control, _)| over_editor || !control.is_editor_key())
                 .filter(|(_, shortcut)| input.consume_shortcut(shortcut))
-                .filter_map(|(control, _)| Command::of_control(control))
+                .map(|(control, _)| control)
                 .collect()
         });
-        for command in pressed {
-            self.run_command(command, ui.ctx());
+        let mut pressed = pressed;
+        if over_editor {
+            pressed.extend(self.clipboard_presses(ui));
         }
+        for control in pressed {
+            if let Some(command) = Command::of_control(control) {
+                self.run_command(command, ui.ctx());
+            } else if let Some(action) = crate::EditorAction::of_control(control) {
+                self.behavior.graph.request(action);
+            }
+        }
+    }
+
+    /// The window turns Ctrl+C, Ctrl+X and Ctrl+V into copy, cut and paste events and sends no key
+    /// press for them. They count as the shortcut of the control that has that key now.
+    fn clipboard_presses(&self, ui: &egui::Ui) -> Vec<Control> {
+        let (copy, cut, paste) = ui.input(|input| {
+            let has = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
+            (
+                has(|event| matches!(event, egui::Event::Copy)),
+                has(|event| matches!(event, egui::Event::Cut)),
+                has(|event| matches!(event, egui::Event::Paste(_))),
+            )
+        });
+        [
+            (Control::CopyNodes, egui::Key::C, copy),
+            (Control::CutNodes, egui::Key::X, cut),
+            (Control::PasteNodes, egui::Key::V, paste),
+        ]
+        .into_iter()
+        .filter(|(control, key, happened)| {
+            *happened
+                && self.behavior.controls.binding(*control)
+                    == Binding::Key(Chord::from_press(*key, egui::Modifiers::COMMAND))
+        })
+        .map(|(control, ..)| control)
+        .collect()
     }
 
     /// Does what a menu item or a shortcut asks.
@@ -388,6 +442,22 @@ impl Studio {
                 }
             }
             Command::About => self.chrome.about_open = true,
+            Command::OpenKeybinds => self.chrome.keybinds_open = true,
+            Command::RunOnce => {
+                if self.run.pending.is_none() {
+                    self.run_once(ctx);
+                }
+            }
+            Command::ToggleContinuous => self.set_continuous(!self.continuous()),
+            Command::StepOnce => {
+                if self.run.pending.is_none() {
+                    self.step_once(ctx);
+                }
+            }
+            Command::ToggleFullscreen => {
+                let on = ctx.input(|input| input.viewport().fullscreen.unwrap_or(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!on));
+            }
         }
     }
 

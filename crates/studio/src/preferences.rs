@@ -25,6 +25,7 @@ impl Studio {
     pub(crate) fn show_preference_windows(&mut self, ctx: &egui::Context) {
         self.show_settings(ctx);
         self.show_preferences(ctx);
+        self.show_keybinds(ctx);
     }
 
     fn show_settings(&mut self, ctx: &egui::Context) {
@@ -100,9 +101,6 @@ impl Studio {
         if !self.chrome.preferences_open {
             return;
         }
-        if let Some(control) = self.chrome.capturing {
-            self.capture(ctx, control);
-        }
         let mut open = true;
         let mut changed = false;
         let mut chosen = None;
@@ -113,24 +111,87 @@ impl Studio {
             .show(ctx, |ui| {
                 chosen = self.theme_section(ui);
                 ui.separator();
-                ui.heading("Controls");
-                egui::Grid::new("controls")
-                    .num_columns(4)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for control in Control::ALL {
-                            changed |= self.control_row(ui, control);
-                            ui.end_row();
-                        }
-                    });
-                ui.separator();
                 ui.heading("Node editor");
                 changed |= editor_section(ui, &mut self.behavior.editor);
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui.button("Reset all").clicked() {
-                        self.behavior.controls.reset_all();
                         self.behavior.editor = EditorPrefs::default();
+                        changed = true;
+                    }
+                });
+            });
+        self.chrome.preferences_open = open;
+        if changed {
+            self.save_controls();
+        }
+        if let Some(command) = chosen {
+            self.run_command(command, ctx);
+        }
+    }
+
+    /// The Keybinds window: every control under the heading of what it belongs to, with the
+    /// buttons that change it.
+    fn show_keybinds(&mut self, ctx: &egui::Context) {
+        if !self.chrome.keybinds_open {
+            return;
+        }
+        if let Some(control) = self.chrome.capturing {
+            self.capture(ctx, control);
+        }
+        let mut open = true;
+        let mut changed = false;
+        egui::Window::new("Keybinds")
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(640.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let label = ui.label("Find");
+                    ui.text_edit_singleline(&mut self.chrome.keybind_filter)
+                        .labelled_by(label.id);
+                });
+                let wanted = self.chrome.keybind_filter.trim().to_lowercase();
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .min_scrolled_height(480.0)
+                    .max_height(480.0)
+                    .show(ui, |ui| {
+                        let shown: Vec<Control> = Control::ALL
+                            .into_iter()
+                            .filter(|control| {
+                                wanted.is_empty()
+                                    || control.label().to_lowercase().contains(&wanted)
+                                    || control.section().to_lowercase().contains(&wanted)
+                                    || self
+                                        .behavior
+                                        .controls
+                                        .binding(*control)
+                                        .label()
+                                        .to_lowercase()
+                                        .contains(&wanted)
+                            })
+                            .collect();
+                        let mut sections: Vec<&str> = shown.iter().map(|c| c.section()).collect();
+                        sections.dedup();
+                        for section in sections {
+                            ui.add_space(6.0);
+                            ui.heading(section);
+                            egui::Grid::new(("keybinds", section))
+                                .num_columns(4)
+                                .striped(true)
+                                .show(ui, |ui| {
+                                    for control in shown.iter().filter(|c| c.section() == section) {
+                                        changed |= self.control_row(ui, *control);
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                    });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Reset all keybinds").clicked() {
+                        self.behavior.controls.reset_all();
                         self.chrome.capturing = None;
                         self.chrome.preferences_note.clear();
                         changed = true;
@@ -143,15 +204,12 @@ impl Studio {
                     }
                 });
             });
-        self.chrome.preferences_open = open;
+        self.chrome.keybinds_open = open;
         if !open {
             self.chrome.capturing = None;
         }
         if changed {
             self.save_controls();
-        }
-        if let Some(command) = chosen {
-            self.run_command(command, ctx);
         }
     }
 
@@ -159,7 +217,12 @@ impl Studio {
     /// Gives `true` when the setting changed.
     fn control_row(&mut self, ui: &mut egui::Ui, control: Control) -> bool {
         let mut changed = false;
-        ui.label(control.label());
+        // Fixed widths, so the columns of every section line up.
+        ui.allocate_ui_with_layout(
+            egui::vec2(300.0, 18.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| ui.label(control.label()),
+        );
         let binding = self.behavior.controls.binding(control);
         if self.chrome.capturing == Some(control) {
             ui.strong(if control.is_key() {
@@ -168,7 +231,11 @@ impl Studio {
                 "Press the new mouse button (Esc cancels)"
             });
         } else {
-            ui.label(binding.label());
+            ui.allocate_ui_with_layout(
+                egui::vec2(130.0, 18.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| ui.label(binding.label()),
+            );
         }
         if matches!(control, Control::ZoomNodes | Control::ZoomImage) {
             let mut ctrl = matches!(binding, Binding::Wheel { ctrl: true });

@@ -11,14 +11,56 @@ use serde::{Deserialize, Serialize};
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, std::hash::Hash, Serialize, Deserialize,
 )]
 pub enum Control {
+    /// Starts an empty project.
+    NewProject,
+    /// Opens a project from a folder.
+    OpenProject,
+    /// Saves the project.
+    Save,
+    /// Saves the project in another folder.
+    SaveAs,
+    /// Closes the studio.
+    Quit,
     /// Takes back the last change.
     Undo,
     /// Does the last undone change again.
     Redo,
     /// A second way to redo.
     RedoAlternative,
-    /// Saves the project.
-    Save,
+    /// Opens the Preferences window.
+    OpenPreferences,
+    /// Opens the Keybinds window.
+    OpenKeybinds,
+    /// Selects every node of the open graph.
+    SelectAll,
+    /// Selects no node.
+    DeselectAll,
+    /// Remembers the selected nodes.
+    CopyNodes,
+    /// Remembers the selected nodes and removes them.
+    CutNodes,
+    /// Adds the remembered nodes.
+    PasteNodes,
+    /// Adds a copy of each selected node.
+    DuplicateNodes,
+    /// Removes the selected nodes.
+    DeleteNodes,
+    /// A second way to remove the selected nodes.
+    DeleteNodesAlternative,
+    /// Moves the selected nodes into a new folder.
+    GroupNodes,
+    /// Switches the selected nodes on or off.
+    ToggleNodesEnabled,
+    /// Runs the program once.
+    RunOnce,
+    /// Starts or stops running the program over and over.
+    RunContinuously,
+    /// Runs the program once and stops before each node.
+    StepOnce,
+    /// Shows the window over the whole screen, or not.
+    ToggleFullscreen,
+    /// Opens the About window.
+    About,
     /// Drag with this mouse button to move the node editor's view.
     PanNodes,
     /// Turn the wheel to zoom the node editor.
@@ -209,24 +251,109 @@ impl Binding {
 }
 
 impl Control {
-    /// Every control, in the order the Preferences page lists them.
-    pub const ALL: [Self; 8] = [
+    /// Every control, in the order the Keybinds page lists them.
+    pub const ALL: [Self; 29] = [
+        Self::NewProject,
+        Self::OpenProject,
+        Self::Save,
+        Self::SaveAs,
+        Self::Quit,
         Self::Undo,
         Self::Redo,
         Self::RedoAlternative,
-        Self::Save,
+        Self::OpenPreferences,
+        Self::OpenKeybinds,
+        Self::SelectAll,
+        Self::DeselectAll,
+        Self::CopyNodes,
+        Self::CutNodes,
+        Self::PasteNodes,
+        Self::DuplicateNodes,
+        Self::DeleteNodes,
+        Self::DeleteNodesAlternative,
+        Self::GroupNodes,
+        Self::ToggleNodesEnabled,
+        Self::RunOnce,
+        Self::RunContinuously,
+        Self::StepOnce,
+        Self::ToggleFullscreen,
+        Self::About,
         Self::PanNodes,
         Self::ZoomNodes,
         Self::PanImage,
         Self::ZoomImage,
     ];
 
+    /// The heading the Keybinds page puts the control under.
+    #[must_use]
+    pub const fn section(self) -> &'static str {
+        match self {
+            Self::NewProject => "File",
+            Self::OpenProject => "File",
+            Self::Save => "File",
+            Self::SaveAs => "File",
+            Self::Quit => "File",
+            Self::Undo => "Edit",
+            Self::Redo => "Edit",
+            Self::RedoAlternative => "Edit",
+            Self::OpenPreferences => "Edit",
+            Self::OpenKeybinds => "Edit",
+            Self::SelectAll => "Nodes",
+            Self::DeselectAll => "Nodes",
+            Self::CopyNodes => "Nodes",
+            Self::CutNodes => "Nodes",
+            Self::PasteNodes => "Nodes",
+            Self::DuplicateNodes => "Nodes",
+            Self::DeleteNodes => "Nodes",
+            Self::DeleteNodesAlternative => "Nodes",
+            Self::GroupNodes => "Nodes",
+            Self::ToggleNodesEnabled => "Nodes",
+            Self::RunOnce => "Run",
+            Self::RunContinuously => "Run",
+            Self::StepOnce => "Run",
+            Self::ToggleFullscreen => "View",
+            Self::About => "View",
+            Self::PanNodes => "Mouse and wheel",
+            Self::ZoomNodes => "Mouse and wheel",
+            Self::PanImage => "Mouse and wheel",
+            Self::ZoomImage => "Mouse and wheel",
+        }
+    }
+
     const fn place(self) -> Place {
         match self {
-            Self::Undo | Self::Redo | Self::RedoAlternative | Self::Save => Place::Window,
+            Self::SelectAll
+            | Self::DeselectAll
+            | Self::CopyNodes
+            | Self::CutNodes
+            | Self::PasteNodes
+            | Self::DuplicateNodes
+            | Self::DeleteNodes
+            | Self::DeleteNodesAlternative
+            | Self::GroupNodes
+            | Self::ToggleNodesEnabled => Place::NodeEditor,
             Self::PanNodes | Self::ZoomNodes => Place::NodeEditor,
             Self::PanImage | Self::ZoomImage => Place::Image,
+            _ => Place::Window,
         }
+    }
+
+    /// Whether the control works only while the pointer is over the node editor.
+    #[must_use]
+    pub const fn is_editor_key(self) -> bool {
+        matches!(
+            self,
+            Self::SelectAll
+                | Self::DeselectAll
+                | Self::CopyNodes
+                | Self::CutNodes
+                | Self::PasteNodes
+                | Self::DuplicateNodes
+                | Self::DeleteNodes
+                | Self::DeleteNodesAlternative
+                | Self::GroupNodes
+                | Self::ToggleNodesEnabled
+        )
     }
 
     /// Whether the control is a drag with a mouse button.
@@ -234,14 +361,35 @@ impl Control {
         matches!(self, Self::PanNodes | Self::PanImage)
     }
 
-    /// What the control does, for the Preferences page.
+    /// What the control does, for the Keybinds page.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Self::NewProject => "New project",
+            Self::OpenProject => "Open project",
+            Self::Save => "Save the project",
+            Self::SaveAs => "Save the project as",
+            Self::Quit => "Quit",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlternative => "Redo (second shortcut)",
-            Self::Save => "Save the project",
+            Self::OpenPreferences => "Open Preferences",
+            Self::OpenKeybinds => "Open Keybinds",
+            Self::SelectAll => "Select every node",
+            Self::DeselectAll => "Select no node",
+            Self::CopyNodes => "Copy the selected nodes",
+            Self::CutNodes => "Cut the selected nodes",
+            Self::PasteNodes => "Paste the copied nodes",
+            Self::DuplicateNodes => "Duplicate the selected nodes",
+            Self::DeleteNodes => "Delete the selected nodes",
+            Self::DeleteNodesAlternative => "Delete the selected nodes (second shortcut)",
+            Self::GroupNodes => "Group the selected nodes into a folder",
+            Self::ToggleNodesEnabled => "Switch the selected nodes on or off",
+            Self::RunOnce => "Run once",
+            Self::RunContinuously => "Start or stop running continuously",
+            Self::StepOnce => "Step through the program",
+            Self::ToggleFullscreen => "Full screen",
+            Self::About => "About VisionCraft",
             Self::PanNodes => "Move the view of the node editor",
             Self::ZoomNodes => "Zoom the node editor",
             Self::PanImage => "Move the picture in the image pane",
@@ -253,22 +401,46 @@ impl Control {
     #[must_use]
     pub fn default_binding(self) -> Binding {
         match self {
+            Self::NewProject => Binding::Key(Chord::new(true, false, egui::Key::N)),
+            Self::OpenProject => Binding::Key(Chord::new(true, false, egui::Key::O)),
+            Self::Save => Binding::Key(Chord::new(true, false, egui::Key::S)),
+            Self::SaveAs => Binding::Key(Chord::new(true, true, egui::Key::S)),
+            Self::Quit => Binding::Key(Chord::new(true, false, egui::Key::Q)),
             Self::Undo => Binding::Key(Chord::new(true, false, egui::Key::Z)),
             Self::Redo => Binding::Key(Chord::new(true, true, egui::Key::Z)),
             Self::RedoAlternative => Binding::Key(Chord::new(true, false, egui::Key::Y)),
-            Self::Save => Binding::Key(Chord::new(true, false, egui::Key::S)),
+            Self::OpenPreferences => Binding::Key(Chord::new(true, false, egui::Key::Comma)),
+            Self::OpenKeybinds => Binding::Key(Chord::new(true, false, egui::Key::K)),
+            Self::SelectAll => Binding::Key(Chord::new(true, false, egui::Key::A)),
+            Self::DeselectAll => Binding::Key(Chord::new(false, false, egui::Key::Escape)),
+            Self::CopyNodes => Binding::Key(Chord::new(true, false, egui::Key::C)),
+            Self::CutNodes => Binding::Key(Chord::new(true, false, egui::Key::X)),
+            Self::PasteNodes => Binding::Key(Chord::new(true, false, egui::Key::V)),
+            Self::DuplicateNodes => Binding::Key(Chord::new(true, false, egui::Key::D)),
+            Self::DeleteNodes => Binding::Key(Chord::new(false, false, egui::Key::Delete)),
+            Self::DeleteNodesAlternative => {
+                Binding::Key(Chord::new(false, false, egui::Key::Backspace))
+            }
+            Self::GroupNodes => Binding::Key(Chord::new(true, false, egui::Key::G)),
+            Self::ToggleNodesEnabled => Binding::Key(Chord::new(true, false, egui::Key::E)),
+            Self::RunOnce => Binding::Key(Chord::new(false, false, egui::Key::F5)),
+            Self::RunContinuously => Binding::Key(Chord::new(false, false, egui::Key::F6)),
+            Self::StepOnce => Binding::Key(Chord::new(false, false, egui::Key::F10)),
+            Self::ToggleFullscreen => Binding::Key(Chord::new(false, false, egui::Key::F11)),
+            Self::About => Binding::Key(Chord::new(false, false, egui::Key::F1)),
             Self::PanNodes => Binding::Drag(Button::Middle),
+            Self::ZoomNodes => Binding::Wheel { ctrl: false },
             Self::PanImage => Binding::Drag(Button::Primary),
-            Self::ZoomNodes | Self::ZoomImage => Binding::Wheel { ctrl: false },
+            Self::ZoomImage => Binding::Wheel { ctrl: false },
         }
     }
 
     /// Whether the control is a key press (as opposed to a drag or the wheel).
     #[must_use]
     pub const fn is_key(self) -> bool {
-        matches!(
+        !matches!(
             self,
-            Self::Undo | Self::Redo | Self::RedoAlternative | Self::Save
+            Self::PanNodes | Self::ZoomNodes | Self::PanImage | Self::ZoomImage
         )
     }
 }
@@ -415,9 +587,14 @@ mod tests {
         assert_eq!(controls.pan_button(), Button::Middle);
         assert!(controls.wheel_zooms());
         let shortcuts = controls.shortcuts();
-        assert_eq!(shortcuts.len(), 4);
-        // The longest chord comes first.
-        assert_eq!(shortcuts[0].0, Control::Redo);
+        assert_eq!(shortcuts.len(), Control::ALL.len() - 4);
+        // The longest chords come first: Ctrl+Shift+S and Ctrl+Shift+Z before Ctrl+S and Ctrl+Z.
+        let first: Vec<_> = shortcuts
+            .iter()
+            .take(2)
+            .map(|(control, _)| *control)
+            .collect();
+        assert_eq!(first, [Control::SaveAs, Control::Redo]);
         assert_eq!(
             Binding::Key(Chord::new(true, true, egui::Key::Z)).label(),
             "Ctrl+Shift+Z"
@@ -432,7 +609,7 @@ mod tests {
         controls.set(Control::ZoomNodes, Binding::Wheel { ctrl: true })?;
         assert!(!controls.wheel_zooms());
         let clash = controls.set(
-            Control::Save,
+            Control::Quit,
             Binding::Key(Chord::new(true, false, egui::Key::Z)),
         );
         assert_eq!(clash, Err("Undo already uses it".to_owned()));
@@ -468,13 +645,37 @@ mod tests {
     }
 
     #[test]
+    fn no_two_default_keys_clash_and_every_control_has_a_default_of_its_kind() {
+        let mut seen: Vec<(Place, Binding, Control)> = Vec::new();
+        for control in Control::ALL {
+            let binding = control.default_binding();
+            assert_eq!(matches!(binding, Binding::Key(_)), control.is_key());
+            if control.is_key() {
+                for (place, other, name) in &seen {
+                    let near = *place == control.place()
+                        || *place == Place::Window
+                        || control.place() == Place::Window;
+                    assert!(
+                        !(near && *other == binding),
+                        "{} and {} share {}",
+                        control.label(),
+                        name.label(),
+                        binding.label()
+                    );
+                }
+                seen.push((control.place(), binding, control));
+            }
+        }
+    }
+
+    #[test]
     fn controls_are_saved_and_read_back() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!("studio-controls-{}", std::process::id()));
         let file = dir.join("settings").join("controls.json");
         let mut controls = Controls::default();
         controls.set(
             Control::Save,
-            Binding::Key(Chord::new(true, true, egui::Key::S)),
+            Binding::Key(Chord::new(true, true, egui::Key::W)),
         )?;
         controls.save(&file)?;
         assert_eq!(Controls::load(&file), controls);

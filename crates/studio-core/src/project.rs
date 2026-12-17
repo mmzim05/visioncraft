@@ -77,6 +77,7 @@ pub struct Project {
 }
 
 mod blocks;
+mod clipboard;
 mod datatypes;
 mod example;
 mod folders;

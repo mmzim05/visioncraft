@@ -29,7 +29,7 @@ fn quit_in_the_file_menu_asks_the_window_to_close() {
     assert!(!harness.state().wants_to_quit());
     harness.get_by_label("File").click();
     harness.run();
-    harness.get_by_label("Quit").click();
+    harness.get_by_label_contains("Quit").click();
     harness.run();
     assert!(harness.state().wants_to_quit());
 }
@@ -39,7 +39,7 @@ fn about_shows_the_version_and_closes() {
     let mut harness = open(Studio::new().with_example());
     harness.get_by_label("Help").click();
     harness.run();
-    harness.get_by_label("About VisionCraft").click();
+    harness.get_by_label_contains("About VisionCraft").click();
     harness.run();
     harness.get_by_label(&format!("Version {}", env!("CARGO_PKG_VERSION")));
     harness.get_by_label("Close window").click();

@@ -15,6 +15,7 @@ impl Studio {
         self.behavior
             .graph
             .rebuild(&project, &placed.into_iter().collect());
+        self.behavior.graph.reset_view();
         self.history.reset(&project.job, false);
         self.run.following = false;
         self.behavior.timings.clear();
@@ -65,6 +66,7 @@ impl Studio {
     pub fn open_project(&mut self, folder: &std::path::Path) -> Result<(), FileError> {
         let (project, positions) = Project::open(folder, builtin_tools())?;
         self.behavior.graph.rebuild(&project, &positions);
+        self.behavior.graph.reset_view();
         self.behavior.graph.selected = None;
         self.history.reset(&project.job, true);
         self.run.following = false;

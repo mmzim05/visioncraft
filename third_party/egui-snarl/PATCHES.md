@@ -27,3 +27,6 @@ The first view (`SnarlState::initial`) fits the nodes' positions plus a guessed 
 Until the user moves the view, a changed pane rect fits it again (the pane has another size on the first frame).
 The first view pads the nodes by 30 instead of 100.
 The first view is not magnified above 1:1.
+
+`SnarlWidget::set_selected_nodes` replaces the selected nodes, for the select all and deselect
+shortcuts of the studio.

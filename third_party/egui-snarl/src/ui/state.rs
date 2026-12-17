@@ -654,6 +654,16 @@ impl SnarlWidget {
         ctx.data(|d| d.get_temp::<SelectedNodes>(snarl_id).unwrap_or_default().0)
             .into_vec()
     }
+
+    /// Selects exactly these nodes in the `SnarlWidget` with same id, replacing the selection.
+    ///
+    /// Use same `Ui` instance that was used in [`SnarlWidget::show`]. Added by VisionCraft for
+    /// the select all and deselect shortcuts.
+    #[inline]
+    pub fn set_selected_nodes(self, ui: &Ui, nodes: impl IntoIterator<Item = NodeId>) {
+        let snarl_id = self.get_id(ui.scope_id());
+        SelectedNodes(nodes.into_iter().collect()).save(ui.ctx(), snarl_id);
+    }
 }
 
 /// Returns nodes selected in the UI for the `SnarlWidget` with same ID.

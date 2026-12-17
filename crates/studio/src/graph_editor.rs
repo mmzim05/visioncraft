@@ -14,6 +14,9 @@ use visioncore::{Binding, NodeId, NodeKind, NodePosition};
 
 use studio_core::project::{Ports, Project};
 
+mod actions;
+pub use actions::EditorAction;
+
 /// The view's stand-in for the input pins of the open folder: a node whose outputs are the pins.
 pub const PINS_IN: NodeId = visioncore::PINS_IN;
 /// The view's stand-in for the output pins of the open folder: a node whose inputs are the pins.
@@ -74,6 +77,15 @@ pub struct GraphEditor {
     /// starts with its graph position (0, 0) at the corner of the window, not of the view, so a
     /// node placed from the tool list is offset by this to land inside the view.
     view_origin: egui::Pos2,
+    /// What the shortcuts asked for since the editor was last drawn.
+    requests: Vec<EditorAction>,
+    /// The nodes copied with Ctrl+C or Ctrl+X.
+    clipboard: actions::Clipboard,
+    /// Whether the pointer was over the editor when it was last drawn.
+    hovered: bool,
+    /// Counts the times the view was reset. The view keeps its pan and zoom under an id, so a new
+    /// id gives a fresh view that fits the nodes.
+    view_generation: u32,
 }
 
 /// What the last run left, for the numbers shown next to the nodes.
@@ -99,6 +111,10 @@ impl GraphEditor {
             snap_seen: BTreeMap::new(),
             snap_free: BTreeMap::new(),
             view_origin: Pos2::ZERO,
+            requests: Vec::new(),
+            clipboard: actions::Clipboard::default(),
+            hovered: false,
+            view_generation: 0,
         }
     }
 
@@ -266,6 +282,12 @@ impl GraphEditor {
                 project.bends.set(key, points);
             }
         }
+    }
+
+    /// Forgets the pan and zoom of the view, so the next draw fits the nodes. For a program that
+    /// replaces the one on show: its nodes may sit where the old view does not look.
+    pub fn reset_view(&mut self) {
+        self.view_generation += 1;
     }
 
     /// Opens a folder of the graph being edited and shows its inside.
@@ -480,7 +502,9 @@ impl GraphEditor {
         let mut open: Option<NodeId> = None;
         let mut open_block: Option<visioncore::BlockId> = None;
         let mut group = false;
-        let editor_id = ui.scope_id().with(("studio-node-editor", depth));
+        let editor_id = ui
+            .scope_id()
+            .with(("studio-node-editor", depth, self.view_generation));
         let selection: Vec<NodeId> = SnarlWidget::new()
             .id(editor_id)
             .get_selected_nodes(ui)
@@ -488,6 +512,9 @@ impl GraphEditor {
             .filter_map(|selected| self.snarl.get_node(*selected).copied())
             .filter(|id| *id != PINS_IN && *id != PINS_OUT)
             .collect();
+        if !self.requests.is_empty() {
+            self.do_requests(ui, project, editor_id, &selection);
+        }
         let mut viewer = Viewer {
             project,
             timings: last_run.timings,
@@ -518,6 +545,7 @@ impl GraphEditor {
         };
         let widget = || SnarlWidget::new().id(editor_id).style(style);
         self.view_origin = ui.max_rect().min;
+        self.hovered = ui.rect_contains_pointer(ui.max_rect());
         widget().show(&mut self.snarl, &mut viewer, ui);
         self.snap_nodes(editor);
         let dragging = ui.input(|input| input.pointer.any_down());

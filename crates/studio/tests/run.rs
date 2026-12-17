@@ -424,7 +424,7 @@ fn each_node_with_an_image_shows_a_small_picture_until_preferences_hide_it()
     assert!(harness.state().node_picture_count() >= 2);
     harness.get_by_label("Edit").click();
     harness.run();
-    harness.get_by_label("Preferences...").click();
+    harness.get_by_label_contains("Preferences...").click();
     harness.run();
     harness
         .get_by_label("Show a small picture of its output under each node")

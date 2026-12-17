@@ -43,6 +43,7 @@ fn descriptor() -> Descriptor {
         ],
         outputs: vec![PortSpec::required("overlay", PortType::Overlay)],
         params: vec![
+            ParamSpec::text("text", "Text (when no text is connected)", ""),
             ParamSpec::text("color", "Color (#rrggbb)", "#ff3030"),
             ParamSpec::number("opacity", "Opacity (0 to 1)", 0.0, 1.0, 1.0),
             ParamSpec::number("width", "Line width (pixels)", 1.0, 100.0, 2.0),
@@ -55,7 +56,7 @@ fn descriptor() -> Descriptor {
             dy: 0,
         }],
         changelog: "First version. Adds a shape for each connected input (point, line, circle, \
-                    region) and the text at the point `at` (the top left corner when there is \
+                    region) and the text (the input, or the parameter when none is connected) at the point `at` (the top left corner when there is \
                     none) to the overlay that comes in, and gives the longer overlay out. The \
                     color is #rrggbb (or #rgb), opacity 0 to 1, width in pixels. All of them \
                     can be bound to tags. A point is drawn as a cross."
@@ -120,15 +121,15 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
             width,
         );
     }
-    if inputs.get("text").is_some() {
+    // A connected text wins over the text of the parameter; no text at all draws no label.
+    let label = if inputs.get("text").is_some() {
+        inputs.text("text")?.to_owned()
+    } else {
+        params.text("text")?.to_owned()
+    };
+    if !label.is_empty() {
         let at = inputs.opt_point("at")?.unwrap_or(Point::new(4.0, 4.0));
-        add(
-            OverlayShape::Text {
-                at,
-                text: inputs.text("text")?.to_owned(),
-            },
-            text_height,
-        );
+        add(OverlayShape::Text { at, text: label }, text_height);
     }
     // The studio shows what this node drew, as helper marks.
     let seen = items[before..]
@@ -265,6 +266,23 @@ mod tests {
         assert_eq!(
             output.overlay[0].shape,
             OverlayShape::Point(Point::new(9.0, 9.0))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_text_parameter_is_drawn_when_no_text_is_connected_and_a_wire_wins()
+    -> Result<(), ToolError> {
+        let params = Params::new().with("text", ParamValue::Text("param".to_owned()));
+        let from_param = drawn(&Values::new(), &params)?;
+        assert_eq!(from_param.len(), 1);
+        assert!(matches!(&from_param[0].shape, OverlayShape::Text { text, .. } if text == "param"));
+        let wired = Values::new().with("text", Value::Text("wire".to_owned()));
+        let from_wire = drawn(&wired, &params)?;
+        assert!(matches!(&from_wire[0].shape, OverlayShape::Text { text, .. } if text == "wire"));
+        assert!(
+            drawn(&Values::new(), &Params::new())?.is_empty(),
+            "no text, no label"
         );
         Ok(())
     }

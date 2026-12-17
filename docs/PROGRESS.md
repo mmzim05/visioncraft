@@ -1080,4 +1080,13 @@ first, physical cameras and PLCs last.)
   kernel `polar_unwrap` (`Gpu::polar_unwrap`), CPU reference in tests (the GPU may differ by one gray
   level because of its sine and cosine). All conventions chosen without the user. The center is a
   point input, not a circle: wire `find-circle`'s center to it.
+- 2026-12-17 (#81): static state for script nodes. `ScriptNode::keeps_state` (saved only when
+  true); the script sees `state` (a dict, empty at first) and ends with a `'state'` entry. State is
+  plain data held as `serde_json::Value` in the executor's per-node state (`NodeState::script_state`,
+  tied to the script text, kept across reloads with `Memory`, lost on restart), at most 64 KiB, and
+  such a node is never skipped by the result cache. `ScriptEngine::run_with_state` (default: error)
+  with the Monty implementation in `crates/scripting` (`state.rs`). Studio: checkbox "Keeps state
+  between scans" and `Project::set_script_keeps_state`. The interface (a `state` variable and
+  entry) was chosen without the user. Not done in #81: tag access from scripts, a memory limit
+  (needs `monty-alloc` installed as the global allocator of every binary: a decision), worker processes.
 

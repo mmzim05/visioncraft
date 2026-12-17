@@ -413,6 +413,12 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
                         .input_pins
                         .iter()
                         .map(|pin| pin.name.clone())
+                        // A script that keeps state has one more variable.
+                        .chain(
+                            script
+                                .keeps_state
+                                .then(|| visioncore::SCRIPT_STATE_NAME.to_owned()),
+                        )
                         .collect::<Vec<_>>(),
                 )),
                 _ => None,
@@ -457,6 +463,7 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
     }
     ui.data_mut(|data| data.insert_temp(key, checked));
     time_limit_row(ui, project, id);
+    keeps_state_row(ui, project, id);
     ui.separator();
     ui.strong("Pins");
     let Some(ports) = project
@@ -469,6 +476,32 @@ fn show_script(ui: &mut Ui, project: &mut Project, id: NodeId, timings: &crate::
     };
     pins_section(ui, project, PinOwner::Script(id), &ports);
     writes_section(ui, project, id, &ports.outputs);
+}
+
+/// Whether a script node keeps state between scans.
+fn keeps_state_row(ui: &mut Ui, project: &mut Project, id: NodeId) {
+    let current = project
+        .graph()
+        .nodes
+        .get(&id)
+        .and_then(|node| match &node.kind {
+            NodeKind::Script(script) => Some(script.keeps_state),
+            _ => None,
+        });
+    let Some(current) = current else {
+        return;
+    };
+    let mut keeps = current;
+    ui.checkbox(&mut keeps, "Keeps state between scans");
+    if keeps {
+        ui.weak(
+            "The script sees a dictionary `state` (empty at first) and must end its \
+             result with a 'state' entry for the next scan. It runs in every scan.",
+        );
+    }
+    if keeps != current {
+        note(ui, "script", project.set_script_keeps_state(id, keeps));
+    }
 }
 
 /// The time limit of a script node: the engine's own unless the node sets one.

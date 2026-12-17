@@ -230,3 +230,104 @@ fn a_time_limit_in_the_request_replaces_the_limit_of_the_engine() {
     assert!(error.contains("longer than 30 ms"), "{error}");
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+/// One run of a script that keeps state, from the state given.
+fn run_kept(
+    engine: &MontyEngine,
+    code: &str,
+    inputs: &[(&str, Value)],
+    state: &serde_json::Value,
+) -> Result<(BTreeMap<String, Value>, serde_json::Value), String> {
+    let inputs: BTreeMap<String, Value> = inputs
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
+        .collect();
+    engine.run_with_state(
+        &ScriptRequest {
+            code,
+            inputs: &inputs,
+            outputs: &[pin("count", PortType::Integer(IntKind::DInt))],
+            time_limit: None,
+        },
+        state,
+    )
+}
+
+const COUNTER: &str = "n = state.get('n', 0) + 1\n{'count': n, 'state': {'n': n}}";
+
+#[test]
+fn state_starts_empty_and_comes_back_in_the_next_run() -> Result<(), String> {
+    let engine = MontyEngine::new();
+    let (first, state) = run_kept(&engine, COUNTER, &[], &serde_json::json!({}))?;
+    assert_eq!(
+        first.get("count"),
+        Some(&Value::integer(IntKind::DInt, 1).map_err(|e| e.to_string())?)
+    );
+    assert_eq!(state, serde_json::json!({"n": 1}));
+    let (second, state) = run_kept(&engine, COUNTER, &[], &state)?;
+    assert_eq!(
+        second.get("count"),
+        Some(&Value::integer(IntKind::DInt, 2).map_err(|e| e.to_string())?)
+    );
+    assert_eq!(state, serde_json::json!({"n": 2}));
+    Ok(())
+}
+
+#[test]
+fn state_holds_plain_data_of_any_shape() -> Result<(), String> {
+    let engine = MontyEngine::new();
+    let code = "{'count': 0, 'state': {'seen': [1, 2.5, 'x', None, True], 'by': {'a': (1, 2)}}}";
+    let (_, state) = run_kept(&engine, code, &[], &serde_json::json!({}))?;
+    assert_eq!(
+        state,
+        serde_json::json!({"seen": [1, 2.5, "x", null, true], "by": {"a": [1, 2]}})
+    );
+    // And it reads back into the next run unchanged.
+    let echo = "{'count': len(state['seen']), 'state': state}";
+    let (outputs, again) = run_kept(&engine, echo, &[], &state)?;
+    assert_eq!(
+        outputs.get("count"),
+        Some(&Value::integer(IntKind::DInt, 5).map_err(|e| e.to_string())?)
+    );
+    assert_eq!(again, state);
+    Ok(())
+}
+
+#[test]
+fn state_that_is_missing_or_not_plain_data_is_refused() {
+    let engine = MontyEngine::new();
+    let empty = serde_json::json!({});
+    let missing = run_kept(&engine, "{'count': 1}", &[], &empty)
+        .err()
+        .unwrap_or_default();
+    assert!(missing.contains("'state' entry"), "{missing}");
+    let a_set = run_kept(&engine, "{'count': 1, 'state': {1, 2}}", &[], &empty)
+        .err()
+        .unwrap_or_default();
+    assert!(a_set.contains("state can only hold"), "{a_set}");
+    let number_keys = run_kept(&engine, "{'count': 1, 'state': {1: 2}}", &[], &empty)
+        .err()
+        .unwrap_or_default();
+    assert!(
+        number_keys.contains("key that is not text"),
+        "{number_keys}"
+    );
+    let too_big = run_kept(
+        &engine,
+        "{'count': 1, 'state': {'x': 'a' * 70000}}",
+        &[],
+        &empty,
+    )
+    .err()
+    .unwrap_or_default();
+    assert!(too_big.contains("more than the 65536"), "{too_big}");
+}
+
+#[test]
+fn a_script_without_state_does_not_see_state() {
+    let engine = MontyEngine::new();
+    let error = run(&engine, "{'x': state}", &[], &[pin("x", PortType::LReal)])
+        .err()
+        .unwrap_or_default();
+    assert!(error.contains("state"), "{error}");
+}

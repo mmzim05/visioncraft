@@ -43,7 +43,31 @@ pub trait ScriptEngine: Send + Sync {
     ///
     /// The script does not compile; the text says why.
     fn check(&self, code: &str, inputs: &[String]) -> Result<(), String>;
+
+    /// Runs a script that keeps state. As [`run`](Self::run), but the script also sees `state`
+    /// (the value last given, or an empty dictionary) and must end its dictionary with the
+    /// `state` for the next run, which is given back with the outputs. State is plain data: it
+    /// holds nothing but `None`, flags, numbers, text, lists and dictionaries with text keys.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run), and the new state is missing, not plain data, or larger than
+    /// [`SCRIPT_STATE_MAX_BYTES`] as JSON. An engine without state fails every run.
+    fn run_with_state(
+        &self,
+        request: &ScriptRequest<'_>,
+        state: &serde_json::Value,
+    ) -> Result<(BTreeMap<String, Value>, serde_json::Value), String> {
+        let _ = (request, state);
+        Err("this script engine cannot keep state".to_owned())
+    }
 }
+
+/// The most state a script may keep, in bytes of its JSON text.
+pub const SCRIPT_STATE_MAX_BYTES: usize = 65_536;
+
+/// The name a script that keeps state sees its state under, so no pin may have it.
+pub const SCRIPT_STATE_NAME: &str = "state";
 
 /// Whether a pin of a script node can have this type. A script sees numbers, text, flags, points,
 /// lines, circles, lists and records of these. Images and the other vision types have no form

@@ -6,6 +6,7 @@
 //! values look to a script.
 
 pub mod convert;
+mod state;
 
 use parking_lot::Mutex;
 use std::collections::BTreeMap;
@@ -14,7 +15,7 @@ use std::time::Duration;
 use monty::MontyRun;
 use monty_types::{CompileOptions, PrintWriter, ResourceLimits, ResourceTracker};
 use tool_api::Value;
-use visioncore::{ScriptEngine, ScriptRequest};
+use visioncore::{SCRIPT_STATE_MAX_BYTES, SCRIPT_STATE_NAME, ScriptEngine, ScriptRequest};
 
 /// How long one run of a script may take unless told otherwise.
 pub const DEFAULT_TIME_LIMIT: Duration = Duration::from_millis(50);
@@ -73,10 +74,16 @@ fn compile(code: &str, inputs: &[String]) -> Result<MontyRun, String> {
     .map_err(|error| format!("the script does not compile: {}", last_line(&error)))
 }
 
-impl ScriptEngine for MontyEngine {
-    fn run(&self, request: &ScriptRequest<'_>) -> Result<BTreeMap<String, Value>, String> {
-        let names: Vec<String> = request.inputs.keys().cloned().collect();
-        let mut arguments = Vec::with_capacity(names.len());
+impl MontyEngine {
+    /// One run. With `state` the script also gets a variable `state`, and the new state is read
+    /// from the `state` entry of its result dictionary.
+    fn execute(
+        &self,
+        request: &ScriptRequest<'_>,
+        state: Option<&serde_json::Value>,
+    ) -> Result<(BTreeMap<String, Value>, Option<serde_json::Value>), String> {
+        let mut names: Vec<String> = request.inputs.keys().cloned().collect();
+        let mut arguments = Vec::with_capacity(names.len() + 1);
         for name in &names {
             let value = request
                 .inputs
@@ -85,6 +92,10 @@ impl ScriptEngine for MontyEngine {
             arguments.push(
                 convert::to_python(value).map_err(|error| format!("input '{name}': {error}"))?,
             );
+        }
+        if let Some(state) = state {
+            names.push(SCRIPT_STATE_NAME.to_owned());
+            arguments.push(state::to_python(state));
         }
         let limit = request.time_limit.unwrap_or(self.limit);
         let key = (request.code.to_owned(), names);
@@ -141,7 +152,45 @@ impl ScriptEngine for MontyEngine {
                 convert::from_python(found, &pin.port_type, &format!("output '{}'", pin.name))?;
             outputs.insert(pin.name.clone(), value);
         }
-        Ok(outputs)
+        let kept = match state {
+            None => None,
+            Some(_) => {
+                let found = pairs
+                    .iter()
+                    .find(|(key, _)| key.as_str() == Some(SCRIPT_STATE_NAME))
+                    .map(|(_, value)| *value)
+                    .ok_or_else(|| {
+                        "the script keeps state, so its dictionary must have a 'state' entry \
+                         (the state for the next scan)"
+                            .to_owned()
+                    })?;
+                let kept = state::from_python(found)?;
+                let size = kept.to_string().len();
+                if size > SCRIPT_STATE_MAX_BYTES {
+                    return Err(format!(
+                        "the state is {size} bytes, more than the {SCRIPT_STATE_MAX_BYTES} a script may keep"
+                    ));
+                }
+                Some(kept)
+            }
+        };
+        Ok((outputs, kept))
+    }
+}
+
+impl ScriptEngine for MontyEngine {
+    fn run(&self, request: &ScriptRequest<'_>) -> Result<BTreeMap<String, Value>, String> {
+        self.execute(request, None).map(|(outputs, _)| outputs)
+    }
+
+    fn run_with_state(
+        &self,
+        request: &ScriptRequest<'_>,
+        state: &serde_json::Value,
+    ) -> Result<(BTreeMap<String, Value>, serde_json::Value), String> {
+        let (outputs, kept) = self.execute(request, Some(state))?;
+        let kept = kept.ok_or_else(|| "the script gave no state".to_owned())?;
+        Ok((outputs, kept))
     }
 
     fn check(&self, code: &str, inputs: &[String]) -> Result<(), String> {

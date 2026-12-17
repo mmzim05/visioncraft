@@ -791,6 +791,7 @@ fn a_script_node_runs_in_the_runtime_and_writes_its_result_to_a_tag() -> TestRes
             ]),
             code: "{'sum': a + b}".to_owned(),
             time_limit_ms: None,
+            keeps_state: false,
         }),
     );
     script.writes.insert("sum".to_owned(), tag_id);

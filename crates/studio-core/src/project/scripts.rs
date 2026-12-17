@@ -1,4 +1,4 @@
-//! Editing script nodes: their code, time limit and pins.
+//! Editing script nodes: their code, time limit, state and pins.
 
 use super::*;
 
@@ -49,6 +49,30 @@ impl Project {
         Ok(())
     }
 
+    /// Sets whether a script node keeps state between scans (see `ScriptNode::keeps_state`).
+    ///
+    /// # Errors
+    ///
+    /// [`EditError::Unknown`] when the node is not a script node here, or a pin is already called
+    /// `state`, which a script that keeps state uses for its own variable.
+    pub fn set_script_keeps_state(&mut self, id: NodeId, keeps: bool) -> Result<(), EditError> {
+        let script = self.script_mut(id)?;
+        if keeps
+            && script
+                .input_pins
+                .iter()
+                .chain(&script.output_pins)
+                .any(|pin| pin.name == visioncore::SCRIPT_STATE_NAME)
+        {
+            return Err(EditError::Invalid(format!(
+                "a pin is called '{}': rename it first, a script that keeps state has a variable of that name",
+                visioncore::SCRIPT_STATE_NAME
+            )));
+        }
+        script.keeps_state = keeps;
+        Ok(())
+    }
+
     /// Adds a pin to a script node: an input when `input` is true.
     ///
     /// # Errors
@@ -67,6 +91,12 @@ impl Project {
             name: name.trim().to_owned(),
             port_type,
         };
+        if script.keeps_state && pin.name == visioncore::SCRIPT_STATE_NAME {
+            return Err(EditError::Invalid(format!(
+                "'{}' is the variable that holds the state of this script",
+                visioncore::SCRIPT_STATE_NAME
+            )));
+        }
         let mut inputs = script.input_pins.clone();
         let mut outputs = script.output_pins.clone();
         if input {

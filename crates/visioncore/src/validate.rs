@@ -271,6 +271,22 @@ impl Checker<'_> {
                 {
                     self.problem(id, format!("'{}': {problem}", node.name));
                 }
+                if script.keeps_state
+                    && script
+                        .input_pins
+                        .iter()
+                        .chain(&script.output_pins)
+                        .any(|pin| pin.name == crate::script::SCRIPT_STATE_NAME)
+                {
+                    self.problem(
+                        id,
+                        format!(
+                            "'{}': a script that keeps state has a variable '{}' of its own, so no pin can have that name",
+                            node.name,
+                            crate::script::SCRIPT_STATE_NAME
+                        ),
+                    );
+                }
                 if let Some(ms) = script.time_limit_ms
                     && !(1..=crate::script::SCRIPT_TIME_LIMIT_MAX_MS).contains(&ms)
                 {

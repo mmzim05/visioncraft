@@ -147,6 +147,12 @@ pub struct ScriptNode {
     /// How long one run may take, in milliseconds. `None` uses the engine's own limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_limit_ms: Option<u32>,
+    /// Whether the script keeps state between scans. It then also sees a variable `state`, a
+    /// dictionary that is empty on the first scan, and its result dictionary must hold a `state`
+    /// entry, which is what `state` is in the next scan. A script that keeps state runs in every
+    /// scan, also when its inputs did not change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeps_state: bool,
 }
 
 /// What a node does.

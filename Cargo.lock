@@ -5574,6 +5574,7 @@ dependencies = [
  "monty",
  "monty-types",
  "parking_lot",
+ "serde_json",
  "tool-api",
  "visioncore",
 ]

@@ -104,6 +104,9 @@ struct NodeState {
     used: u64,
     /// Which tool made `cache`: a result is not used for another tool or another version.
     tool: String,
+    /// The state a script node that keeps state hands from one scan to the next. It belongs to
+    /// the script text in `tool`: another text starts again from an empty state.
+    script_state: Option<serde_json::Value>,
 }
 
 /// What an executor remembers of its nodes. A program that is loaded again gets it back, so the
@@ -631,6 +634,66 @@ impl<'a> Executor<'a> {
         })
     }
 
+    /// Runs a script node that keeps state: it runs in every scan, whatever its inputs, with the
+    /// state its last successful run gave. A run that fails keeps the old state.
+    fn script_with_state(
+        &self,
+        engine: &dyn crate::script::ScriptEngine,
+        script: &crate::graph::ScriptNode,
+        path: &NodePath,
+        given: &BTreeMap<String, Value>,
+        key: String,
+        scan: &mut Scan,
+    ) -> Result<Done, Stop> {
+        let now = self.scans;
+        let before = self.with_state(path, |state| {
+            state.used = now;
+            match (&state.script_state, state.tool == key) {
+                (Some(kept), true) => kept.clone(),
+                _ => serde_json::Value::Object(serde_json::Map::new()),
+            }
+        });
+        scan.emit(Event::NodeStarted(path.clone()));
+        let started = Instant::now();
+        let (produced, after) = engine
+            .run_with_state(
+                &crate::script::ScriptRequest {
+                    code: &script.code,
+                    inputs: given,
+                    outputs: &script.output_pins,
+                    time_limit: script
+                        .time_limit_ms
+                        .map(|ms| Duration::from_millis(u64::from(ms))),
+                },
+                &before,
+            )
+            .map_err(Stop::Failed)?;
+        let duration = started.elapsed();
+        let mut values = Values::new();
+        for pin in &script.output_pins {
+            match produced.get(&pin.name) {
+                Some(value) => values.insert(&pin.name, value.clone()),
+                None => {
+                    return Err(Stop::Failed(format!(
+                        "the script gave no value for the output pin '{}'",
+                        pin.name
+                    )));
+                }
+            }
+        }
+        self.with_state(path, |state| {
+            state.script_state = Some(after);
+            state.cache = None;
+            state.tool = key;
+        });
+        Ok(Done {
+            outputs: Some(values),
+            overlay: Vec::new(),
+            duration,
+            cached: false,
+        })
+    }
+
     /// Runs a script node: its inputs are read like those of a tool, and a script that was run
     /// with the same inputs before gives the same outputs without running again.
     fn script_node(
@@ -666,6 +729,9 @@ impl<'a> Executor<'a> {
         // A result is the script's own: another code gives another result.
         let key = format!("script:{}", script.code);
         let now = self.scans;
+        if script.keeps_state {
+            return self.script_with_state(engine, script, path, &given, key, scan);
+        }
         let hit = self.with_state(path, |state| {
             state.used = now;
             match &state.cache {

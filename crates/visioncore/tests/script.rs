@@ -61,6 +61,7 @@ fn script_job(code: &str, a: f64) -> Job {
         ]),
         code: code.to_owned(),
         time_limit_ms: None,
+        keeps_state: false,
     };
     job.graph.add(Node::new("Add up", NodeKind::Script(node)));
     job
@@ -184,4 +185,155 @@ fn the_validator_refuses_a_time_limit_out_of_range() {
             .any(|problem| problem.message.contains("time limit"));
         assert_eq!(said, refused, "{ms} ms: {problems:?}");
     }
+}
+
+/// Counts: the script `count` gives the state's `n` plus one, as the output `sum` and as the
+/// next state. The script `fail` fails and the script `no state` gives outputs only.
+struct Counter;
+
+impl ScriptEngine for Counter {
+    fn run(&self, _: &ScriptRequest<'_>) -> Result<BTreeMap<String, Value>, String> {
+        Err("this test engine only runs scripts that keep state".to_owned())
+    }
+
+    fn check(&self, _: &str, _: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn run_with_state(
+        &self,
+        request: &ScriptRequest<'_>,
+        state: &serde_json::Value,
+    ) -> Result<(BTreeMap<String, Value>, serde_json::Value), String> {
+        if request.code == "fail" {
+            return Err("the script failed on purpose".to_owned());
+        }
+        let n = state
+            .get("n")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0)
+            + 1.0;
+        Ok((
+            BTreeMap::from([("sum".to_owned(), Value::LReal(n))]),
+            serde_json::json!({ "n": n }),
+        ))
+    }
+}
+
+fn state_job(code: &str, pins: &[&str]) -> Job {
+    let mut job = script_job(code, 3.0);
+    for node in job.graph.nodes.values_mut() {
+        if let NodeKind::Script(script) = &mut node.kind {
+            script.keeps_state = true;
+            script.input_pins = pins.iter().map(|name| pin(name)).collect();
+            script.inputs = pins
+                .iter()
+                .map(|name| ((*name).to_owned(), Binding::Literal(Value::LReal(1.0))))
+                .collect();
+        }
+    }
+    job
+}
+
+#[test]
+fn a_script_that_keeps_state_runs_every_scan_with_the_state_it_left() {
+    let registry = Registry::new();
+    let job = state_job("count", &["a"]);
+    assert!(
+        validate(&job, &registry).is_empty(),
+        "{:?}",
+        validate(&job, &registry)
+    );
+    let mut executor = Executor::new(&job, &registry).with_script_engine(&Counter);
+    for expected in [1.0, 2.0, 3.0] {
+        let (status, cached, sum) = scan(&mut executor);
+        assert_eq!(status, NodeStatus::Ok);
+        assert!(
+            !cached,
+            "a script with state is not skipped for equal inputs"
+        );
+        assert_eq!(sum, Some(Value::LReal(expected)));
+    }
+}
+
+#[test]
+fn state_survives_a_reload_of_the_same_script_and_a_failed_run_but_not_new_code() {
+    let registry = Registry::new();
+    let job = state_job("count", &["a"]);
+    let mut executor = Executor::new(&job, &registry).with_script_engine(&Counter);
+    scan(&mut executor);
+    scan(&mut executor);
+    // The program is loaded again with the same script: the state is still there.
+    let memory = executor.into_memory();
+    let mut executor = Executor::new(&job, &registry)
+        .with_memory(memory)
+        .with_script_engine(&Counter);
+    assert_eq!(scan(&mut executor).2, Some(Value::LReal(3.0)));
+    // Another script text starts from an empty state.
+    let memory = executor.into_memory();
+    let edited = state_job("count again", &["a"]);
+    let mut executor = Executor::new(&edited, &registry)
+        .with_memory(memory)
+        .with_script_engine(&Counter);
+    assert_eq!(scan(&mut executor).2, Some(Value::LReal(1.0)));
+}
+
+#[test]
+fn a_failed_run_keeps_the_old_state() {
+    let registry = Registry::new();
+    let job = state_job("count", &["a"]);
+    let mut executor = Executor::new(&job, &registry).with_script_engine(&Counter);
+    scan(&mut executor);
+    let memory = executor.into_memory();
+    // The same node, now failing: its state must not be lost by the failure.
+    let failing = state_job("fail", &["a"]);
+    let mut executor = Executor::new(&failing, &registry)
+        .with_memory(memory)
+        .with_script_engine(&Counter);
+    assert!(matches!(scan(&mut executor).0, NodeStatus::Failed(_)));
+    // The working script comes back and goes on counting from the state before the failure.
+    let memory = executor.into_memory();
+    let mut executor = Executor::new(&job, &registry)
+        .with_memory(memory)
+        .with_script_engine(&Counter);
+    assert_eq!(scan(&mut executor).2, Some(Value::LReal(2.0)));
+}
+
+#[test]
+fn the_validator_refuses_a_pin_called_state_in_a_script_that_keeps_it() {
+    let registry = Registry::new();
+    let job = state_job("count", &["state"]);
+    let problems = validate(&job, &registry);
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.message.contains("keeps state")),
+        "{problems:?}"
+    );
+    // Without state the name is free.
+    let mut plain = script_job("add", 3.0);
+    for node in plain.graph.nodes.values_mut() {
+        if let NodeKind::Script(script) = &mut node.kind {
+            script.input_pins = vec![pin("state"), pin("b")];
+            script.inputs = BTreeMap::from([
+                ("state".to_owned(), Binding::Literal(Value::LReal(1.0))),
+                ("b".to_owned(), Binding::Literal(Value::LReal(1.0))),
+            ]);
+        }
+    }
+    assert!(validate(&plain, &registry).is_empty());
+}
+
+#[test]
+fn an_engine_without_state_fails_a_script_that_keeps_it() {
+    let registry = Registry::new();
+    let job = state_job("add", &["a"]);
+    let engine = Adder {
+        runs: AtomicUsize::new(0),
+    };
+    let (status, _, _) = scan(&mut Executor::new(&job, &registry).with_script_engine(&engine));
+    assert!(
+        matches!(&status, NodeStatus::Failed(message) if message.contains("cannot keep state")),
+        "{status:?}"
+    );
 }

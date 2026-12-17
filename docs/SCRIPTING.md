@@ -50,9 +50,27 @@ A script with the same inputs as the last run is not run again.
 - Studio: the properties pane (script text, pins, compile check), "Add a script" in the canvas menu,
   and result cells in the spreadsheet for the output pins.
 
+## State between scans
+
+Tick "Keeps state between scans" in the properties pane to let a script remember things. The
+script then has one more variable, `state`, a dictionary that is empty on the first scan, and its
+result dictionary must have a `'state'` entry, which becomes `state` in the next scan:
+
+    n = state.get('n', 0) + 1
+    {'count': n, 'state': {'n': n}}
+
+- State is plain data: `None`, bool, int, float, str, lists (a tuple becomes a list) and
+  dictionaries with text keys, at most 32 levels deep and 64 KiB as JSON. A script that gives
+  anything else (a set, a class) fails with a message, and the old state stays.
+- A script that keeps state runs in every scan, also when its inputs did not change.
+- No pin may be called `state` while the box is ticked.
+- State lives in the executor, so it is lost when the runtime stops or restarts, and starts
+  again from empty when the script text changes. It is not saved with the job. A program that is
+  loaded again with the same script text keeps it.
+- A scan that fails in this node keeps the state of the last scan that worked.
+
 ## Not done
 
-- Static state that survives between scans (a script is a pure function of its inputs for now).
 - Reading and writing tags from inside a script (use pins and the tag bindings of the node).
 - Running scripts in worker processes (`monty-pool`), so a crash of the interpreter takes only a
   worker down. The time and recursion limits are set; a stack overflow or allocator failure inside the

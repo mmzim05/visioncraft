@@ -63,7 +63,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 
 | Tool | Status | Notes |
 | --- | --- | --- |
-| Polar unwrap | Planned | |
+| Polar unwrap | Testing | Ring around a center to a strip (columns clockwise from the start angle, outer radius on top), bilinear, GPU kernel with a CPU reference. Unit tests with known quadrants, golden and real-photo tests (a coin rim). Not tried by hand in the studio |
 | Color threshold | Testing | Hue (wraps through red), saturation, value ranges on a color image; GPU kernel, CPU reference. Unit, golden and real-photo tests (coins on graph paper). Not tried by hand in the studio |
 | Color match | Testing | Average color of a region against a reference (three numbers or a reference image), CIE76 delta E, match within a tolerance. CPU only (a reduction, like region statistics). Unit tests with published Lab values and a real-photo test; returns numbers, so no golden image. Not tried by hand in the studio |
 | Flaw detection | Planned | |

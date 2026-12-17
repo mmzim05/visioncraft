@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68; color match #69).
+Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68; color match #69; polar unwrap #67).
 
 ## How to check the tree
 
@@ -1073,4 +1073,11 @@ first, physical cameras and PLCs last.)
   image), distance as CIE76 delta E (`vision_toolkit::delta_e`, `rgb_to_lab`, checked against
   published Lab values), `match` within `tolerance`, mean red/green/blue, count. CPU only for now
   (decided without the user: it is a reduction, like region statistics). A gray image is a gray color.
+- 2026-12-17 (#67): Tier 2 tool `vision.polar-unwrap` (`tools/polar-unwrap`): inputs image and a
+  `center` point; parameters inner/outer radius, start angle, strip width and height (0 = from the
+  radii). Columns go clockwise on screen from the start angle (0 = right of the center), rows from
+  the outer radius (top) to the inner radius. Bilinear, border repeated, 8-bit RGB or mono. GPU
+  kernel `polar_unwrap` (`Gpu::polar_unwrap`), CPU reference in tests (the GPU may differ by one gray
+  level because of its sine and cosine). All conventions chosen without the user. The center is a
+  point input, not a circle: wire `find-circle`'s center to it.
 

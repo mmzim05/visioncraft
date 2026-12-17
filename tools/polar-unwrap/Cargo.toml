@@ -1,0 +1,21 @@
+[package]
+name = "tool-polar-unwrap"
+description = "VisionCraft tool: polar unwrap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tool-api.workspace = true
+vision-gpu.workspace = true
+vision-toolkit.workspace = true
+
+[dev-dependencies]
+vision-gpu = { workspace = true, features = ["compile"] }
+testkit.workspace = true
+
+[lints]
+workspace = true

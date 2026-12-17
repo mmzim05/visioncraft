@@ -6755,6 +6755,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-polar-unwrap"
+version = "0.0.1"
+dependencies = [
+ "testkit",
+ "tool-api",
+ "vision-gpu",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-region"
 version = "0.0.1"
 dependencies = [
@@ -7257,6 +7267,7 @@ dependencies = [
  "tool-pattern-match",
  "tool-pattern-match-edge",
  "tool-pixel-map",
+ "tool-polar-unwrap",
  "tool-region",
  "tool-region-stats",
  "tool-resize",

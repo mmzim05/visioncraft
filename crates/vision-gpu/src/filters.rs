@@ -132,6 +132,48 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+/// Polar unwrap: output column `x` is the angle `start + 360 * (x + 0.5) / width` degrees, turning
+/// clockwise on screen from the right; output row `y` is the radius, the outer edge at the top.
+/// Each output pixel is read from the image by bilinear interpolation (pixel centers at
+/// half-integers, the border pixels repeated) and rounded to a whole number.
+#[cfg(feature = "compile")]
+const POLAR: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params {
+    src_width: u32, src_height: u32, dst_width: u32, dst_height: u32,
+    channels: u32, center_x: f32, center_y: f32, inner: f32, outer: f32, start: f32,
+}
+@group(0) @binding(2) var<uniform> p: Params;
+
+fn texel(x: i32, y: i32, c: u32) -> f32 {
+    let cx = u32(clamp(x, 0, i32(p.src_width) - 1));
+    let cy = u32(clamp(y, 0, i32(p.src_height) - 1));
+    return src[(cy * p.src_width + cx) * p.channels + c];
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.dst_width * p.dst_height * p.channels) { return; }
+    let c = i % p.channels;
+    let pixel = i / p.channels;
+    let x = pixel % p.dst_width;
+    let y = pixel / p.dst_width;
+    let angle = p.start + 6.283185307 * (f32(x) + 0.5) / f32(p.dst_width);
+    let radius = p.outer - (p.outer - p.inner) * (f32(y) + 0.5) / f32(p.dst_height);
+    let gx = p.center_x + radius * cos(angle) - 0.5;
+    let gy = p.center_y + radius * sin(angle) - 0.5;
+    let x0 = i32(floor(gx));
+    let y0 = i32(floor(gy));
+    let fx = gx - floor(gx);
+    let fy = gy - floor(gy);
+    let top = texel(x0, y0, c) * (1.0 - fx) + texel(x0 + 1, y0, c) * fx;
+    let bottom = texel(x0, y0 + 1, c) * (1.0 - fx) + texel(x0 + 1, y0 + 1, c) * fx;
+    dst[i] = clamp(floor(top * (1.0 - fy) + bottom * fy + 0.5), 0.0, 255.0);
+}
+";
+
 #[cfg(feature = "compile")]
 const HISTOGRAM: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
@@ -640,6 +682,52 @@ impl Gpu {
         Ok(out)
     }
 
+    /// The ring between `inner` and `outer` pixels around `center`, unwrapped into a strip of
+    /// `width` by `height` pixels (8-bit, RGB for color images, mono otherwise). Columns turn
+    /// clockwise on screen from `start_deg` (0 is to the right of the center) through a whole
+    /// turn; rows go from the outer radius at the top to the inner radius at the bottom.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] for a strip with a side of zero, or radii that are not
+    /// `0 <= inner < outer`.
+    pub fn polar_unwrap(
+        &self,
+        image: &GpuImage,
+        center: (f32, f32),
+        radii: (f32, f32),
+        start_deg: f32,
+        (width, height): (u32, u32),
+    ) -> Result<GpuImage, GpuError> {
+        if width == 0 || height == 0 || !(0.0 <= radii.0 && radii.0 < radii.1) {
+            return Err(GpuError::Invalid(
+                "a polar strip needs a size and 0 <= inner radius < outer radius".to_owned(),
+            ));
+        }
+        let image = &self.to_8bit(image)?;
+        let channels = image.format().channels() as u32;
+        let out = self.create_image(width, height, image.format())?;
+        let words = [
+            image.width(),
+            image.height(),
+            width,
+            height,
+            channels,
+            center.0.to_bits(),
+            center.1.to_bits(),
+            radii.0.to_bits(),
+            radii.1.to_bits(),
+            start_deg.to_radians().to_bits(),
+        ];
+        self.run(
+            "polar_unwrap",
+            &[&image.buffer, &out.buffer],
+            bytemuck::cast_slice(&words),
+            u64::from(width) * u64::from(height) * u64::from(channels),
+        );
+        Ok(out)
+    }
+
     /// How many pixels have each gray value, 0 to 255.
     ///
     /// # Errors
@@ -1096,6 +1184,7 @@ pub(crate) fn kernels() -> Vec<(&'static str, String)> {
         ("to_rgb", TO_RGB.replace("%TO8%", TO8)),
         ("threshold", THRESHOLD.to_owned()),
         ("color_threshold", COLOR_THRESHOLD.to_owned()),
+        ("polar_unwrap", POLAR.to_owned()),
         ("histogram", HISTOGRAM.to_owned()),
         ("separable", SEPARABLE.to_owned()),
         ("unsharp", UNSHARP.to_owned()),

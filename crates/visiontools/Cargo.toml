@@ -42,6 +42,7 @@ tool-sobel = { path = "../../tools/sobel" }
 tool-threshold = { path = "../../tools/threshold" }
 tool-transform = { path = "../../tools/transform" }
 tool-color-threshold = { path = "../../tools/color-threshold" }
+tool-color-match = { path = "../../tools/color-match" }
 tool-api.workspace = true
 
 [dev-dependencies]

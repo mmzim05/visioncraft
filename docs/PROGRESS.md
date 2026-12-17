@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68).
+Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68; color match #69).
 
 ## How to check the tree
 
@@ -1068,4 +1068,9 @@ first, physical cameras and PLCs last.)
   CPU reference in the tool's tests, shared `vision_toolkit::rgb_to_hsv`. A mono image is an error
   (decided without the user: hue needs color). `testkit::real_rgb` loads a photo in color. Real
   test on `coins.jpg`; golden test. Not tried by hand in the studio yet.
+- 2026-12-17 (#69): Tier 2 tool `vision.color-match` (`tools/color-match`): average color of a
+  region against a reference color (three parameters, or the average of an optional `reference`
+  image), distance as CIE76 delta E (`vision_toolkit::delta_e`, `rgb_to_lab`, checked against
+  published Lab values), `match` within `tolerance`, mean red/green/blue, count. CPU only for now
+  (decided without the user: it is a reduction, like region statistics). A gray image is a gray color.
 

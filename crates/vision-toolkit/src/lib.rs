@@ -14,7 +14,7 @@ mod mask;
 mod pose;
 mod shape;
 
-pub use color::rgb_to_hsv;
+pub use color::{delta_e, rgb_to_hsv, rgb_to_lab};
 pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
 pub use correlate::{
     FLAT_WINDOW, PosedTemplate, correlation_thresholds, correlation_top_level, posed_extent,

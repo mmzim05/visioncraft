@@ -197,6 +197,13 @@ fn a_typed_formula_is_a_node_of_the_job_that_undo_takes_away_with_it() -> Test {
     let project = harness.state().project();
     assert_eq!(project.job.graph.nodes.len(), before + 1);
     assert_eq!(project.sheet.formula_nodes.len(), 1);
+    // The node editor does not draw it.
+    harness.get_by_label("Nodes").click();
+    harness.run();
+    harness.get_by_label("Threshold");
+    assert!(harness.query_by_label("=C5").is_none());
+    harness.get_by_label("Sheet").click();
+    harness.run();
     // One undo takes back the cell and its node together.
     press(&mut harness, Key::Z, Modifiers::COMMAND);
     let project = harness.state().project();

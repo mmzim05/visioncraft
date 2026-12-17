@@ -1,0 +1,120 @@
+//! The syntax tree of a formula.
+
+/// A cell address in a formula: `B3`, `$B$3`, `B$3`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Addr {
+    /// Column, from the left, counted from 0.
+    pub col: u32,
+    /// Row, from the top, counted from 0.
+    pub row: u32,
+    /// The column is fixed: copying the formula does not move it.
+    pub col_abs: bool,
+    /// The row is fixed.
+    pub row_abs: bool,
+}
+
+impl Addr {
+    /// A relative address.
+    #[must_use]
+    pub const fn new(col: u32, row: u32) -> Self {
+        Self {
+            col,
+            row,
+            col_abs: false,
+            row_abs: false,
+        }
+    }
+}
+
+/// A prefix operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnOp {
+    /// `-x`.
+    Neg,
+    /// `+x`.
+    Plus,
+}
+
+/// An infix operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    /// `+`.
+    Add,
+    /// `-`.
+    Sub,
+    /// `*`.
+    Mul,
+    /// `/`.
+    Div,
+    /// `^`.
+    Pow,
+    /// `&`, joining text.
+    Concat,
+    /// `=`.
+    Eq,
+    /// `<>`.
+    Ne,
+    /// `<`.
+    Lt,
+    /// `<=`.
+    Le,
+    /// `>`.
+    Gt,
+    /// `>=`.
+    Ge,
+}
+
+/// A formula.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expr {
+    /// A number.
+    Number(f64),
+    /// Text in quotes.
+    Text(String),
+    /// `TRUE` or `FALSE`.
+    Bool(bool),
+    /// An error written in the formula, or left by a reference to a deleted cell.
+    Error(crate::CellError),
+    /// One cell.
+    Ref(Addr),
+    /// A block of cells: `A1:B3`. The first address is the top left corner.
+    Range(Addr, Addr),
+    /// A name that is not a function call: another part of the program the sheet can read.
+    Name(String),
+    /// A prefix operator.
+    Unary(UnOp, Box<Expr>),
+    /// A number followed by `%`.
+    Percent(Box<Expr>),
+    /// An infix operator.
+    Binary(BinOp, Box<Expr>, Box<Expr>),
+    /// A function call; the name is in capitals.
+    Call(String, Vec<Expr>),
+}
+
+impl Expr {
+    /// Every cell and block the formula reads, in the order they are written.
+    #[must_use]
+    pub fn references(&self) -> Vec<(Addr, Addr)> {
+        let mut found = Vec::new();
+        self.collect(&mut found);
+        found
+    }
+
+    fn collect(&self, found: &mut Vec<(Addr, Addr)>) {
+        match self {
+            Self::Ref(at) => found.push((*at, *at)),
+            Self::Range(from, to) => found.push((*from, *to)),
+            Self::Unary(_, inner) | Self::Percent(inner) => inner.collect(found),
+            Self::Binary(_, left, right) => {
+                left.collect(found);
+                right.collect(found);
+            }
+            Self::Call(_, arguments) => {
+                for argument in arguments {
+                    argument.collect(found);
+                }
+            }
+            Self::Number(_) | Self::Text(_) | Self::Bool(_) | Self::Error(_) | Self::Name(_) => {}
+        }
+    }
+}

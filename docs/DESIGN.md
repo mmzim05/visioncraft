@@ -404,6 +404,29 @@ first, and it must be very fast.
   - Each tool descriptor defines its default cells (which outputs, labels and
     relative positions), so adding a tool fills in its result cells. When a view
     has no layout yet, it is placed automatically.
+- **Spreadsheet editor, changed by the user on 2026-12-17 (#120):** the sheet is a complete
+  programming workspace like the node editor, not a side view. It looks and works like Excel (a
+  formula bar, a format toolbar, headers, ranges, bold and other text formats, number formats,
+  adding and removing rows and columns, cell references, formulas) and keeps what is special about
+  this program: a function cell is a node, a result cell shows a node's output (a number, text or a
+  picture), and a formula can read them by cell or by name. GridCraft (github.com/storytold/gridcraft,
+  MIT or Apache-2.0) is the reference for the look and the features. It is **not** a dependency
+  (the user, 2026-12-17): the engine is written here. The sheet sits in the tab group of the Nodes
+  pane (the default layout puts it there; the pane can still be moved).
+  - **Organised like the node workspace** (the user, 2026-12-17). The node editor is `GraphEditor`
+    (state, `show`, `request(EditorAction)`, `hovered`) in `crates/studio/src/graph_editor.rs` with
+    `graph_editor/actions.rs`, its editing operations are `Project` methods in `studio-core` (with
+    `project/clipboard.rs`), its keys are `Control`s of the Keybinds page (place `NodeEditor`), and it
+    has tests through the harness. The sheet follows: `SheetEditor` with `sheet_editor/actions.rs`
+    (`SheetAction`), `Project` methods and a clipboard in `studio-core`, controls of place `Sheet` on
+    the Keybinds page (a "Sheet" group), keys that count only while the pointer is over the sheet.
+  - **Formula engine:** `crates/sheet-formula`, no egui and no job: parser, printer, evaluator,
+    about 60 functions, `#CIRCULAR!` detection, `Expr::shifted` (copy) and `Expr::adjusted`
+    (`Edit`: rows or columns put in or removed; a reference to a removed cell is `#REF!`). A name that
+    is not a function (`Blob.count`) is asked from the program through `Cells::name`.
+  - **Order:** 1 engine (done), 2 sheet model with contents, styles and edits, 3 the studio
+    editor, 4 formulas that run in the runtime (a formula node), so the sheet is a program and not
+    a display.
 - **Tag table:** a Siemens-style table with name, data type, folder, retentive flag,
   comment and a live value when connected to a runtime. Arrays and data types show
   as expandable rows.

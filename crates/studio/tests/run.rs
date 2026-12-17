@@ -759,3 +759,53 @@ fn an_output_offers_a_new_tag_of_its_type() -> Result<(), Box<dyn std::error::Er
     assert_eq!(written.as_deref(), Some("Blob count 2"));
     Ok(())
 }
+
+#[test]
+fn draw_and_render_overlay_burn_a_label_into_the_picture_of_the_camera()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = pictures("draw")?;
+    let mut studio = Studio::new()
+        .with_example()
+        .with_camera_folder(folder.clone())
+        .with_data_dir(folder.join("runtime"))
+        .with_gpu(GpuChoice::Software);
+    let grab = studio
+        .project()
+        .graph()
+        .nodes
+        .iter()
+        .find(|(_, node)| matches!(&node.kind, visioncore::NodeKind::Tool(tool) if tool.tool == "vision.acquire"))
+        .map(|(id, _)| *id)
+        .ok_or("the example has an acquire node")?;
+    let project = studio.project_mut();
+    let draw = project.add_tool("vision.draw")?;
+    let render = project.add_tool("vision.render-overlay")?;
+    project.set_param(draw, "text_height", tool_api::ParamValue::Number(24.0));
+    if let Some(visioncore::Node {
+        kind: visioncore::NodeKind::Tool(tool),
+        ..
+    }) = project.graph_mut().nodes.get_mut(&draw)
+    {
+        tool.inputs.insert(
+            "text".to_owned(),
+            visioncore::Binding::Literal(tool_api::Value::Text("HELLO".to_owned())),
+        );
+    }
+    project.connect(draw, "overlay", render, "overlay")?;
+    project.connect(grab, "image", render, "image")?;
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 800.0))
+        .build_ui_state(|ui, studio: &mut Studio| studio.show(ui), studio);
+    harness.run();
+    harness.get_by_label("Run once").click();
+    harness.run();
+    let log = harness.state().log().join("\n");
+    assert!(log.contains("0 node(s) failed"), "{log}");
+    let timings = harness.state().timings();
+    for node in [draw, render] {
+        let timing = timings.of(&node).ok_or("a new node has no timing")?;
+        assert_eq!(timing.status, visioncore::NodeStatus::Ok, "{}", timing.name);
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

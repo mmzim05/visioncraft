@@ -1106,3 +1106,4 @@ first, physical cameras and PLCs last.)
   nodes by hand. Choices (font, port shape, point as a cross, text anchored top left) made without the user.
 
 - 2026-12-17: the `runtime` integration test binary dies with SIGSEGV in about 3 of 4 runs on this machine, also at commit e2fe126 (before the work above), so it is not new. Single-threaded runs pass. Suspect the software Vulkan driver (libEGL warnings are shown too). Not investigated further. The script test in it also got a 1 s time limit, as the default 50 ms failed once on a busy machine.
+- 2026-12-17 (UI check of #79, #80): clicking through noVNC did not work this session (the screen stayed black), so a studio test (`draw_and_render_overlay_burn_a_label_into_the_picture_of_the_camera` in `crates/studio/tests/run.rs`) adds both nodes to the example program, runs it from the Run once button and checks both nodes finish Ok. Not yet seen by eye.

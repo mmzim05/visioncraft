@@ -64,7 +64,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Tool | Status | Notes |
 | --- | --- | --- |
 | Polar unwrap | Planned | |
-| Color threshold | Planned | |
+| Color threshold | Testing | Hue (wraps through red), saturation, value ranges on a color image; GPU kernel, CPU reference. Unit, golden and real-photo tests (coins on graph paper). Not tried by hand in the studio |
 | Color match | Planned | |
 | Flaw detection | Planned | |
 | Classic OCR and OCV | Planned | |

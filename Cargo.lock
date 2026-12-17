@@ -6553,6 +6553,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-color-threshold"
+version = "0.0.1"
+dependencies = [
+ "testkit",
+ "tool-api",
+ "vision-gpu",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-compare"
 version = "0.0.1"
 dependencies = [
@@ -7217,6 +7227,7 @@ dependencies = [
  "tool-blur",
  "tool-calibrate",
  "tool-caliper",
+ "tool-color-threshold",
  "tool-compare",
  "tool-convert",
  "tool-convolve",

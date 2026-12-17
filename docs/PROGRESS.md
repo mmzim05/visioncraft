@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-17 (edge match: automatic scene edge limit, #35).
+Last updated: 2026-12-17 (edge match automatic scene limit #35; color threshold #68).
 
 ## How to check the tree
 
@@ -1062,3 +1062,10 @@ first, physical cameras and PLCs last.)
   (the issue gave two ideas, this is the second): see the comment on #35. `studio --test run`
   has two snapshot failures (`film_strip`, `node_outputs`) on this machine that predate this change;
   `cargo-nextest` and `cargo-deny` are not installed here, so `cargo test --workspace` was used.
+- 2026-12-17 (#68): Tier 2 tool `vision.color-threshold` (`tools/color-threshold`): hue (degrees,
+  `Hue from` above `Hue to` wraps through red), saturation and value (0 to 255) ranges, optional
+  invert, output a binary image. GPU kernel `color_threshold` (`Gpu::color_threshold`, `ColorRanges`),
+  CPU reference in the tool's tests, shared `vision_toolkit::rgb_to_hsv`. A mono image is an error
+  (decided without the user: hue needs color). `testkit::real_rgb` loads a photo in color. Real
+  test on `coins.jpg`; golden test. Not tried by hand in the studio yet.
+

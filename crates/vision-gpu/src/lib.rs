@@ -31,6 +31,7 @@ pub use context::{Gpu, Preference};
 pub use correlate::match_zncc_pose;
 pub use environment::GpuOnly;
 pub use error::GpuError;
+pub use filters::ColorRanges;
 pub use image::GpuImage;
 pub use kernels::{BUNDLE_PATH, KernelBundle};
 pub use profile::{GpuProfiler, measure_profiles};

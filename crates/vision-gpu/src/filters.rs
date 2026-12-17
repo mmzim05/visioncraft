@@ -84,6 +84,54 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) 
 }
 ";
 
+/// Black and white from color: 255 where the pixel's hue (degrees, 0 to 360), saturation and
+/// value (both 0 to 255, like the CPU tool) are inside the ranges, 0 elsewhere. A hue range
+/// whose first end is above the second wraps through 0 (red). Gray pixels have hue 0.
+#[cfg(feature = "compile")]
+const COLOR_THRESHOLD: &str = r"
+@group(0) @binding(0) var<storage, read> src: array<f32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<f32>;
+struct Params {
+    count: u32, invert: u32, hue_low: f32, hue_high: f32,
+    sat_low: f32, sat_high: f32, val_low: f32, val_high: f32,
+}
+@group(0) @binding(2) var<uniform> p: Params;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
+    let i = gid.y * (groups.x * 64u) + gid.x;
+    if (i >= p.count) { return; }
+    let r = src[i * 3u];
+    let g = src[i * 3u + 1u];
+    let b = src[i * 3u + 2u];
+    let top = max(r, max(g, b));
+    let spread = top - min(r, min(g, b));
+    var hue = 0.0;
+    if (spread > 0.0) {
+        if (top == r) {
+            hue = (g - b) / spread;
+            if (hue < 0.0) { hue = hue + 6.0; }
+        } else if (top == g) {
+            hue = (b - r) / spread + 2.0;
+        } else {
+            hue = (r - g) / spread + 4.0;
+        }
+        hue = hue * 60.0;
+    }
+    var saturation = 0.0;
+    if (top > 0.0) { saturation = spread / top * 255.0; }
+    var in_hue = hue >= p.hue_low && hue <= p.hue_high;
+    if (p.hue_low > p.hue_high) { in_hue = hue >= p.hue_low || hue <= p.hue_high; }
+    let inside = in_hue && saturation >= p.sat_low && saturation <= p.sat_high
+        && top >= p.val_low && top <= p.val_high;
+    if (p.invert == 1u) {
+        dst[i] = select(255.0, 0.0, inside);
+    } else {
+        dst[i] = select(0.0, 255.0, inside);
+    }
+}
+";
+
 #[cfg(feature = "compile")]
 const HISTOGRAM: &str = r"
 @group(0) @binding(0) var<storage, read> src: array<f32>;
@@ -440,6 +488,18 @@ fn gaussian_taps(sigma: f32) -> Vec<f32> {
     taps
 }
 
+/// The color ranges of [`Gpu::color_threshold`]: hue in degrees, saturation and value from 0 to
+/// 255, each as `(low, high)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColorRanges {
+    /// Hue in degrees, 0 to 360. `low` above `high` wraps through 0.
+    pub hue: (f32, f32),
+    /// Saturation, 0 (gray) to 255 (pure color).
+    pub saturation: (f32, f32),
+    /// Value (the largest of red, green and blue), 0 to 255.
+    pub value: (f32, f32),
+}
+
 fn mono8() -> PixelFormat {
     PixelFormat::MONO8
 }
@@ -534,6 +594,47 @@ impl Gpu {
             "threshold",
             &[&gray.buffer, &out.buffer],
             bytemuck::cast_slice(&[count, f32::from(level).to_bits(), u32::from(invert)]),
+            u64::from(count),
+        );
+        Ok(out)
+    }
+
+    /// Black and white from color: 255 where hue (degrees), saturation and value (0 to 255) are
+    /// inside the ranges, `(low, high)` each; the other way round when `invert` is set. A hue
+    /// range with `low` above `high` wraps through 0.
+    ///
+    /// # Errors
+    ///
+    /// [`GpuError::Invalid`] when `rgb` is not 8-bit RGB.
+    pub fn color_threshold(
+        &self,
+        rgb: &GpuImage,
+        ranges: ColorRanges,
+        invert: bool,
+    ) -> Result<GpuImage, GpuError> {
+        if rgb.format() != PixelFormat::RGB8 {
+            return Err(GpuError::Invalid(format!(
+                "expected an 8-bit RGB image, got {}",
+                rgb.format()
+            )));
+        }
+        let out = self.create_image(rgb.width(), rgb.height(), mono8())?;
+        let count = rgb.width() * rgb.height();
+        let bits = [
+            ranges.hue.0,
+            ranges.hue.1,
+            ranges.saturation.0,
+            ranges.saturation.1,
+            ranges.value.0,
+            ranges.value.1,
+        ]
+        .map(f32::to_bits);
+        let mut words = vec![count, u32::from(invert)];
+        words.extend(bits);
+        self.run(
+            "color_threshold",
+            &[&rgb.buffer, &out.buffer],
+            bytemuck::cast_slice(&words),
             u64::from(count),
         );
         Ok(out)
@@ -994,6 +1095,7 @@ pub(crate) fn kernels() -> Vec<(&'static str, String)> {
         ("to_gray", TO_GRAY.replace("%TO8%", TO8)),
         ("to_rgb", TO_RGB.replace("%TO8%", TO8)),
         ("threshold", THRESHOLD.to_owned()),
+        ("color_threshold", COLOR_THRESHOLD.to_owned()),
         ("histogram", HISTOGRAM.to_owned()),
         ("separable", SEPARABLE.to_owned()),
         ("unsharp", UNSHARP.to_owned()),

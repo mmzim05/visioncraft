@@ -3,6 +3,7 @@
 //! The tools depend only on `tool-api` and on this crate. `image` and `imageproc` are used
 //! only in here, so they can be replaced without touching a tool.
 
+mod color;
 mod convert;
 mod correlate;
 mod edges;
@@ -13,6 +14,7 @@ mod mask;
 mod pose;
 mod shape;
 
+pub use color::rgb_to_hsv;
 pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
 pub use correlate::{
     FLAT_WINDOW, PosedTemplate, correlation_thresholds, correlation_top_level, posed_extent,

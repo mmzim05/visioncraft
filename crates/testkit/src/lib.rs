@@ -140,6 +140,28 @@ pub fn real_gray(name: &str, width: u32) -> (u32, u32, Vec<u8>) {
     (width, height, small.into_raw())
 }
 
+/// A real photograph from the `testdata` folder as 8-bit RGB, scaled to `width` pixels wide. Gives
+/// the width, the height and the pixels row by row, three bytes each.
+pub fn real_rgb(name: &str, width: u32) -> (u32, u32, Vec<u8>) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("testdata")
+        .join(name);
+    let picture = image::open(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+        .to_rgb8();
+    let height =
+        (u64::from(picture.height()) * u64::from(width) / u64::from(picture.width())).max(1) as u32;
+    let small = image::imageops::resize(
+        &picture,
+        width,
+        height,
+        image::imageops::FilterType::Triangle,
+    );
+    (width, height, small.into_raw())
+}
+
 /// Checks `image` against the golden file `name` in `manifest_dir/tests/golden`.
 pub fn check(manifest_dir: &str, name: &str, image: &Image) -> Result<(), String> {
     let folder = Path::new(manifest_dir).join("tests").join("golden");

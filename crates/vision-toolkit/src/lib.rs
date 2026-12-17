@@ -35,6 +35,6 @@ pub use pose::{PoseMatch, PoseScorer, PoseSearch, Request, search as search_pose
 #[cfg(feature = "reference")]
 pub use shape::match_shape;
 pub use shape::{
-    ModelPoint, Sense, ShapeMatch, ShapeSearch, model_radius, place_model, shape_coarse_threshold,
-    shape_models,
+    ModelPoint, Sense, ShapeMatch, ShapeSearch, edge_strength, model_radius, place_model,
+    relative_scene_limit, shape_coarse_threshold, shape_models,
 };

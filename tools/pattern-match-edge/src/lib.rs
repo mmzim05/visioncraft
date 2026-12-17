@@ -16,7 +16,7 @@ use vision_gpu::Gpu;
 use vision_toolkit::match_shape;
 use vision_toolkit::{
     Area, Sense, ShapeMatch, ShapeSearch, locate_head_params, locate_inputs, locate_output,
-    locate_outputs, locate_pose_params, range, search_area, to_gray8,
+    locate_outputs, locate_pose_params, range, relative_scene_limit, search_area, to_gray8,
 };
 
 /// The tool id.
@@ -55,7 +55,7 @@ fn descriptor() -> Descriptor {
                 ),
                 ParamSpec::number(
                     "scene_contrast",
-                    "Smallest edge contrast in the picture (0 = same)",
+                    "Smallest edge contrast in the picture (0 = automatic)",
                     0.0,
                     255.0,
                     0.0,
@@ -140,7 +140,7 @@ fn run(
         inputs.opt_region("region")?,
         template.dimensions(),
     )?;
-    let search = ShapeSearch {
+    let mut search = ShapeSearch {
         min_score: params.number("min_score")?,
         max_matches: usize::try_from(params.integer("max_matches")?).unwrap_or(1),
         gap: f64::from(template.width().min(template.height())) / 2.0,
@@ -153,6 +153,13 @@ fn run(
             _ => Sense::Same,
         },
     };
+    if search.scene_contrast <= 0.0 {
+        // Automatic: a dimmer or flatter picture gets a lower limit, as its edges are weaker.
+        let (left, top, width, height) = area;
+        let scene = to_gray8(inputs.image("image")?)?;
+        let scene = image::imageops::crop_imm(&scene, left, top, width, height).to_image();
+        search.scene_contrast = relative_scene_limit(&scene, &template, search.contrast);
+    }
     let found = match Gpu::from_environment(environment) {
         Some(gpu) => find_on_gpu(gpu, inputs, area, &template, &search)?,
         // Only a test has no GPU: it runs the CPU version the GPU result is compared with.

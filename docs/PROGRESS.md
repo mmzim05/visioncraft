@@ -5,7 +5,7 @@ This file is the handoff log for agents. Read it after `CLAUDE.md`,
 session, in the same commit as the work, so the next agent can pick up from here.
 Details and discussion live in the GitHub issues. This file says where things stand.
 
-Last updated: 2026-12-12 (question session answers: no polygon region, empty start).
+Last updated: 2026-12-17 (edge match: automatic scene edge limit, #35).
 
 ## How to check the tree
 
@@ -1054,3 +1054,11 @@ first, physical cameras and PLCs last.)
   setting editable. With no runtime read it is the file camera's (`DevicesEditor::camera_settings`,
   unit test). Not tested against a live runtime with a second driver: the only camera driver built
   in is the file camera.
+- 2026-12-17 (#35): pattern match (edge-based) `scene_contrast` 0 now means automatic: the limit is
+  the template's contrast times the ratio of the scene's and the template's edge strength
+  (`vision_toolkit::edge_strength`, the gradient 2 % of the pixels reach), halved, at most the
+  template's contrast and at least 2 gray levels (`relative_scene_limit`). Computed in the tool on the CPU copy
+  of the search area, so the GPU and CPU paths are unchanged. Decision taken without the user
+  (the issue gave two ideas, this is the second): see the comment on #35. `studio --test run`
+  has two snapshot failures (`film_strip`, `node_outputs`) on this machine that predate this change;
+  `cargo-nextest` and `cargo-deny` are not installed here, so `cargo test --workspace` was used.

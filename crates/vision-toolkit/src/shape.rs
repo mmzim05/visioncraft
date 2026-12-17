@@ -87,6 +87,67 @@ pub struct ShapeMatch {
     pub score: f64,
 }
 
+/// Sobel gradient at `(x, y)`, divided by 8 so its length is the brightness change per pixel.
+fn sobel(at: &impl Fn(usize, usize) -> f32, x: usize, y: usize) -> (f32, f32) {
+    let gx = (at(x + 1, y - 1) + 2.0 * at(x + 1, y) + at(x + 1, y + 1)
+        - at(x - 1, y - 1)
+        - 2.0 * at(x - 1, y)
+        - at(x - 1, y + 1))
+        / 8.0;
+    let gy = (at(x - 1, y + 1) + 2.0 * at(x, y + 1) + at(x + 1, y + 1)
+        - at(x - 1, y - 1)
+        - 2.0 * at(x, y - 1)
+        - at(x + 1, y - 1))
+        / 8.0;
+    (gx, gy)
+}
+
+/// How strong the strong edges of an image are: the gradient length (brightness change per
+/// pixel) that 2 % of the pixels reach or pass. Zero for an image smaller than 3 x 3.
+#[must_use]
+pub fn edge_strength(gray: &GrayImage) -> f32 {
+    let (width, height) = (gray.width() as usize, gray.height() as usize);
+    if width < 3 || height < 3 {
+        return 0.0;
+    }
+    let raw = gray.as_raw();
+    let at = |x: usize, y: usize| f32::from(raw[y * width + x]);
+    // A histogram in tenths of a gray level: a length is at most about 360.
+    const BINS: usize = 4096;
+    let mut counts = vec![0_usize; BINS];
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            let (gx, gy) = sobel(&at, x, y);
+            let bin = (gx.hypot(gy) * 10.0) as usize;
+            counts[bin.min(BINS - 1)] += 1;
+        }
+    }
+    let wanted = (width - 2) * (height - 2) / 50;
+    let mut passed = 0;
+    for (bin, count) in counts.iter().enumerate().rev() {
+        passed += count;
+        if passed > wanted {
+            return bin as f32 / 10.0;
+        }
+    }
+    0.0
+}
+
+/// The edge limit for a picture whose edges are weaker or stronger than the template's: the
+/// template's `contrast` scaled by the ratio of the two pictures' [`edge_strength`] and halved
+/// (a busy picture's strong edges make the ratio too high, and a limit too low costs less than
+/// one too high), never above `contrast` and never below 2 gray levels (the noise of a
+/// camera) or `contrast` itself when that is lower.
+#[must_use]
+pub fn relative_scene_limit(scene: &GrayImage, template: &GrayImage, contrast: f64) -> f64 {
+    let (scene, template) = (edge_strength(scene), edge_strength(template));
+    if template <= 0.0 {
+        return contrast;
+    }
+    let ratio = (f64::from(scene) / f64::from(template)).min(1.0);
+    (contrast * ratio * 0.5).max(contrast.min(2.0))
+}
+
 /// Unit gradient directions of an image; zero where the edge is weaker than the contrast.
 struct Field {
     width: usize,
@@ -105,17 +166,7 @@ impl Field {
             let at = |x: usize, y: usize| f32::from(raw[y * width + x]);
             for y in 1..height - 1 {
                 for x in 1..width - 1 {
-                    // Sobel, divided by 8 so the length is the brightness change per pixel.
-                    let gx = (at(x + 1, y - 1) + 2.0 * at(x + 1, y) + at(x + 1, y + 1)
-                        - at(x - 1, y - 1)
-                        - 2.0 * at(x - 1, y)
-                        - at(x - 1, y + 1))
-                        / 8.0;
-                    let gy = (at(x - 1, y + 1) + 2.0 * at(x, y + 1) + at(x + 1, y + 1)
-                        - at(x - 1, y - 1)
-                        - 2.0 * at(x, y - 1)
-                        - at(x + 1, y - 1))
-                        / 8.0;
+                    let (gx, gy) = sobel(&at, x, y);
                     let length = gx.hypot(gy);
                     if length >= contrast && length > 0.0 {
                         ux[y * width + x] = gx / length;
@@ -478,6 +529,29 @@ mod tests {
     use testkit::{PART_SIZE, part, paste_posed};
 
     use super::*;
+
+    fn ramp(step: u8) -> GrayImage {
+        // Left half 50, right half 50 + step: one vertical edge of `step` gray levels.
+        GrayImage::from_fn(40, 40, |x, _| {
+            image::Luma([if x < 20 { 50 } else { 50 + step }])
+        })
+    }
+
+    #[test]
+    fn a_weaker_picture_gets_a_lower_edge_limit_and_never_a_higher_one() {
+        // Strong edge pixels: 2 % of the picture is more than the 2 columns the edge touches
+        // (5 %), so the strength is the edge's own gradient: Sobel / 8 of a step is step / 2.
+        let strong = ramp(200);
+        let weak = ramp(100);
+        assert!((edge_strength(&strong) - 100.0).abs() < 0.2);
+        assert!((edge_strength(&weak) - 50.0).abs() < 0.2);
+        // Half as strong: 12 * 0.5 * 0.5 = 3.
+        assert!((relative_scene_limit(&weak, &strong, 12.0) - 3.0).abs() < 0.01);
+        // Stronger than the template: not above the template's limit (12 * 1 * 0.5 = 6).
+        assert!((relative_scene_limit(&strong, &weak, 12.0) - 6.0).abs() < 0.01);
+        // Very weak: not below 2 gray levels.
+        assert!((relative_scene_limit(&ramp(10), &strong, 12.0) - 2.0).abs() < 0.01);
+    }
 
     const WIDTH: usize = 160;
     const HEIGHT: usize = 120;

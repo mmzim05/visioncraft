@@ -103,17 +103,15 @@ fn board_with_coin() -> (u32, u32, Vec<u8>, (usize, Vec<u8>)) {
 }
 
 #[test]
-fn a_darker_flatter_picture_still_matches_when_the_contrast_limit_allows_it()
+fn a_darker_flatter_picture_still_matches_with_the_automatic_scene_limit()
 -> Result<(), Box<dyn Error>> {
     let (width, height, mut board, template) = board_with_coin();
     // Half the contrast and a darker level, as a dimmer light would make it. The edges of the
-    // coin are half as strong, so the smallest edge contrast has to come down with them: the
-    // limit is in gray levels, not relative to the picture (a known limit, issue #35).
+    // coin are half as strong; the automatic scene limit (0) comes down with them (issue #35).
     for pixel in &mut board {
         *pixel = (f64::from(*pixel) * 0.5 + 20.0) as u8;
     }
-    let params = ranges().with("scene_contrast", ParamValue::Number(3.0));
-    assert_pose(&run(&board, (width, height), &template, params)?)
+    assert_pose(&run(&board, (width, height), &template, ranges())?)
 }
 
 #[test]

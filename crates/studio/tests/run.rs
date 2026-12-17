@@ -49,7 +49,7 @@ fn run_once_shows_the_image_and_the_blobs_the_program_found()
         "the blob tool outlines what it found"
     );
     // The numbers of the outputs show next to the node, outside it.
-    harness.snapshot("node_outputs");
+    harness.snapshot_options("node_outputs", &text_tolerant());
     // Every node of the example ran: the timings pane lists them with their times.
     let timings = harness.state().timings();
     for node in harness.state().project().job.graph.nodes.keys() {
@@ -461,7 +461,7 @@ fn the_film_strip_shows_the_test_pictures_of_the_selected_acquire_node()
         harness.step();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    harness.snapshot("film_strip");
+    harness.snapshot_options("film_strip", &text_tolerant());
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }
@@ -839,4 +839,10 @@ fn a_tool_added_from_the_list_lands_inside_the_node_view() -> Result<(), Box<dyn
         at.y
     );
     Ok(())
+}
+
+/// Snapshot options for pictures with numbers and timings in them: the text
+/// differs by about a hundred pixels between this machine's renderer and CI's.
+fn text_tolerant() -> egui_kittest::SnapshotOptions {
+    egui_kittest::SnapshotOptions::new().max_failed_pixels(400)
 }

@@ -131,6 +131,10 @@ pub struct Runtimes {
     task: Option<Task>,
     messages: Vec<String>,
     frame: Option<RemoteFrame>,
+    /// A search of the local network that is running.
+    searching: Option<std::sync::mpsc::Receiver<Result<Vec<discovery::Found>, String>>>,
+    /// What the last search found.
+    found: Vec<discovery::Found>,
 }
 
 impl Runtimes {
@@ -217,6 +221,50 @@ impl Runtimes {
         });
         self.selected = Some(self.known.len() - 1);
         self.save();
+    }
+
+    /// Looks for runtimes on the local network for a few seconds, in the background.
+    pub fn search_network(&mut self, wait: std::time::Duration) {
+        if self.searching.is_some() {
+            return;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(discovery::browse(wait).map_err(|error| error.to_string()));
+        });
+        self.searching = Some(receive);
+    }
+
+    /// What the last search of the network found.
+    #[must_use]
+    pub fn found_on_network(&self) -> &[discovery::Found] {
+        &self.found
+    }
+
+    /// Whether a search of the network is still running.
+    #[must_use]
+    pub fn is_searching(&self) -> bool {
+        self.searching.is_some()
+    }
+
+    /// Takes in the answer of a search of the network when it is ready. The pane does this on
+    /// every frame.
+    pub fn poll_search(&mut self) {
+        let Some(receive) = &self.searching else {
+            return;
+        };
+        match receive.try_recv() {
+            Ok(Ok(found)) => {
+                self.found = found;
+                self.searching = None;
+            }
+            Ok(Err(message)) => {
+                self.messages.push(message);
+                self.searching = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.searching = None,
+        }
     }
 
     fn select(&mut self, index: usize) {
@@ -460,6 +508,7 @@ impl Runtimes {
     /// Draws the pane. `job` is what Deploy sends.
     pub fn show(&mut self, ui: &mut egui::Ui, job: &Job) {
         self.poll();
+        self.poll_search();
         let ctx = ui.ctx().clone();
         let idle = self.task.is_none();
         ui.horizontal(|ui| {
@@ -480,6 +529,36 @@ impl Runtimes {
                 self.new_address.clear();
             }
         });
+        ui.horizontal(|ui| {
+            let searching = self.searching.is_some();
+            if ui
+                .add_enabled(!searching, egui::Button::new("Find on the network"))
+                .clicked()
+            {
+                self.search_network(std::time::Duration::from_secs(3));
+            }
+            if searching {
+                ui.spinner();
+                ui.weak("Looking...");
+            }
+        });
+        let mut to_add = None;
+        for runtime in &self.found {
+            let Some(url) = runtime.url() else { continue };
+            let address = url.trim_start_matches("https://").to_owned();
+            if self.known.iter().any(|known| known.address == address) {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                ui.label(format!("{} at {address}", runtime.name));
+                if ui.button(format!("Add {}", runtime.name)).clicked() {
+                    to_add = Some((runtime.name.clone(), address.clone()));
+                }
+            });
+        }
+        if let Some((name, address)) = to_add {
+            self.add(&name, &address);
+        }
         ui.separator();
         let mut clicked = None;
         for (index, runtime) in self.known.iter().enumerate() {

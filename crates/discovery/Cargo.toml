@@ -1,0 +1,16 @@
+[package]
+name = "discovery"
+description = "Finding runtimes on the local network (mDNS): a runtime announces itself, the studio looks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+mdns-sd = { version = "0.23", default-features = false }
+thiserror.workspace = true
+
+[lints]
+workspace = true

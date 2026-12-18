@@ -81,6 +81,11 @@ pub struct Settings {
     /// cover them. Names are letters, digits, `-` and `_`; a folder is an absolute path.
     #[serde(default)]
     pub log_extra_dirs: BTreeMap<String, PathBuf>,
+    /// The name this runtime announces on the local network (mDNS), so a studio can find it. Not
+    /// set: nothing is announced, which is the default because an announcement tells everyone on
+    /// the network that the runtime is there.
+    #[serde(default)]
+    pub announce_as: Option<String>,
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,

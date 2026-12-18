@@ -31,6 +31,20 @@ async fn run(path: &std::path::Path) -> Result<(), StartError> {
         settings.listen,
         identity.fingerprint()
     );
+    // Kept until the runtime stops: dropping it withdraws the announcement.
+    let _announcement = match &settings.announce_as {
+        Some(name) => match discovery::announce(name, settings.listen.port()) {
+            Ok(announcement) => {
+                println!("announced on the local network as '{name}'");
+                Some(announcement)
+            }
+            Err(error) => {
+                eprintln!("visioncraft-runtime: not announced: {error}");
+                None
+            }
+        },
+        None => None,
+    };
     let handle = Handle::new();
     let stopper = handle.clone();
     tokio::spawn(async move {

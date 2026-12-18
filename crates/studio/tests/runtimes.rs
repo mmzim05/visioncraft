@@ -495,3 +495,29 @@ fn an_earlier_program_can_be_made_active_again_from_the_pane() -> Result<(), Box
     let _ = std::fs::remove_file(&file);
     Ok(())
 }
+
+#[test]
+fn a_runtime_that_announces_itself_is_found_on_the_network_and_can_be_added()
+-> Result<(), Box<dyn Error>> {
+    let name = format!("shop-floor-{}", std::process::id());
+    let _announcement = discovery::announce(&name, 28443)?;
+    let mut pane = studio::Runtimes::default();
+    pane.search_network(Duration::from_secs(4));
+    let end = Instant::now() + Duration::from_secs(20);
+    while pane.is_searching() && Instant::now() < end {
+        pane.poll_search();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mine = pane
+        .found_on_network()
+        .iter()
+        .find(|runtime| runtime.name == name)
+        .ok_or("the announced runtime was not found")?;
+    assert_eq!(mine.port, 28443);
+    let url = mine.url().ok_or("no address")?;
+    let address = url.trim_start_matches("https://");
+    pane.add(&name, address);
+    assert_eq!(pane.known().len(), 1);
+    assert_eq!(pane.known()[0].address, address);
+    Ok(())
+}

@@ -42,6 +42,79 @@ pub fn train_from_library(
         .map_err(|error| error.to_string())
 }
 
+/// Fits an Edge segmenter from the library: a picture in the folder `pictures` and the picture
+/// with the same file name in the folder `masks` (white where the thing is) are one example.
+pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<String, String> {
+    let in_folder = |folder: &str| {
+        library.list(&dataset::Filter {
+            folder: Some(folder.to_owned()),
+            ..dataset::Filter::default()
+        })
+    };
+    let name_of = |id: package::Hash| match library.meta(id).map(|meta| &meta.source) {
+        Some(dataset::Source::Import(name)) => Some(name.clone()),
+        _ => None,
+    };
+    let masks: std::collections::BTreeMap<String, package::Hash> = in_folder("masks")
+        .into_iter()
+        .filter_map(|id| name_of(id).map(|name| (name, id)))
+        .collect();
+    let gray = |id: package::Hash| -> Result<image::GrayImage, String> {
+        let bytes = library.bytes(id).map_err(|error| error.to_string())?;
+        image::load_from_memory(&bytes)
+            .map(|picture| picture.to_luma8())
+            .map_err(|error| error.to_string())
+    };
+    let mut examples = Vec::new();
+    for id in in_folder("pictures") {
+        if let Some(mask) = name_of(id).and_then(|name| masks.get(&name)) {
+            examples.push((gray(id)?, gray(*mask)?));
+        }
+    }
+    if examples.is_empty() {
+        return Err(
+            "no picture in the folder 'pictures' has a mask with the same file name in the \
+             folder 'masks'"
+                .to_owned(),
+        );
+    }
+    edge_segment::train(&examples)
+        .map(|model| model.to_text())
+        .map_err(|error| error.to_string())
+}
+
+/// The Train section of a Segment node: pictures and masks of the library.
+fn train_segment_section(
+    ui: &mut Ui,
+    project: &mut Project,
+    node: NodeId,
+    library: Option<&dataset::Dataset>,
+) {
+    ui.strong("Train (Edge mode)");
+    let Some(library) = library else {
+        ui.weak("Save the project and fill its Dataset pane first.");
+        return;
+    };
+    ui.weak(
+        "Examples: a picture in the library folder 'pictures' and a mask (white where the thing \
+         is) with the same file name in the folder 'masks'.",
+    );
+    let result_key = ui.make_persistent_id(("train-segment-result", node));
+    if ui.button("Train from pictures and masks").clicked() {
+        let message = match train_segment_from_library(library) {
+            Ok(model) => {
+                project.set_param(node, "model", ParamValue::Text(model));
+                "Trained.".to_owned()
+            }
+            Err(reason) => format!("Not trained: {reason}"),
+        };
+        ui.data_mut(|data| data.insert_temp(result_key, message));
+    }
+    if let Some(message) = ui.data(|data| data.get_temp::<String>(result_key)) {
+        ui.label(message);
+    }
+}
+
 /// The Train section of a Classify node: the tags of the library are the classes.
 fn train_section(
     ui: &mut Ui,
@@ -172,6 +245,9 @@ pub fn show(
     ui.separator();
     if descriptor.id == tool_classify::ID {
         train_section(ui, project, id, dataset);
+        ui.separator();
+    } else if descriptor.id == tool_segment::ID {
+        train_segment_section(ui, project, id, dataset);
         ui.separator();
     }
     if descriptor.params.is_empty() {
@@ -1129,6 +1205,54 @@ mod training_tests {
             image::ExtendedColorType::L8,
         );
         bytes
+    }
+
+    #[test]
+    fn pictures_and_masks_with_the_same_file_name_are_the_examples_of_a_segmenter()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("train-segment-{}", std::process::id()));
+        let mut library = dataset::Dataset::open(&folder)?;
+        assert!(train_segment_from_library(&library).is_err_and(|e| e.contains("no picture")));
+        for (index, left) in [5_u32, 30].into_iter().enumerate() {
+            let png = |mask: bool| {
+                let mut bytes = Vec::new();
+                let image = image::GrayImage::from_fn(60, 40, |x, y| {
+                    let inside = (left..left + 20).contains(&x);
+                    image::Luma([match (mask, inside) {
+                        (true, true) => 255,
+                        (true, false) => 0,
+                        (false, true) => {
+                            if (x + y) % 2 == 0 {
+                                40
+                            } else {
+                                210
+                            }
+                        }
+                        (false, false) => 125,
+                    }])
+                });
+                let _ = image::ImageEncoder::write_image(
+                    image::codecs::png::PngEncoder::new(&mut bytes),
+                    image.as_raw(),
+                    60,
+                    40,
+                    image::ExtendedColorType::L8,
+                );
+                bytes
+            };
+            let name = format!("part{index}.png");
+            library.add(
+                &png(false),
+                dataset::Source::Import(name.clone()),
+                "pictures",
+                1,
+            )?;
+            library.add(&png(true), dataset::Source::Import(name), "masks", 1)?;
+        }
+        let text = train_segment_from_library(&library)?;
+        assert!(edge_segment::Model::from_text(&text).is_ok());
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
     }
 
     #[test]

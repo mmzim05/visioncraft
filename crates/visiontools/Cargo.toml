@@ -50,6 +50,7 @@ tool-flaw-detection = { path = "../../tools/flaw-detection" }
 tool-ocr-classic = { path = "../../tools/ocr-classic" }
 tool-dataset = { path = "../../tools/dataset" }
 tool-classify = { path = "../../tools/classify" }
+tool-segment = { path = "../../tools/segment" }
 tool-api.workspace = true
 
 [dev-dependencies]

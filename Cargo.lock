@@ -1782,6 +1782,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "edge-segment"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "serde",
+ "serde_json",
+ "testkit",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "eframe"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6186,6 +6198,7 @@ dependencies = [
  "driver-api",
  "driver-file-camera",
  "edge-classify",
+ "edge-segment",
  "eframe",
  "egui-snarl",
  "egui_extras",
@@ -6208,6 +6221,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "tool-api",
  "tool-classify",
+ "tool-segment",
  "updater",
  "vision-gpu",
  "vision-toolkit",
@@ -7017,6 +7031,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-segment"
+version = "0.0.1"
+dependencies = [
+ "edge-segment",
+ "image",
+ "tool-api",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-sobel"
 version = "0.0.1"
 dependencies = [
@@ -7529,6 +7553,7 @@ dependencies = [
  "tool-render-overlay",
  "tool-resize",
  "tool-rotate",
+ "tool-segment",
  "tool-sobel",
  "tool-threshold",
  "tool-transform",

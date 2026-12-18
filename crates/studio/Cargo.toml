@@ -26,6 +26,8 @@ egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
 dataset = { path = "../dataset" }
 edge-classify = { path = "../edge-classify" }
+edge-segment = { path = "../edge-segment" }
+tool-segment = { path = "../../tools/segment" }
 tool-classify = { path = "../../tools/classify" }
 discovery = { path = "../discovery" }
 driver-api.workspace = true

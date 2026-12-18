@@ -1,0 +1,22 @@
+[package]
+name = "edge-segment"
+description = "Edge learning for segmentation: per-pixel features and two Gaussian classes fitted from a few labelled pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints]
+workspace = true

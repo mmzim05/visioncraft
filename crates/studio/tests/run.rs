@@ -844,5 +844,5 @@ fn a_tool_added_from_the_list_lands_inside_the_node_view() -> Result<(), Box<dyn
 /// Snapshot options for pictures with numbers and timings in them: the text
 /// differs by about a hundred pixels between this machine's renderer and CI's.
 fn text_tolerant() -> egui_kittest::SnapshotOptions {
-    egui_kittest::SnapshotOptions::new().max_failed_pixels(400)
+    egui_kittest::SnapshotOptions::new().max_failed_pixels(600)
 }

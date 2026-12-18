@@ -39,3 +39,10 @@ and run one cargo build at a time.
   training code.
 - Test images must be CC0 or public domain, never a non-commercial dataset.
 - Commits use the GitHub noreply address, never a personal email.
+
+## Running the tests
+
+Use `scripts/test.sh` in place of `cargo test` on a machine that has real GPU drivers installed.
+It limits the Vulkan loader to the software driver the tests ask for. Without it the studio
+`run` test and the runtime tests crash with SIGSEGV on most runs, because the Mesa drivers share
+one LLVM and are loaded on several test threads at the same time.

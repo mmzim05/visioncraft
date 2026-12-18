@@ -953,3 +953,91 @@ async fn accounts_are_listed_reset_changed_and_removed_without_locking_everyone_
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+/// Reads the next text message of a live socket as JSON.
+async fn next_live<S>(socket: &mut S) -> Result<Json, Box<dyn Error>>
+where
+    S: futures_util::Stream<
+            Item = Result<
+                tokio_tungstenite::tungstenite::Message,
+                tokio_tungstenite::tungstenite::Error,
+            >,
+        > + Unpin,
+{
+    use futures_util::StreamExt;
+    let message = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+        .await?
+        .ok_or("the socket closed")??;
+    Ok(serde_json::from_str(message.to_text()?)?)
+}
+
+#[tokio::test]
+async fn the_live_socket_tells_a_signed_in_page_when_a_scan_ran_and_refuses_a_wrong_token()
+-> TestResult {
+    use futures_util::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let rig = rig("live")?;
+    let first = json!({ "name": "admin", "password": "correct horse" });
+    call(&rig, "POST", "/api/setup", None, Some(first.clone())).await?;
+    let (_, login) = call(&rig, "POST", "/api/login", None, Some(first)).await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    // Deploy the program so that a scan makes an image.
+    let (job, _) = program();
+    let (manifest, objects) = package(&job)?;
+    let manifest_json = serde_json::to_value(&manifest)?;
+    for (hash, bytes) in &objects {
+        upload(&rig, &admin, &hash.to_string(), bytes.clone()).await?;
+    }
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/deploy/activate",
+        Some(&admin),
+        Some(json!({ "manifest": manifest_json })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let app = rig.router.clone();
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
+    });
+    let url = format!("ws://{address}/api/live");
+
+    // A page with a wrong token is told why and the socket closes.
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await?;
+    socket
+        .send(Message::Text(json!({ "token": "nope" }).to_string().into()))
+        .await?;
+    let refusal = next_live(&mut socket).await?;
+    assert!(refusal["error"].is_string(), "{refusal}");
+
+    // A page with the right token gets the state at once.
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await?;
+    socket
+        .send(Message::Text(json!({ "token": admin }).to_string().into()))
+        .await?;
+    let first = next_live(&mut socket).await?;
+    assert_eq!(first["state"], "deactivated");
+    assert_eq!(first["scan"], Json::Null);
+
+    // The state at connection already names the program; no scan yet.
+    assert!(first["program"].is_string());
+    // A scan is pushed: the number of the scan and the new tag values.
+    let (status, _) = call(&rig, "POST", "/api/scan", Some(&admin), None).await?;
+    assert_eq!(status, StatusCode::OK);
+    let pushed = next_live(&mut socket).await?;
+    assert_eq!(pushed["scan"], json!(1), "{pushed}");
+    assert!(
+        pushed["tags"]
+            .as_object()
+            .is_some_and(|tags| !tags.is_empty())
+    );
+    let _ = std::fs::remove_dir_all(&rig.folder);
+    Ok(())
+}

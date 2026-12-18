@@ -207,15 +207,65 @@
       });
     }
 
+    // The runtime tells the page over a WebSocket when a scan ran or the state changed, so the page
+    // fetches the image and the tags only then. The token is the first message, not part of the
+    // address, so that it stays out of logs. When the socket is down the page polls slowly.
+    let socket = null;
+    let fallback = null;
+
+    function connect() {
+      if (!token || socket) {
+        return;
+      }
+      const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+      const opened = new WebSocket(scheme + "//" + location.host + "/api/live");
+      socket = opened;
+      let busy = false;
+      let again = false;
+      const update = async () => {
+        if (busy) {
+          again = true;
+          return;
+        }
+        busy = true;
+        try {
+          await refresh();
+        } catch (error) {
+          // The next message tries again.
+        }
+        busy = false;
+        if (again) {
+          again = false;
+          update();
+        }
+      };
+      opened.addEventListener("open", () => {
+        opened.send(JSON.stringify({ token }));
+        clearInterval(fallback);
+        fallback = null;
+      });
+      opened.addEventListener("message", (event) => {
+        const info = JSON.parse(event.data);
+        if (info.error) {
+          signOut();
+          return;
+        }
+        update();
+      });
+      opened.addEventListener("close", () => {
+        socket = null;
+        if (token) {
+          fallback = fallback || setInterval(() => refresh().catch(() => {}), 5000);
+          setTimeout(connect, 2000);
+        }
+      });
+    }
+
     function start() {
       byId("login").hidden = true;
       byId("app").hidden = false;
       refresh().catch(() => {});
-      setInterval(() => {
-        if (token) {
-          refresh().catch(() => {});
-        }
-      }, 1000);
+      connect();
     }
 
     if (token) {

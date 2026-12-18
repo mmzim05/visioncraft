@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use axum::Extension;
 use axum::body::Bytes;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -27,6 +28,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/setup", post(setup))
         .route("/api/login", post(login))
         .route("/api/status", get(status))
+        .route("/api/live", get(live))
         .route("/api/state", post(set_state))
         .route("/api/scan", post(scan))
         .route("/api/image/last", get(last_image))
@@ -236,6 +238,69 @@ fn state_name(state: RunState) -> &'static str {
     match state {
         RunState::Activated => "activated",
         RunState::Deactivated => "deactivated",
+    }
+}
+
+/// How often the live socket looks for a change.
+const LIVE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// What the live socket tells a page: the numbers it needs to know whether to fetch again.
+fn live_state(app: &App) -> serde_json::Value {
+    serde_json::json!({
+        "scan": app.runtime.last_frame().map(|frame| frame.scan),
+        "state": state_name(app.runtime.state()),
+        "fault": app.runtime.fault(),
+        "program": app.runtime.active_program().map(|id| id.to_string()),
+        "tags": app.runtime.tags(),
+    })
+}
+
+/// `GET /api/live`: a WebSocket that tells a page at once when something changed, so the page
+/// fetches the image and the tags only then, and does not poll. A browser cannot set headers on a
+/// WebSocket, and a token in the address would end up in logs, so the first message the page sends
+/// is its token: `{"token": "..."}`. A wrong token or a missing permission closes the socket.
+async fn live(State(app): State<Arc<App>>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade.on_upgrade(move |socket| live_session(app, socket))
+}
+
+async fn live_session(app: Arc<App>, mut socket: WebSocket) {
+    let first = tokio::time::timeout(std::time::Duration::from_secs(10), socket.recv()).await;
+    let token = match first {
+        Ok(Some(Ok(Message::Text(text)))) => serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value.get("token")?.as_str().map(str::to_owned)),
+        _ => None,
+    };
+    let mut headers = HeaderMap::new();
+    if let Some(value) = token.and_then(|token| format!("Bearer {token}").parse().ok()) {
+        headers.insert("authorization", value);
+    }
+    if let Err(ApiError(_, message)) = authorize(&app, &headers, Permission::ViewStatus) {
+        let _ = socket
+            .send(Message::Text(
+                serde_json::json!({ "error": message }).to_string().into(),
+            ))
+            .await;
+        return;
+    }
+    let mut last = None;
+    let mut ticker = tokio::time::interval(LIVE_INTERVAL);
+    loop {
+        tokio::select! {
+            _ = ticker.tick() => {
+                let now = live_state(&app);
+                if last.as_ref() != Some(&now) {
+                    if socket.send(Message::Text(now.to_string().into())).await.is_err() {
+                        return;
+                    }
+                    last = Some(now);
+                }
+            }
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+        }
     }
 }
 

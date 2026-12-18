@@ -13,7 +13,7 @@ parking_lot.workspace = true
 argon2 = "0.6"
 devices.workspace = true
 axum-server = { version = "0.9", default-features = false, features = ["tls-rustls-ring"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 getrandom = "0.4"
 pem = "3"
 rcgen = "0.14"
@@ -38,6 +38,8 @@ tool-threshold = { path = "../../tools/threshold" }
 vision-gpu = { workspace = true, features = ["compile"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+tokio-tungstenite = "0.29"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 
 [lints]
 workspace = true

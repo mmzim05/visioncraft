@@ -82,6 +82,8 @@ impl Detail {
 pub struct ImageViewer {
     /// How much of the overlay is drawn.
     pub detail: Detail,
+    /// The level chosen for the node on show, which wins over `detail`.
+    pub node_detail: Option<Detail>,
     texture: Option<egui::TextureHandle>,
     size: (u32, u32),
     overlay: Vec<OverlayItem>,
@@ -109,6 +111,12 @@ impl ImageViewer {
     #[must_use]
     pub const fn has_image(&self) -> bool {
         self.texture.is_some()
+    }
+
+    /// The level in force: the node's own when it has one, else the global one.
+    #[must_use]
+    pub fn level(&self) -> Detail {
+        self.node_detail.unwrap_or(self.detail)
     }
 
     /// The overlay items on show.
@@ -255,7 +263,7 @@ impl ImageViewer {
         for item in self
             .overlay
             .iter()
-            .filter(|item| self.detail.shows(item.role))
+            .filter(|item| self.level().shows(item.role))
         {
             draw(&painter, item, &to_screen);
         }
@@ -434,5 +442,15 @@ mod tests {
         assert_eq!(shown(Detail::Off), [false; 5]);
         assert_eq!(shown(Detail::Result), [false, true, true, true, false]);
         assert_eq!(shown(Detail::Debug), [true; 5]);
+    }
+
+    #[test]
+    fn a_level_chosen_for_the_node_wins_over_the_global_one() {
+        let mut viewer = ImageViewer::default();
+        assert_eq!(viewer.level(), Detail::Debug);
+        viewer.detail = Detail::Result;
+        assert_eq!(viewer.level(), Detail::Result);
+        viewer.node_detail = Some(Detail::Off);
+        assert_eq!(viewer.level(), Detail::Off);
     }
 }

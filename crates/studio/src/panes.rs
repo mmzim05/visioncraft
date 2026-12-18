@@ -122,6 +122,8 @@ pub struct Behavior {
     in_window: bool,
     /// The node whose image the image pane keeps showing whatever is selected.
     pub viewer_pin: Option<visioncore::NodeId>,
+    /// The overlay level chosen for single nodes, which wins over the global one.
+    node_detail: std::collections::HashMap<visioncore::NodeId, crate::viewer::Detail>,
     /// What each key, mouse button and the wheel does.
     pub controls: crate::Controls,
     /// The node editor's background and snapping.
@@ -174,6 +176,7 @@ impl Behavior {
             popped: Vec::new(),
             in_window: false,
             viewer_pin: None,
+            node_detail: std::collections::HashMap::new(),
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
             previews: crate::previews::NodePreviews::default(),
@@ -669,7 +672,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Viewer => {
                     let mut pinned = self.viewer_pin.is_some();
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let pin = ui
                             .checkbox(&mut pinned, "Pin")
                             .on_hover_text("Keep showing the image of the selected node");
@@ -690,6 +693,33 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                             })
                             .response
                             .labelled_by(label.id);
+                        // The node on show may have a level of its own.
+                        if let Some(node) = self.viewer_pin.or(self.graph.selected) {
+                            let own = self.node_detail.get(&node).copied();
+                            ui.end_row();
+                            let label = ui.label("This node");
+                            let mut chosen = own;
+                            egui::ComboBox::from_id_salt("overlay-detail-node")
+                                .selected_text(
+                                    own.map_or("Same as all", crate::viewer::Detail::name),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut chosen, None, "Same as all");
+                                    for level in crate::viewer::Detail::ALL {
+                                        ui.selectable_value(&mut chosen, Some(level), level.name());
+                                    }
+                                })
+                                .response
+                                .labelled_by(label.id);
+                            match chosen {
+                                Some(level) => self.node_detail.insert(node, level),
+                                None => self.node_detail.remove(&node),
+                            };
+                        }
+                        self.viewer.node_detail = self
+                            .viewer_pin
+                            .or(self.graph.selected)
+                            .and_then(|node| self.node_detail.get(&node).copied());
                     });
                     let targets = self.edit_targets();
                     if let Some(edit) =

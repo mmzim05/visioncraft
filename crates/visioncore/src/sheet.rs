@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::graph::{Graph, Job, NodeKind};
-use crate::id::NodeId;
+use crate::id::{BlockId, NodeId};
 use crate::job::JobError;
 
 /// The version of the spreadsheet sidecar format.
@@ -192,15 +192,20 @@ mod by_cell {
     }
 }
 
-/// The spreadsheet view of a job.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Sheet {
-    /// Version of the file format.
-    pub schema_version: u32,
-    /// Where the function cells (the nodes) are.
-    pub cells: BTreeMap<NodeId, CellPos>,
-    /// The result cells.
-    pub readouts: Vec<Readout>,
+/// Which graph a page of typed cells belongs to. The top level of the program is the sheet's own
+/// page ([`Sheet::page`]); every folder and every function block has one of its own, like its own
+/// node graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum PageKey {
+    /// The top level of a function block.
+    Block(BlockId),
+    /// The inside of a folder, wherever the folder is.
+    Folder(NodeId),
+}
+
+/// What was typed and set in one graph's cells: contents, formats, sizes and formulas.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Page {
     /// What was typed into cells that are not function or result cells.
     #[serde(default, with = "by_cell")]
     pub contents: BTreeMap<CellPos, Content>,
@@ -219,17 +224,62 @@ pub struct Sheet {
     pub row_heights: BTreeMap<u32, f32>,
 }
 
+impl Page {
+    /// Whether nothing was typed, formatted or sized.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+mod by_page {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{Page, PageKey};
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<PageKey, Page>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(map.iter())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<PageKey, Page>, D::Error> {
+        let list: Vec<(PageKey, Page)> = Vec::deserialize(deserializer)?;
+        Ok(list.into_iter().collect())
+    }
+}
+
+/// The spreadsheet view of a job.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sheet {
+    /// Version of the file format.
+    pub schema_version: u32,
+    /// Where the function cells (the nodes) are, in every graph.
+    pub cells: BTreeMap<NodeId, CellPos>,
+    /// The result cells, in every graph.
+    pub readouts: Vec<Readout>,
+    /// The typed cells of the top level of the program. (Saved beside the fields above, as the
+    /// first versions of the file had them.)
+    #[serde(flatten)]
+    pub page: Page,
+    /// The typed cells of folders and function blocks.
+    #[serde(default, with = "by_page")]
+    pub pages: BTreeMap<PageKey, Page>,
+}
+
 impl Default for Sheet {
     fn default() -> Self {
         Self {
             schema_version: SHEET_SCHEMA_VERSION,
             cells: BTreeMap::new(),
             readouts: Vec::new(),
-            contents: BTreeMap::new(),
-            formula_nodes: BTreeMap::new(),
-            styles: BTreeMap::new(),
-            col_widths: BTreeMap::new(),
-            row_heights: BTreeMap::new(),
+            page: Page::default(),
+            pages: BTreeMap::new(),
         }
     }
 }
@@ -249,7 +299,7 @@ impl Sheet {
     pub fn occupied(&self, at: CellPos) -> bool {
         self.cells.values().any(|cell| *cell == at)
             || self.readouts.iter().any(|readout| readout.at == at)
-            || self.contents.contains_key(&at)
+            || self.page.contents.contains_key(&at)
     }
 
     /// The node whose function cell is `at`.
@@ -275,8 +325,8 @@ impl Sheet {
             .values()
             .copied()
             .chain(self.readouts.iter().map(|readout| readout.at))
-            .chain(self.contents.keys().copied())
-            .chain(self.styles.keys().copied());
+            .chain(self.page.contents.keys().copied())
+            .chain(self.page.styles.keys().copied());
         positions.fold(None, |found: Option<CellPos>, at| {
             Some(found.map_or(at, |known| {
                 CellPos::new(known.col.max(at.col), known.row.max(at.row))
@@ -294,6 +344,11 @@ impl Sheet {
         }
         self.cells.retain(|id, _| ids.contains(id));
         self.readouts.retain(|readout| ids.contains(&readout.node));
+        // A folder or function block that is gone takes its typed cells with it.
+        self.pages.retain(|key, _| match key {
+            PageKey::Folder(id) => ids.contains(id),
+            PageKey::Block(id) => job.blocks.contains_key(id),
+        });
     }
 
     /// Writes the sheet as deterministic JSON.

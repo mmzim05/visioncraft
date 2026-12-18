@@ -130,7 +130,7 @@ fn the_node_stays_while_the_cell_has_a_formula_and_goes_with_it() -> Result<(), 
     // A number typed over the formula takes the node away.
     project.sheet_set_text(cell("C9")?, "5")?;
     assert!(formula_nodes(&project).is_empty());
-    assert!(project.sheet.formula_nodes.is_empty());
+    assert!(project.page().formula_nodes.is_empty());
     Ok(())
 }
 
@@ -150,9 +150,10 @@ fn a_formula_that_reads_itself_is_not_made_a_node() -> Result<(), Box<dyn Error>
 }
 
 #[test]
-fn formulas_are_not_made_inside_a_folder() -> Result<(), Box<dyn Error>> {
+fn a_folder_has_its_own_sheet_and_its_formulas_are_nodes_of_its_own_graph()
+-> Result<(), Box<dyn Error>> {
     let mut project = project();
-    let find = |project: &Project, name: &str| {
+    let named = |project: &Project, name: &str| {
         project
             .job
             .graph
@@ -161,18 +162,41 @@ fn formulas_are_not_made_inside_a_folder() -> Result<(), Box<dyn Error>> {
             .find(|node| node.name == name)
             .map(|node| node.id)
     };
-    let (threshold, blob) = (
-        find(&project, "Threshold").ok_or("no Threshold")?,
-        find(&project, "Blob").ok_or("no Blob")?,
-    );
+    let threshold = named(&project, "Threshold").ok_or("no Threshold")?;
+    let blob = named(&project, "Blob").ok_or("no Blob")?;
+    project.sheet_set_text(cell("F1")?, "=7")?;
     let folder = project.group(&std::collections::BTreeSet::from([threshold, blob]), "Find")?;
+    let top_nodes = project.job.graph.nodes.len();
     project.enter(folder)?;
-    assert!(project.sheet_set_text(cell("F1")?, "=1+1").is_err());
-    assert!(
-        project
-            .sheet_edit(Edit::InsertRows { at: 0, count: 1 })
-            .is_err()
-    );
+    project.sheet_place_missing();
+    // The folder's sheet starts empty: the top level's F1 is not here.
+    assert_eq!(project.sheet_cell_text(cell("F1")?), "");
+    project.sheet_set_text(cell("F1")?, "=GETCOUNT(Blob)+1")?;
+    project.sheet_set_text(cell("F2")?, "=F1*2")?;
+    // The formula nodes are in the folder's graph, not the top level's.
+    assert_eq!(project.job.graph.nodes.len(), top_nodes);
+    let inside: Vec<String> = project
+        .graph()
+        .nodes
+        .values()
+        .filter(|node| node.name.starts_with('='))
+        .map(|node| node.name.clone())
+        .collect();
+    assert_eq!(inside.len(), 2, "{inside:?}");
+    assert!(validate(&project.job, &tools()).is_empty());
+    // A row put in moves the folder's cells and not the top level's.
+    project.sheet_edit(Edit::InsertRows { at: 0, count: 1 })?;
+    assert_eq!(project.sheet_cell_text(cell("F2")?), "=GETCOUNT(Blob)+1");
+    project.leave_to(0);
+    // Both sheets are saved with the program and come back as they were.
+    let again = visioncore::Sheet::from_json(&project.sheet.to_json()?)?;
+    assert_eq!(again, project.sheet);
+    assert_eq!(again.pages.len(), 1);
+    assert_eq!(project.sheet_cell_text(cell("F1")?), "=7");
+    assert_eq!(project.sheet_cell_text(cell("F2")?), "");
+    // The top level's formula still works when the folder's page does too.
+    let found = run(&project);
+    assert_eq!(found["=F1"], Some(Value::LReal(7.0)));
     Ok(())
 }
 
@@ -191,7 +215,7 @@ fn a_parameter_reads_a_formula_and_the_run_gives_the_tool_the_formulas_value()
     project.sheet_set_text(cell("D1")?, "=100+28")?;
     project.sheet_bind_param(threshold, "level", "=D1")?;
     let formula = project
-        .sheet
+        .page()
         .formula_nodes
         .get(&cell("D1")?)
         .copied()
@@ -220,7 +244,7 @@ fn a_getter_reads_the_same_output_of_any_tool_by_its_role() -> Result<(), Box<dy
     // The getters wire the same output the long name does.
     let source = |at: &str| -> Result<(NodeId, String), Box<dyn Error>> {
         let id = project
-            .sheet
+            .page()
             .formula_nodes
             .get(&cell(at)?)
             .copied()

@@ -2,10 +2,21 @@
 //! finding the cells a node reads from. The places live in the project's sheet (a file next to the
 //! job), never in the job.
 
+use std::collections::BTreeMap;
 use tool_api::PortType;
-use visioncore::{Binding, CellPos, Node, NodeId, NodeKind, Readout};
+
+use visioncore::{Binding, CellPos, Node, NodeId, NodeKind, Page, PageKey, Readout, Sheet};
 
 use crate::project::{EditError, Project};
+
+/// The page of a sheet, made when it is not there yet. An empty page that is left behind is
+/// dropped when the sheet is saved.
+pub(crate) fn page_in(sheet: &mut Sheet, key: Option<PageKey>) -> &mut Page {
+    match key {
+        None => &mut sheet.page,
+        Some(key) => sheet.pages.entry(key).or_default(),
+    }
+}
 
 impl Project {
     /// The readouts a tool's descriptor asks for: output, label and place relative to the function
@@ -41,8 +52,40 @@ impl Project {
             .unwrap_or_default()
     }
 
+    /// Which page of typed cells the graph on show has: `None` for the top level of the program,
+    /// the folder on show, or the function block on show.
+    #[must_use]
+    pub fn page_key(&self) -> Option<PageKey> {
+        match self.scope().last() {
+            Some(folder) => Some(PageKey::Folder(*folder)),
+            None => self.open_block().map(PageKey::Block),
+        }
+    }
+
+    /// The typed cells, formats and sizes of the graph on show.
+    #[must_use]
+    pub fn page(&self) -> &Page {
+        static EMPTY: Page = Page {
+            contents: BTreeMap::new(),
+            styles: BTreeMap::new(),
+            formula_nodes: BTreeMap::new(),
+            col_widths: BTreeMap::new(),
+            row_heights: BTreeMap::new(),
+        };
+        match self.page_key() {
+            None => &self.sheet.page,
+            Some(key) => self.sheet.pages.get(&key).unwrap_or(&EMPTY),
+        }
+    }
+
+    /// The typed cells, formats and sizes of the graph on show, to change.
+    pub fn page_mut(&mut self) -> &mut Page {
+        let key = self.page_key();
+        page_in(&mut self.sheet, key)
+    }
+
     /// The nodes of the graph the sheet shows: the top level, or the open folder or function block.
-    fn sheet_scope(&self) -> std::collections::BTreeSet<NodeId> {
+    pub(crate) fn sheet_scope(&self) -> std::collections::BTreeSet<NodeId> {
         self.graph().nodes.keys().copied().collect()
     }
 
@@ -89,7 +132,9 @@ impl Project {
                     .iter()
                     .filter(|readout| scope.contains(&readout.node))
                     .map(|readout| readout.at),
-            );
+            )
+            .chain(self.page().contents.keys().copied())
+            .chain(self.page().styles.keys().copied());
         positions.fold(None, |found: Option<CellPos>, at| {
             Some(found.map_or(at, |known| {
                 CellPos::new(known.col.max(at.col), known.row.max(at.row))
@@ -135,13 +180,12 @@ impl Project {
         })
     }
 
-    /// Gives every node of the top level that has no function cell one: in column A, from the top,
+    /// Gives every node of the graph on show that has no function cell one: in column A, from the top,
     /// in the order the wires need (a node after the nodes it reads), the first rows where it and
     /// its result cells fit. Does nothing when every node has a cell.
     pub fn sheet_place_missing(&mut self) {
         let missing: Vec<NodeId> = self
-            .job
-            .graph
+            .graph()
             .nodes
             .keys()
             .filter(|id| !self.sheet.cells.contains_key(id) && !self.is_formula_node(**id))
@@ -410,7 +454,7 @@ impl Project {
             let readout = &self.sheet.readouts[index];
             return Ok((readout.node, readout.output.clone()));
         }
-        if let Some(formula) = self.sheet.formula_nodes.get(&at) {
+        if let Some(formula) = self.page().formula_nodes.get(&at) {
             return Ok((*formula, visioncore::formula::RESULT.to_owned()));
         }
         let Some(node) = self.sheet_function_at(at) else {
@@ -532,7 +576,7 @@ impl Project {
             .find(|readout| readout.node == *from && readout.output == *output)
             .map(|readout| format!("={}", readout.at.name()))
             .or_else(|| {
-                self.sheet
+                self.page()
                     .formula_nodes
                     .iter()
                     .find(|(_, formula)| *formula == from)

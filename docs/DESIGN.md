@@ -453,11 +453,14 @@ first, and it must be very fast.
     another vision system easier.
   - **Not planned:** CSV or .xlsx import and export, and text results from formula nodes (user,
     2026-12-18): the sheet programs the vision system like the node editor does.
-  - **Next (user, 2026-12-18):** one sheet per folder and function block, with its own typed
-    cells, formulas and formats, like each has its own node graph.
-  - **Limits, to be lifted later:** typed cells, formats, sizes and row and column edits exist
-    only on the top-level sheet (inside a folder or function block the sheet has function and
-    result cells only); a formula node gives a number (text and error results fail the node, a
+  - **One sheet per folder and function block (user, 2026-12-18, #122).** Typed cells, formulas,
+    formats and sizes belong to the graph they are typed in, like nodes do: the top level keeps
+    them in the sheet file as before (`Sheet::page`), each folder and function block in its own
+    page (`Sheet::pages`, by `PageKey`), which is dropped when the folder is gone. A folder's
+    formulas are formula nodes of the folder's graph and only see that graph's cells and tools
+    (the default chosen: nothing of the parent is visible; reading the folder's input pins from a
+    formula is left for later). Row and column edits, copy and fill act on the page on show.
+  - **Limits, to be lifted later:** a formula node gives a number (text and error results fail the node, a
     truth value is 1 or 0); a formula that reads itself, even through others, is not made a
     node (the studio shows `#CIRCULAR!`); undo covers cells and their nodes as one step, because
     the history step is the job plus its sheet.

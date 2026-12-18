@@ -36,8 +36,8 @@ pub use script::{
     ScriptRequest, script_pin_problems, script_pin_type_ok,
 };
 pub use sheet::{
-    Align, CellPos, CellStyle, Content, NumberFormat, Readout, SHEET_SCHEMA_VERSION, Sheet,
-    column_name,
+    Align, CellPos, CellStyle, Content, NumberFormat, Page, PageKey, Readout, SHEET_SCHEMA_VERSION,
+    Sheet, column_name,
 };
 pub use tags::{StoreError, Tag, TagFolder, TagStore, TagTable, carry_over, system};
 pub use types::{DataType, Member, TypeError, UserDataType, UserTypes};

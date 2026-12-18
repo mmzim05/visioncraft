@@ -110,7 +110,7 @@ impl Project {
     /// The text a cell is edited as: its formula, number or text. Empty for an empty cell.
     #[must_use]
     pub fn sheet_cell_text(&self, at: CellPos) -> String {
-        self.sheet
+        self.page()
             .contents
             .get(&at)
             .map(content_text)
@@ -124,9 +124,6 @@ impl Project {
     /// The text starts with `=` and is not a formula, or the cell is a function cell or a result
     /// cell.
     pub fn sheet_set_text(&mut self, at: CellPos, text: &str) -> Result<(), EditError> {
-        if !self.sheet_is_top() {
-            return Err(EditError::Invalid(TOP_ONLY.to_owned()));
-        }
         let content = parse_typed(text)?;
         if self.sheet.function_at(at).is_some() || self.sheet.readout_at(at).is_some() {
             return Err(EditError::Invalid(format!(
@@ -136,10 +133,10 @@ impl Project {
         }
         match content {
             Some(content) => {
-                self.sheet.contents.insert(at, content);
+                self.page_mut().contents.insert(at, content);
             }
             None => {
-                self.sheet.contents.remove(&at);
+                self.page_mut().contents.remove(&at);
             }
         }
         self.sync_formulas();
@@ -149,12 +146,13 @@ impl Project {
     /// Empties the cells of a block: what was typed in, and the format too when `formats` is set.
     /// Function cells and result cells stay.
     pub fn sheet_clear(&mut self, from: CellPos, to: CellPos, formats: bool) {
-        if !self.sheet_is_top() {
-            return;
-        }
-        self.sheet.contents.retain(|at, _| !in_block(*at, from, to));
+        self.page_mut()
+            .contents
+            .retain(|at, _| !in_block(*at, from, to));
         if formats {
-            self.sheet.styles.retain(|at, _| !in_block(*at, from, to));
+            self.page_mut()
+                .styles
+                .retain(|at, _| !in_block(*at, from, to));
         }
         self.sync_formulas();
     }
@@ -162,23 +160,20 @@ impl Project {
     /// How a cell looks.
     #[must_use]
     pub fn sheet_style(&self, at: CellPos) -> CellStyle {
-        self.sheet.styles.get(&at).copied().unwrap_or_default()
+        self.page().styles.get(&at).copied().unwrap_or_default()
     }
 
     /// Changes how every cell of a block looks. A style that is the default again is not kept.
     pub fn sheet_restyle(&mut self, from: CellPos, to: CellPos, change: &dyn Fn(&mut CellStyle)) {
-        if !self.sheet_is_top() {
-            return;
-        }
         for row in from.row.min(to.row)..=from.row.max(to.row) {
             for col in from.col.min(to.col)..=from.col.max(to.col) {
                 let at = CellPos::new(col, row);
                 let mut style = self.sheet_style(at);
                 change(&mut style);
                 if style == CellStyle::default() {
-                    self.sheet.styles.remove(&at);
+                    self.page_mut().styles.remove(&at);
                 } else {
-                    self.sheet.styles.insert(at, style);
+                    self.page_mut().styles.insert(at, style);
                 }
             }
         }
@@ -186,26 +181,23 @@ impl Project {
 
     /// Sets the width of a column in points; `None` is the standard width.
     pub fn sheet_set_col_width(&mut self, col: u32, width: Option<f32>) {
-        if !self.sheet_is_top() {
-            return;
-        }
         match width {
-            Some(width) => self.sheet.col_widths.insert(col, width.clamp(16.0, 800.0)),
-            None => self.sheet.col_widths.remove(&col),
+            Some(width) => self
+                .page_mut()
+                .col_widths
+                .insert(col, width.clamp(16.0, 800.0)),
+            None => self.page_mut().col_widths.remove(&col),
         };
     }
 
     /// Sets the height of a row in points; `None` is the standard height.
     pub fn sheet_set_row_height(&mut self, row: u32, height: Option<f32>) {
-        if !self.sheet_is_top() {
-            return;
-        }
         match height {
             Some(height) => self
-                .sheet
+                .page_mut()
                 .row_heights
                 .insert(row, height.clamp(12.0, 600.0)),
-            None => self.sheet.row_heights.remove(&row),
+            None => self.page_mut().row_heights.remove(&row),
         };
     }
 
@@ -217,31 +209,34 @@ impl Project {
     ///
     /// The cells to remove hold a function cell.
     pub fn sheet_edit(&mut self, edit: Edit) -> Result<(), EditError> {
-        if !self.sheet_is_top() {
-            return Err(EditError::Invalid(TOP_ONLY.to_owned()));
-        }
         let moved = |at: CellPos| {
             edit.cell(at.col, at.row)
                 .map(|(col, row)| CellPos::new(col, row))
         };
-        if self.sheet.cells.values().any(|at| moved(*at).is_none()) {
+        let scope = self.sheet_scope();
+        if (self.sheet.cells.iter()).any(|(id, at)| scope.contains(id) && moved(*at).is_none()) {
             return Err(EditError::Invalid(
                 "a function cell is in the way: delete its node first".to_owned(),
             ));
         }
+        let key = self.page_key();
         let sheet = &mut self.sheet;
-        for at in sheet.cells.values_mut() {
-            if let Some(new) = moved(*at) {
+        for (id, at) in &mut sheet.cells {
+            if let (true, Some(new)) = (scope.contains(id), moved(*at)) {
                 *at = new;
             }
         }
         sheet.readouts.retain_mut(|readout| {
+            if !scope.contains(&readout.node) {
+                return true;
+            }
             moved(readout.at).is_some_and(|new| {
                 readout.at = new;
                 true
             })
         });
-        let contents = std::mem::take(&mut sheet.contents);
+        let page = crate::sheet::page_in(sheet, key);
+        let contents = std::mem::take(&mut page.contents);
         for (at, content) in contents {
             let Some(new) = moved(at) else { continue };
             let content = match content {
@@ -251,22 +246,22 @@ impl Project {
                 }),
                 other => other,
             };
-            sheet.contents.insert(new, content);
+            page.contents.insert(new, content);
         }
-        let formula_nodes = std::mem::take(&mut sheet.formula_nodes);
+        let formula_nodes = std::mem::take(&mut page.formula_nodes);
         let mut gone = Vec::new();
         for (at, id) in formula_nodes {
             match moved(at) {
                 Some(new) => {
-                    sheet.formula_nodes.insert(new, id);
+                    page.formula_nodes.insert(new, id);
                 }
                 None => gone.push(id),
             }
         }
-        let styles = std::mem::take(&mut sheet.styles);
+        let styles = std::mem::take(&mut page.styles);
         for (at, style) in styles {
             if let Some(new) = moved(at) {
-                sheet.styles.insert(new, style);
+                page.styles.insert(new, style);
             }
         }
         let line = |sizes: &mut BTreeMap<u32, f32>, index: &dyn Fn(u32) -> Option<u32>| {
@@ -279,12 +274,12 @@ impl Project {
         };
         match edit {
             Edit::InsertRows { .. } | Edit::DeleteRows { .. } => {
-                line(&mut sheet.row_heights, &|row| {
+                line(&mut page.row_heights, &|row| {
                     edit.cell(0, row).map(|(_, row)| row)
                 })
             }
             Edit::InsertCols { .. } | Edit::DeleteCols { .. } => {
-                line(&mut sheet.col_widths, &|col| {
+                line(&mut page.col_widths, &|col| {
                     edit.cell(col, 0).map(|(col, _)| col)
                 })
             }
@@ -304,7 +299,7 @@ impl Project {
         for row in first_row..=from.row.max(to.row) {
             for col in first_col..=from.col.max(to.col) {
                 let at = CellPos::new(col, row);
-                let content = self.sheet.contents.get(&at).cloned();
+                let content = self.page().contents.get(&at).cloned();
                 let style = self.sheet_style(at);
                 if content.is_some() || style != CellStyle::default() {
                     copied.push(CopiedCell {
@@ -323,9 +318,6 @@ impl Project {
     /// addresses that are not fixed with `$`, as it would by hand. A cell that is a function cell
     /// or a result cell is left as it is.
     pub fn sheet_paste_cells(&mut self, at: CellPos, cells: &[CopiedCell], from: CellPos) {
-        if !self.sheet_is_top() {
-            return;
-        }
         let dcol = i64::from(at.col) - i64::from(from.col);
         let drow = i64::from(at.row) - i64::from(from.row);
         for cell in cells {
@@ -338,19 +330,21 @@ impl Project {
                     let moved = sheet_formula::parse(text)
                         .map(|tree| sheet_formula::print(&tree.shifted(dcol, drow)))
                         .unwrap_or_else(|_| text.clone());
-                    self.sheet.contents.insert(target, Content::Formula(moved));
+                    self.page_mut()
+                        .contents
+                        .insert(target, Content::Formula(moved));
                 }
                 Some(other) => {
-                    self.sheet.contents.insert(target, other.clone());
+                    self.page_mut().contents.insert(target, other.clone());
                 }
                 None => {
-                    self.sheet.contents.remove(&target);
+                    self.page_mut().contents.remove(&target);
                 }
             }
             if cell.style == CellStyle::default() {
-                self.sheet.styles.remove(&target);
+                self.page_mut().styles.remove(&target);
             } else {
-                self.sheet.styles.insert(target, cell.style);
+                self.page_mut().styles.insert(target, cell.style);
             }
         }
         self.sync_formulas();
@@ -359,9 +353,6 @@ impl Project {
     /// Fills a block downwards (or to the right) from its first row (or column): each cell
     /// copies the one before it, formulas shifted.
     pub fn sheet_fill(&mut self, from: CellPos, to: CellPos, down: bool) {
-        if !self.sheet_is_top() {
-            return;
-        }
         let (first_col, first_row) = (from.col.min(to.col), from.row.min(to.row));
         let (last_col, last_row) = (from.col.max(to.col), from.row.max(to.row));
         let origin = CellPos::new(first_col, first_row);
@@ -407,7 +398,7 @@ impl Project {
         output: &dyn Fn(NodeId, &str) -> Option<tool_api::Value>,
     ) -> SheetValues {
         let mut grid = Grid::new();
-        for (at, content) in &self.sheet.contents {
+        for (at, content) in &self.page().contents {
             let cell = match content {
                 Content::Number(number) => Cell::Value(Value::Number(*number)),
                 Content::Text(text) => Cell::Value(Value::Text(text.clone())),

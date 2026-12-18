@@ -82,6 +82,7 @@ mod datatypes;
 mod example;
 mod folders;
 mod graph_ops;
+mod pages;
 mod scripts;
 mod tags;
 mod types;

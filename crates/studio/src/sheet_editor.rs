@@ -158,10 +158,6 @@ impl SheetEditor {
     /// Starts typing into the chosen cell, with `first` as what is typed so far, or what the cell
     /// holds.
     fn begin_edit(&mut self, project: &Project, first: Option<String>) {
-        if !project.sheet_is_top() {
-            self.message = Some(studio_core::sheet_cells::TOP_ONLY.to_owned());
-            return;
-        }
         if project.sheet_function_at(self.cursor).is_some()
             || project.sheet_readout_at(self.cursor).is_some()
         {
@@ -643,7 +639,7 @@ impl SheetEditor {
         let rows = (extent.row + 4).max(MIN_ROWS).max(self.cursor.row + 2);
         let col_x = offsets(columns, |col| {
             project
-                .sheet
+                .page()
                 .col_widths
                 .get(&col)
                 .copied()
@@ -651,7 +647,7 @@ impl SheetEditor {
         });
         let row_y = offsets(rows, |row| {
             project
-                .sheet
+                .page()
                 .row_heights
                 .get(&row)
                 .copied()
@@ -659,7 +655,6 @@ impl SheetEditor {
         });
         let scope = project.scope().to_vec();
         let in_block = project.open_block().is_some();
-        let top = project.sheet_is_top();
         let values = project.sheet_values(&|node, port| {
             timings
                 .at(&scope, in_block, &node)
@@ -712,17 +707,8 @@ impl SheetEditor {
                         let at = CellPos::new(col, row);
                         let rect = cell_rect(col, row);
                         let (described, fill, node) = describe(project, timings, at, palette);
-                        // The typed cells and their formats are the top-level sheet's.
-                        let style = if top {
-                            project.sheet_style(at)
-                        } else {
-                            CellStyle::default()
-                        };
-                        let value = if top {
-                            values.get(at)
-                        } else {
-                            sheet_formula::Value::Empty
-                        };
+                        let style = project.sheet_style(at);
+                        let value = values.get(at);
                         let (text, is_number) = if node.is_some() {
                             (described, false)
                         } else {
@@ -994,7 +980,7 @@ impl SheetEditor {
             }
             if resize.dragged() {
                 let width = project
-                    .sheet
+                    .page()
                     .col_widths
                     .get(&col)
                     .copied()
@@ -1069,7 +1055,7 @@ impl SheetEditor {
             }
             if resize.dragged() {
                 let height = project
-                    .sheet
+                    .page()
                     .row_heights
                     .get(&row)
                     .copied()

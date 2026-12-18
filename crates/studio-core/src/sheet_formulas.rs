@@ -1,4 +1,5 @@
-//! Formulas as part of the program. Each formula typed into a cell of the top-level sheet is kept
+//! Formulas as part of the program. Each formula typed into a cell of a sheet (the top level's, a
+//! folder's or a function block's) is kept
 //! as a formula node in the job (a script node whose language is a formula), wired to the cells
 //! and names it reads, so a run computes the formulas and a node's parameter can read one. The
 //! cell is the formula's source and the node is made from it: [`Project::sync_formulas`] keeps
@@ -35,15 +36,9 @@ fn cell_of(at: Addr) -> CellPos {
 }
 
 impl Project {
-    /// Whether the sheet on show is the top-level one, where cells can be typed and formulas run.
-    #[must_use]
-    pub fn sheet_is_top(&self) -> bool {
-        self.scope().is_empty() && self.open_block().is_none()
-    }
-
     /// What a node output carries, when a formula can read it.
     fn output_source(&self, node: NodeId, output: &str) -> Option<Source> {
-        let ports = self.ports_of(self.job.graph.nodes.get(&node)?)?;
+        let ports = self.ports_of(self.graph().nodes.get(&node)?)?;
         let (_, port_type) = ports.outputs.into_iter().find(|(name, _)| name == output)?;
         script_pin_type_ok(&port_type).then(|| {
             (
@@ -59,14 +54,14 @@ impl Project {
     /// What the cell `at` holds for a formula: a function cell with one output, a result cell, a
     /// formula that is a node, or a typed value. An empty cell has nothing.
     fn cell_source(&self, at: CellPos, formulas: &BTreeMap<CellPos, NodeId>) -> Option<Source> {
-        if let Some(node) = self.sheet.function_at(at) {
-            let ports = self.ports_of(self.job.graph.nodes.get(&node)?)?;
+        if let Some(node) = self.sheet_function_at(at) {
+            let ports = self.ports_of(self.graph().nodes.get(&node)?)?;
             return match ports.outputs.as_slice() {
                 [(name, _)] => self.output_source(node, name),
                 _ => None,
             };
         }
-        if let Some(index) = self.sheet.readout_at(at) {
+        if let Some(index) = self.sheet_readout_at(at) {
             let readout = &self.sheet.readouts[index];
             return self.output_source(readout.node, &readout.output);
         }
@@ -79,15 +74,14 @@ impl Project {
                 },
             ));
         }
-        self.sheet.contents.get(&at).and_then(literal)
+        self.page().contents.get(&at).and_then(literal)
     }
 
     /// What a name such as `Blob.count` carries.
     fn name_source(&self, name: &str) -> Option<Source> {
         let (node_name, output_name) = name.split_once('.')?;
         let node = self
-            .job
-            .graph
+            .graph()
             .nodes
             .values()
             .find(|node| node.name.eq_ignore_ascii_case(node_name))?;
@@ -102,7 +96,7 @@ impl Project {
     /// The formula cells that do not read themselves, even through other formulas.
     fn acyclic_formulas(&self) -> BTreeMap<CellPos, Expr> {
         let parsed: BTreeMap<CellPos, Expr> = self
-            .sheet
+            .page()
             .contents
             .iter()
             .filter_map(|(at, content)| match content {
@@ -187,25 +181,31 @@ impl Project {
         script
     }
 
-    /// Makes the formula nodes of the job the ones the formulas of the sheet ask for: a node for
+    /// Makes the formula nodes of the job the ones the formulas of the sheets ask for: a node for
     /// each formula (kept for as long as the formula has a cell, so a parameter that reads it
-    /// stays wired), none for what is gone, and the wires of each to the cells it reads. Only the
-    /// top-level sheet has formulas. Cheap when nothing changed.
+    /// stays wired), none for what is gone, and the wires of each to the cells it reads. Each
+    /// folder and function block has its own sheet and its formula nodes are in its own graph.
+    /// Cheap when nothing changed.
     pub fn sync_formulas(&mut self) {
-        if !self.sheet_is_top() {
-            return;
+        for key in self.page_keys() {
+            self.at_page(key, Self::sync_page);
         }
+        // A page left empty is not kept.
+        self.sheet.pages.retain(|_, page| !page.is_empty());
+    }
+
+    /// [`Self::sync_formulas`] for the graph on show.
+    fn sync_page(&mut self) {
         let wanted = self.acyclic_formulas();
         // A node for each formula first, so formulas can be wired to one another.
-        for (at, tree) in &wanted {
-            let _ = tree;
+        for at in wanted.keys() {
             let known = self
-                .sheet
+                .page()
                 .formula_nodes
                 .get(at)
-                .is_some_and(|id| self.job.graph.nodes.contains_key(id));
+                .is_some_and(|id| self.graph().nodes.contains_key(id));
             if !known {
-                let id = self.job.graph.add(Node::new(
+                let id = self.graph_mut().add(Node::new(
                     &format!("={}", at.name()),
                     NodeKind::Script(ScriptNode {
                         language: ScriptLanguage::Formula,
@@ -213,30 +213,33 @@ impl Project {
                         ..ScriptNode::default()
                     }),
                 ));
-                self.sheet.formula_nodes.insert(*at, id);
+                self.page_mut().formula_nodes.insert(*at, id);
             }
         }
         let stale: Vec<NodeId> = self
-            .sheet
+            .page()
             .formula_nodes
             .iter()
             .filter(|(at, _)| !wanted.contains_key(at))
             .map(|(_, id)| *id)
             .collect();
-        self.sheet
+        self.page_mut()
             .formula_nodes
             .retain(|at, _| wanted.contains_key(at));
         for id in stale {
             self.remove_node(id);
         }
-        let ids = self.sheet.formula_nodes.clone();
+        let ids = self.page().formula_nodes.clone();
         for (at, tree) in &wanted {
-            let Some(Content::Formula(text)) = self.sheet.contents.get(at) else {
+            let Some(Content::Formula(text)) = self.page().contents.get(at) else {
                 continue;
             };
             let script = self.formula_script(text, tree, &ids);
             let name = format!("={}", at.name());
-            if let Some(node) = ids.get(at).and_then(|id| self.job.graph.nodes.get_mut(id)) {
+            if let Some(node) = ids
+                .get(at)
+                .and_then(|id| self.graph_mut().nodes.get_mut(id))
+            {
                 if node.kind != NodeKind::Script(script.clone()) {
                     node.kind = NodeKind::Script(script);
                 }
@@ -250,7 +253,17 @@ impl Project {
     /// Whether a node is the formula of a cell: the node editor and the sheet do not list it.
     #[must_use]
     pub fn is_formula_node(&self, id: NodeId) -> bool {
-        self.sheet.formula_nodes.values().any(|node| *node == id)
+        self.sheet
+            .page
+            .formula_nodes
+            .values()
+            .chain(
+                self.sheet
+                    .pages
+                    .values()
+                    .flat_map(|page| page.formula_nodes.values()),
+            )
+            .any(|node| *node == id)
     }
 }
 

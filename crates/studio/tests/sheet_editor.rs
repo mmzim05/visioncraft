@@ -196,7 +196,7 @@ fn a_typed_formula_is_a_node_of_the_job_that_undo_takes_away_with_it() -> Test {
     type_in(&mut harness, "=1+2");
     let project = harness.state().project();
     assert_eq!(project.job.graph.nodes.len(), before + 1);
-    assert_eq!(project.sheet.formula_nodes.len(), 1);
+    assert_eq!(project.page().formula_nodes.len(), 1);
     // The node editor does not draw it.
     harness.get_by_label("Nodes").click();
     harness.run();
@@ -208,14 +208,16 @@ fn a_typed_formula_is_a_node_of_the_job_that_undo_takes_away_with_it() -> Test {
     press(&mut harness, Key::Z, Modifiers::COMMAND);
     let project = harness.state().project();
     assert_eq!(project.job.graph.nodes.len(), before);
-    assert!(project.sheet.formula_nodes.is_empty());
+    assert!(project.page().formula_nodes.is_empty());
     assert_eq!(text_of(&harness, "C5")?, "");
     Ok(())
 }
 
 #[test]
-fn typed_cells_are_refused_inside_a_folder() -> Test {
+fn a_folder_has_its_own_typed_cells() -> Test {
     let mut harness = open();
+    click(&mut harness, "C5 empty");
+    type_in(&mut harness, "42");
     let project = harness.state_mut().project_mut();
     let named = |project: &studio::Project, name: &str| {
         project
@@ -232,9 +234,25 @@ fn typed_cells_are_refused_inside_a_folder() -> Test {
     let folder = named(project, "Find").ok_or("no folder")?;
     project.enter(folder)?;
     harness.run();
+    // The folder's sheet does not show the top level's 42, and takes its own.
+    harness.get_by_label_contains("C5 empty");
     click(&mut harness, "C5 empty");
-    harness.event(Event::Text("5".to_owned()));
+    type_in(&mut harness, "7");
+    assert_eq!(
+        harness
+            .state()
+            .project()
+            .sheet_cell_text(visioncore::CellPos::new(2, 4)),
+        "7"
+    );
+    harness.state_mut().project_mut().leave_to(0);
     harness.run();
-    harness.get_by_label_contains("top-level sheet");
+    assert_eq!(
+        harness
+            .state()
+            .project()
+            .sheet_cell_text(visioncore::CellPos::new(2, 4)),
+        "42"
+    );
     Ok(())
 }

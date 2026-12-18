@@ -68,7 +68,7 @@ fn rows_put_in_move_contents_formats_and_formulas() -> Result<(), Box<dyn Error>
     assert_eq!(project.sheet_cell_text(cell("F5")?), "=F4*2");
     assert!(project.sheet_style(cell("F5")?).bold);
     assert!(!project.sheet_style(cell("F3")?).bold);
-    assert_eq!(project.sheet.row_heights.get(&4), Some(&40.0));
+    assert_eq!(project.page().row_heights.get(&4), Some(&40.0));
     // A function cell moved too: the first one was in A1 and stays, the second moved down.
     assert!(project.sheet.function_at(cell("A1")?).is_some());
     Ok(())
@@ -156,7 +156,7 @@ fn the_sheet_with_contents_is_saved_and_read_back() -> Result<(), Box<dyn Error>
     assert_eq!(read, project.sheet);
     // An older file with no contents still reads.
     let old = r#"{"schema_version":1,"cells":{},"readouts":[]}"#;
-    assert!(visioncore::Sheet::from_json(old)?.contents.is_empty());
+    assert!(visioncore::Sheet::from_json(old)?.page.contents.is_empty());
     Ok(())
 }
 

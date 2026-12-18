@@ -111,6 +111,9 @@ fn scalar(expr: &Expr, cells: &mut dyn Cells) -> Value {
 }
 
 fn call(name: &str, arguments: &[Expr], cells: &mut dyn Cells) -> Value {
+    if let Some(read) = crate::ast::getter_name(name, arguments) {
+        return cells.name(&read).unwrap_or(Value::Error(CellError::Name));
+    }
     // These take their arguments as they need them: the branch not chosen is not calculated.
     match name {
         "IF" => {

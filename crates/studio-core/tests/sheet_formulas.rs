@@ -209,3 +209,41 @@ fn a_parameter_reads_a_formula_and_the_run_gives_the_tool_the_formulas_value()
     );
     Ok(())
 }
+
+#[test]
+fn a_getter_reads_the_same_output_of_any_tool_by_its_role() -> Result<(), Box<dyn Error>> {
+    let mut project = project();
+    project.sheet_set_text(cell("D1")?, "=GETCOUNT(Blob)")?;
+    project.sheet_set_text(cell("D2")?, "=GET(Threshold, \"level\")+1")?;
+    project.sheet_set_text(cell("D3")?, "=Blob.count")?;
+    project.sheet_set_text(cell("D4")?, "=GETNOSUCH(Blob)")?;
+    // The getters wire the same output the long name does.
+    let source = |at: &str| -> Result<(NodeId, String), Box<dyn Error>> {
+        let id = project
+            .sheet
+            .formula_nodes
+            .get(&cell(at)?)
+            .copied()
+            .ok_or("no node")?;
+        let Some(NodeKind::Script(script)) =
+            project.job.graph.nodes.get(&id).map(|node| &node.kind)
+        else {
+            return Err("not a script".into());
+        };
+        match script.inputs.values().next() {
+            Some(Binding::Wire { node, output }) => Ok((*node, output.clone())),
+            other => Err(format!("not wired: {other:?}").into()),
+        }
+    };
+    assert_eq!(source("D1")?, source("D3")?);
+    assert_eq!(source("D2")?.1, "level");
+    assert_eq!(source("D1")?.1, "count");
+    assert!(validate(&project.job, &tools()).is_empty());
+    // A role the tool does not have is #NAME?, not a made-up zero.
+    let values = project.sheet_values(&|_, _| None);
+    assert_eq!(
+        values.get(cell("D4")?),
+        sheet_formula::Value::Error(sheet_formula::CellError::Name)
+    );
+    Ok(())
+}

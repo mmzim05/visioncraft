@@ -116,7 +116,11 @@ impl Expr {
                 left.collect_names(found);
                 right.collect_names(found);
             }
-            Self::Call(_, arguments) => {
+            Self::Call(function, arguments) => {
+                if let Some(name) = getter_name(function, arguments) {
+                    found.push(name);
+                    return;
+                }
                 for argument in arguments {
                     argument.collect_names(found);
                 }
@@ -147,4 +151,33 @@ impl Expr {
             Self::Number(_) | Self::Text(_) | Self::Bool(_) | Self::Error(_) | Self::Name(_) => {}
         }
     }
+}
+
+/// The name a getter call reads. `GETCOUNT(Blob)` and `GET(Blob, "count")` both read `Blob.count`:
+/// every tool gives the same kind of result under the same output name (`count`, `found`, `point`,
+/// and so on), so one function reads that result of any tool, as Cognex's `GetCount` does.
+/// `None` when the call is not a getter or its first argument is not the name of a tool.
+#[must_use]
+pub fn getter_name(function: &str, arguments: &[Expr]) -> Option<String> {
+    let Some(Expr::Name(tool)) = arguments.first() else {
+        return None;
+    };
+    if tool.contains('.') {
+        return None;
+    }
+    let output = if function == "GET" {
+        match arguments {
+            [_, Expr::Text(output)] => output.to_ascii_lowercase(),
+            _ => return None,
+        }
+    } else {
+        let role = function
+            .strip_prefix("GET")
+            .filter(|role| !role.is_empty())?;
+        if arguments.len() != 1 {
+            return None;
+        }
+        role.to_ascii_lowercase()
+    };
+    Some(format!("{tool}.{output}"))
 }

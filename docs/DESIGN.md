@@ -438,6 +438,19 @@ first, and it must be very fast.
     keeps its id while the cell has a formula, so a wired parameter survives a moved row. The
     node editor does not draw formula nodes. The studio also calculates the sheet itself, so
     cells show values before a run.
+  - **Getters over standard outputs (user direction, 2026-12-18).** One function reads the same
+    kind of result of any tool, as Cognex's `GetCount` does: `GETCOUNT(Blob)`, `GETFOUND(Match)`,
+    `GETPOINT(Edge)`, or `GET(Tool, "role")`; each reads the output `Tool.role`. This only works
+    because tools give the same kind of result under the same output name, so tools follow one
+    set of standard output names (`count`, `found`, `point`, `line`, `circle`, `region`,
+    `distance`, ...) and a new tool must use them where its result is that kind. A role the tool
+    does not have is `#NAME?`. Tools are not converted to a result type or a spreadsheet-specific
+    shape: the same names also make wiring tools to each other and converting a program from
+    another vision system easier.
+  - **Not planned:** CSV or .xlsx import and export, and text results from formula nodes (user,
+    2026-12-18): the sheet programs the vision system like the node editor does.
+  - **Next (user, 2026-12-18):** one sheet per folder and function block, with its own typed
+    cells, formulas and formats, like each has its own node graph.
   - **Limits, to be lifted later:** typed cells, formats, sizes and row and column edits exist
     only on the top-level sheet (inside a folder or function block the sheet has function and
     result cells only); a formula node gives a number (text and error results fail the node, a

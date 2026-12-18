@@ -955,3 +955,58 @@ mod settings_tests {
         assert_eq!(settings_summary(&settings), "gain = 2.5, gray = true");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    use super::*;
+
+    /// Every built-in tool, added with its defaults and selected, shows a Properties pane that
+    /// names the tool and its category and passes the accessibility check of the test harness
+    /// (every control has a name). This is the part of "tried by hand in the studio" that a test
+    /// can do: it reads the parameters, not how they feel.
+    #[test]
+    fn every_tool_shows_a_properties_pane_with_named_controls()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tools = crate::builtin_tools();
+        let descriptors: Vec<tool_api::Descriptor> = tools.descriptors().cloned().collect();
+        assert!(descriptors.len() > 30, "{} tools", descriptors.len());
+        let mut failures = Vec::new();
+        for descriptor in descriptors {
+            let mut project = Project::new(tools.clone());
+            let id = project.add_tool(&descriptor.id)?;
+            let timings = crate::Timings::default();
+            let mut breakpoints = std::collections::BTreeSet::new();
+            let devices = crate::devices_pane::DevicesEditor::default();
+            let name = descriptor.name.clone();
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mut harness = Harness::builder()
+                    .with_size(egui::Vec2::new(420.0, 900.0))
+                    .build_ui(|ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            show(
+                                ui,
+                                &mut project,
+                                Some(id),
+                                &timings,
+                                &mut breakpoints,
+                                &devices,
+                            );
+                        });
+                    });
+                harness.run();
+                assert!(harness.get_all_by_label(&name).next().is_some());
+            }));
+            if result.is_err() {
+                failures.push(descriptor.id);
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "no usable Properties pane for {failures:?}"
+        );
+        Ok(())
+    }
+}

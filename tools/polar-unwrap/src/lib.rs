@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use tool_api::{
-    Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
+    Descriptor, FnTool, ParamSpec, Params, Point, PortSpec, PortType, Tool, ToolError, ToolOutput,
+    Values,
 };
 use vision_gpu::Gpu;
 #[cfg(test)]
@@ -19,7 +20,7 @@ const MAX_SIDE: i64 = 16_384;
 fn descriptor() -> Descriptor {
     Descriptor {
         id: ID.to_owned(),
-        version: 1,
+        version: 2,
         name: "Polar unwrap".to_owned(),
         category: "Image preparation".to_owned(),
         keywords: ["ring", "circle", "unroll", "polar", "annulus", "round"]
@@ -27,10 +28,15 @@ fn descriptor() -> Descriptor {
             .to_vec(),
         inputs: vec![
             PortSpec::required("image", PortType::Image),
-            PortSpec::required("center", PortType::Point),
+            PortSpec::optional("center", PortType::Point),
         ],
         outputs: vec![PortSpec::required("image", PortType::Image)],
         params: vec![
+            ParamSpec::point(
+                "center",
+                "Center (when no center is connected)",
+                Point::new(0.0, 0.0),
+            ),
             ParamSpec::number(
                 "inner_radius",
                 "Inner radius (pixels)",
@@ -62,7 +68,8 @@ fn descriptor() -> Descriptor {
             ),
         ],
         sheet: Vec::new(),
-        changelog: "First version. The ring between the inner and the outer radius around the \
+        changelog: "Version 2: the center can be typed (or set on the picture) when no center is \
+                    connected; a wire wins. Version 1: the ring between the inner and the outer radius around the \
                     center becomes a strip. Columns go once around, clockwise on screen, from \
                     the start angle (0 is to the right of the center, 90 below it); rows go \
                     from the outer radius at the top to the inner radius at the bottom. Pixels \
@@ -70,6 +77,15 @@ fn descriptor() -> Descriptor {
                     border pixels. The result is 8-bit, RGB for color images and mono for the \
                     rest."
             .to_owned(),
+    }
+}
+
+/// The center: the connected one, or else the one set in the parameters.
+fn center(inputs: &Values, params: &Params) -> Result<Point, ToolError> {
+    if inputs.get("center").is_some() {
+        inputs.point("center")
+    } else {
+        params.point("center")
     }
 }
 
@@ -114,7 +130,7 @@ vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
 
 fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let ring = ring(params)?;
-    let center = inputs.point("center")?;
+    let center = center(inputs, params)?;
     let strip = gpu.polar_unwrap(
         &gpu.input(inputs, "image")?,
         (center.x as f32, center.y as f32),
@@ -134,7 +150,7 @@ fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError>
     use tool_api::{Image, Layout, Value};
 
     let ring = ring(params)?;
-    let center = inputs.point("center")?;
+    let center = center(inputs, params)?;
     let image = inputs.image("image")?;
     let color = matches!(image.format().layout(), Layout::Rgb | Layout::Rgba);
     let (data, channels) = if color {
@@ -234,6 +250,24 @@ mod tests {
             .with("start_angle", ParamValue::Number(start))
             .with("width", ParamValue::Integer(8))
             .with("height", ParamValue::Integer(2))
+    }
+
+    #[test]
+    fn a_center_typed_in_the_parameters_is_used_when_none_is_connected() -> Result<(), ToolError> {
+        let wired = unwrap(quadrants()?, &ring_params(0.0))?;
+        let inputs = Values::new().with("image", Value::Image(quadrants()?));
+        let params = ring_params(0.0).with("center", ParamValue::Point(Point::new(20.0, 20.0)));
+        let output = execute(tool().as_ref(), &inputs, &params)?;
+        let strip = output.values.image("image")?;
+        assert_eq!(
+            (
+                strip.width(),
+                strip.height(),
+                strip.data_u8().map(<[u8]>::to_vec)
+            ),
+            (wired.0, wired.1, Some(wired.2))
+        );
+        Ok(())
     }
 
     #[test]

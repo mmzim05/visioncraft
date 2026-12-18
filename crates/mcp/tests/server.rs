@@ -452,3 +452,55 @@ fn an_auto_token_writes_a_tag_of_the_running_program_and_the_next_scan_shows_it(
     std::fs::remove_dir_all(&base)?;
     Ok(())
 }
+
+#[test]
+fn in_manual_mode_every_change_waits_for_a_person_and_reads_do_not()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::{Arc, Mutex};
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&asked);
+    // The person says yes to adding tools and no to everything else.
+    let mut server = Server::new(tools(), Mode::Manual, "agent", None).with_approver(Box::new(
+        move |name, _| {
+            if let Ok(mut list) = seen.lock() {
+                list.push(name.to_owned());
+            }
+            name == "add_tool"
+        },
+    ));
+    assert!(call(&mut server, "get_program", json!({})).is_ok());
+    assert!(
+        asked.lock().map_err(|e| e.to_string())?.is_empty(),
+        "a read asked"
+    );
+    let added = call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.threshold"}),
+    )?;
+    let node = added["node"].as_str().unwrap_or("").to_owned();
+    let refused = call(&mut server, "remove_node", json!({"node": node}));
+    assert!(refused.is_err_and(|message| message.contains("did not allow 'remove_node'")));
+    // The refused change did not happen.
+    assert_eq!(
+        call(&mut server, "get_program", json!({}))?["nodes"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        *asked.lock().map_err(|e| e.to_string())?,
+        ["add_tool", "remove_node"]
+    );
+    // Without anyone to ask, nothing changes.
+    let mut alone = Server::new(tools(), Mode::Manual, "agent", None);
+    assert!(
+        call(
+            &mut alone,
+            "add_tool",
+            json!({"tool_id": "vision.threshold"})
+        )
+        .is_err()
+    );
+    Ok(())
+}

@@ -27,11 +27,17 @@ use visioncore::{CellPos, Job, NodeId, NodePosition, Sheet};
 pub enum Mode {
     /// The agent only reads: the program, the sheet, the last image and the diff.
     Read,
+    /// Every call that changes something is shown to a person first (see
+    /// [`Server::with_approver`]) and runs only when they approve. Reads need no approval.
+    Manual,
     /// The agent edits the project freely.
     Edit,
     /// The agent also writes tag values of the program it runs.
     Auto,
 }
+
+/// A person's answer to "may the agent do this?": the operation name and its arguments.
+pub type Approver = Box<dyn FnMut(&str, &Value) -> bool + Send>;
 
 /// What undo gives back.
 struct Snapshot {
@@ -49,6 +55,8 @@ pub struct Server {
     token: String,
     audit: Option<PathBuf>,
     undo: Vec<Snapshot>,
+    /// Asked before a change in [`Mode::Manual`]: the operation and its arguments.
+    approver: Option<Approver>,
     /// The program as it was when it was opened, created or saved: what `diff` compares with.
     baseline: Job,
     /// The runtime of this machine, opened by the first `run_once`.
@@ -113,6 +121,7 @@ impl Server {
         let project = Project::new(tools);
         Self {
             baseline: project.job.clone(),
+            approver: None,
             project,
             folder: None,
             positions: BTreeMap::new(),
@@ -123,6 +132,13 @@ impl Server {
             local: None,
             data_dir: std::env::temp_dir().join(format!("visioncraft-mcp-{}", std::process::id())),
         }
+    }
+
+    /// Sets who is asked in [`Mode::Manual`]. Without one, Manual refuses every change.
+    #[must_use]
+    pub fn with_approver(mut self, approver: Approver) -> Self {
+        self.approver = Some(approver);
+        self
     }
 
     /// The mode the server runs in.
@@ -254,18 +270,23 @@ impl Server {
         }
     }
 
-    /// Whether this server's mode allows the operation. A read-only token changes nothing, and
-    /// only the highest mode writes tag values.
-    fn allowed(&self, name: &str) -> Result<(), String> {
-        let reads = [
+    /// Whether an operation only reads.
+    fn is_read(name: &str) -> bool {
+        [
             "list_tools",
             "get_program",
             "validate",
             "sheet_get",
             "last_image",
             "diff",
-        ];
-        let needs = if reads.contains(&name) {
+        ]
+        .contains(&name)
+    }
+
+    /// Whether this server's mode allows the operation. A read-only token changes nothing, and
+    /// only the highest mode writes tag values.
+    fn allowed(&self, name: &str) -> Result<(), String> {
+        let needs = if Self::is_read(name) {
             Mode::Read
         } else if name == "set_tag" {
             Mode::Auto
@@ -274,7 +295,7 @@ impl Server {
         };
         let rank = |mode: Mode| match mode {
             Mode::Read => 0,
-            Mode::Edit => 1,
+            Mode::Manual | Mode::Edit => 1,
             Mode::Auto => 2,
         };
         if rank(self.mode) >= rank(needs) {
@@ -289,6 +310,17 @@ impl Server {
 
     fn operate(&mut self, name: &str, arguments: &Value) -> Outcome {
         self.allowed(name)?;
+        if self.mode == Mode::Manual && !Self::is_read(name) {
+            let approved = self
+                .approver
+                .as_mut()
+                .is_some_and(|ask| ask(name, arguments));
+            if !approved {
+                return Err(format!(
+                    "the person using this project did not allow '{name}'"
+                ));
+            }
+        }
         match name {
             "diff" => Ok(self.diff()),
             "set_tag" => self.set_tag(arguments),

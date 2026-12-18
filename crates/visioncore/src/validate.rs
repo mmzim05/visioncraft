@@ -249,6 +249,10 @@ impl Checker<'_> {
             Some(&PortType::Bool),
             |_| None,
         );
+        // A node that is switched off for good never runs, so what it would need is not checked.
+        if matches!(node.enabled, Binding::Literal(false)) {
+            return;
+        }
         match &node.kind {
             NodeKind::Tool(tool) => self.tool_node(graph, pins, node, tool),
             NodeKind::Block(instance) => {
@@ -658,6 +662,28 @@ mod tests {
             .into_iter()
             .map(|problem| problem.message)
             .collect())
+    }
+
+    #[test]
+    fn a_node_switched_off_is_not_asked_for_its_inputs() -> Result<(), ToolError> {
+        let mut job = Job::new("off");
+        let mut node = scale_node("open", Binding::Literal(Value::LReal(1.0)));
+        if let NodeKind::Tool(tool) = &mut node.kind {
+            tool.inputs.clear();
+        }
+        assert!(
+            messages(&{
+                let mut with = job.clone();
+                with.graph.add(node.clone());
+                with
+            })?
+            .iter()
+            .any(|m| m.contains("is not connected"))
+        );
+        node.enabled = Binding::Literal(false);
+        job.graph.add(node);
+        assert_eq!(messages(&job)?, Vec::<String>::new());
+        Ok(())
     }
 
     #[test]

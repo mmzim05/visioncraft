@@ -7357,10 +7357,20 @@ dependencies = [
 name = "visioncraft-mcp"
 version = "0.0.1"
 dependencies = [
+ "base64 0.22.1",
+ "devices",
+ "driver-api",
+ "driver-file-camera",
+ "image",
+ "package",
+ "runtime",
  "serde_json",
  "studio-core",
  "tool-api",
+ "vision-gpu",
+ "vision-toolkit",
  "visioncore",
+ "visiondrivers",
  "visiontools",
 ]
 

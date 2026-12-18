@@ -11,6 +11,8 @@
 //! before each change, needs the studio. Deploying, activating and writing tags are not operations
 //! here, so Edit and Auto allow the same things for now.
 
+mod run;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -45,6 +47,10 @@ pub struct Server {
     token: String,
     audit: Option<PathBuf>,
     undo: Vec<Snapshot>,
+    /// The runtime of this machine, opened by the first `run_once`.
+    local: Option<run::Local>,
+    /// Where a runtime keeps its files.
+    data_dir: PathBuf,
 }
 
 /// What an operation says back: JSON, or the reason it was refused.
@@ -108,6 +114,8 @@ impl Server {
             token: token.to_owned(),
             audit,
             undo: Vec::new(),
+            local: None,
+            data_dir: std::env::temp_dir().join(format!("visioncraft-mcp-{}", std::process::id())),
         }
     }
 
@@ -172,6 +180,10 @@ impl Server {
         let outcome = self.operate(name, &arguments);
         self.write_audit(name, &arguments, &outcome);
         match outcome {
+            Ok(value) if value.get("mimeType").is_some() && value.get("data").is_some() => json!({
+                "content": [{"type": "image", "data": value["data"], "mimeType": value["mimeType"]}],
+                "isError": false
+            }),
             Ok(value) => json!({
                 "content": [{"type": "text", "text": value.to_string()}],
                 "structuredContent": value,
@@ -240,6 +252,8 @@ impl Server {
             "list_tools" => Ok(self.list_tools()),
             "get_program" => Ok(self.program()),
             "validate" => Ok(self.validate()),
+            "run_once" => self.run_once(arguments),
+            "last_image" => self.last_image(),
             "sheet_get" => Ok(self.sheet_get()),
             "new_project" => {
                 let title = text(arguments, "name")?;
@@ -360,6 +374,50 @@ impl Server {
             }
             other => Err(format!("no operation '{other}'")),
         }
+    }
+
+    /// Runs one scan of the project. `pictures` is the folder the camera `cam` reads; it is needed
+    /// the first time and again to change it.
+    fn run_once(&mut self, arguments: &Value) -> Outcome {
+        let wanted = arguments.get("pictures").and_then(Value::as_str);
+        let reopen = match (&self.local, wanted) {
+            (None, None) => {
+                return Err(
+                    "the argument 'pictures' (a folder of test pictures) is missing".into(),
+                );
+            }
+            (Some(local), Some(folder)) => local.pictures() != Path::new(folder),
+            (None, Some(_)) => true,
+            (Some(_), None) => false,
+        };
+        if reopen && let Some(folder) = wanted {
+            if !Path::new(folder).is_dir() {
+                return Err(format!("{folder} is not a folder"));
+            }
+            // The old runtime goes first, so two never share a data folder.
+            self.local = None;
+            self.local = Some(run::Local::open(
+                self.project.tools.clone(),
+                Path::new(folder),
+                self.data_dir.clone(),
+            )?);
+        }
+        let local = self.local.as_mut().ok_or("no runtime")?;
+        local.run_once(&self.project.job)
+    }
+
+    /// The last image of the last scan, as an MCP image.
+    fn last_image(&self) -> Outcome {
+        use base64::Engine;
+        let png = self
+            .local
+            .as_ref()
+            .ok_or("nothing has run yet: run_once first")?
+            .last_image_png()?;
+        Ok(json!({
+            "mimeType": "image/png",
+            "data": base64::engine::general_purpose::STANDARD.encode(png),
+        }))
     }
 
     fn list_tools(&self) -> Value {
@@ -494,6 +552,10 @@ fn operations() -> Vec<Value> {
         json!({"name": "sheet_get", "description": "The cells that hold something, as typed and as shown.",
             "inputSchema": object(json!({}), &[])}),
         json!({"name": "validate", "description": "What is wrong with the program, in words.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "run_once", "description": "Run one scan of the project on this machine. 'pictures' is a folder of test pictures that the camera named cam reads (needed the first time). Gives the status and outputs of every node, the failed ones first, and the tag values.",
+            "inputSchema": object(json!({"pictures": string}), &[])}),
+        json!({"name": "last_image", "description": "The last image of the last scan (run_once first), as a PNG.",
             "inputSchema": object(json!({}), &[])}),
         json!({"name": "undo", "description": "Take back the last change (each change is one changeset).",
             "inputSchema": object(json!({}), &[])}),

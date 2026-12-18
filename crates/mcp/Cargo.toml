@@ -17,6 +17,16 @@ name = "visioncraft-mcp"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
+devices.workspace = true
+driver-api.workspace = true
+driver-file-camera = { path = "../../drivers/file-camera" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+package.workspace = true
+runtime.workspace = true
+vision-gpu = { workspace = true, features = ["compile"] }
+vision-toolkit.workspace = true
+visiondrivers = { path = "../visiondrivers" }
 serde_json.workspace = true
 studio-core = { path = "../studio-core" }
 tool-api.workspace = true

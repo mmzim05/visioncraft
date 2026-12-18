@@ -223,3 +223,108 @@ fn every_call_is_in_the_audit_log_with_the_token_name_and_the_project_saves_and_
 fn server_for_open() -> Server {
     server(None)
 }
+
+/// The raw reply to a call, for an answer that is not JSON data (an image).
+fn raw(server: &mut Server, name: &str, arguments: Value) -> Value {
+    server
+        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}))
+        .map(|reply| reply["result"].clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_agent_runs_its_program_on_test_pictures_and_reads_the_results_and_the_image()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pictures = std::env::temp_dir().join(format!("mcp-run-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&pictures)?;
+    let mut picture = image::GrayImage::from_pixel(40, 30, image::Luma([20]));
+    for dy in 0..6 {
+        for dx in 0..6 {
+            picture.put_pixel(5 + dx, 5 + dy, image::Luma([220]));
+        }
+    }
+    picture.save(pictures.join("a.png"))?;
+
+    let mut server = server(None);
+    call(&mut server, "new_project", json!({"name": "Run"}))?;
+    let id = |value: Value| value["node"].as_str().unwrap_or("").to_owned();
+    let acquire = id(call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.acquire"}),
+    )?);
+    let threshold = id(call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.threshold"}),
+    )?);
+    let blob = id(call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.blob"}),
+    )?);
+    call(
+        &mut server,
+        "set_param",
+        json!({"node": acquire, "param": "device", "value": "cam"}),
+    )?;
+    call(
+        &mut server,
+        "connect",
+        json!({"from": acquire, "output": "image", "to": threshold, "input": "image"}),
+    )?;
+    call(
+        &mut server,
+        "connect",
+        json!({"from": threshold, "output": "image", "to": blob, "input": "image"}),
+    )?;
+
+    // Nothing to read before a run, and a run needs the pictures the first time.
+    assert!(call(&mut server, "last_image", json!({})).is_err());
+    assert!(call(&mut server, "run_once", json!({})).is_err());
+    let missing = call(
+        &mut server,
+        "run_once",
+        json!({"pictures": "/no/such/folder"}),
+    );
+    assert!(missing.is_err_and(|message| message.contains("not a folder")));
+
+    let report = call(
+        &mut server,
+        "run_once",
+        json!({"pictures": pictures.display().to_string()}),
+    )?;
+    assert_eq!(report["failed_nodes"], json!(0), "{report}");
+    let nodes = report["nodes"].as_array().ok_or("nodes")?;
+    let blob_node = nodes
+        .iter()
+        .find(|node| node["name"] == "Blob")
+        .ok_or("no Blob node in the report")?;
+    assert_eq!(blob_node["outputs"]["count"], json!("1"), "{report}");
+
+    // A second run reuses the runtime; a change of the program is deployed again.
+    call(
+        &mut server,
+        "set_param",
+        json!({"node": threshold, "param": "level", "value": 250}),
+    )?;
+    let again = call(&mut server, "run_once", json!({}))?;
+    let blob_node = again["nodes"]
+        .as_array()
+        .and_then(|nodes| nodes.iter().find(|node| node["name"] == "Blob"))
+        .ok_or("no Blob node")?;
+    assert_eq!(blob_node["outputs"]["count"], json!("0"), "{again}");
+
+    // The image comes back as an MCP image: a PNG of the size of the picture.
+    let answer = raw(&mut server, "last_image", json!({}));
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+    assert_eq!(answer["content"][0]["type"], "image");
+    assert_eq!(answer["content"][0]["mimeType"], "image/png");
+    let encoded = answer["content"][0]["data"].as_str().ok_or("data")?;
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)?;
+    let decoded = image::load_from_memory(&bytes)?;
+    assert_eq!((decoded.width(), decoded.height()), (40, 30));
+    std::fs::remove_dir_all(&pictures)?;
+    Ok(())
+}

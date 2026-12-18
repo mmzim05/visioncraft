@@ -574,14 +574,14 @@ first, and it must be very fast.
 - **Results:** the agent can read node outputs, see images with overlays, read
   status and timings, and run scans on the local runtime to check its own work.
 - **Built so far (headless, `crates/mcp`, binary `visioncraft-mcp`):** JSON-RPC 2.0 over standard
-  input and output, one message a line (`initialize`, `ping`, `tools/list`, `tools/call`). Fourteen
+  input and output, one message a line (`initialize`, `ping`, `tools/list`, `tools/call`). Sixteen
   operations: `list_tools`, `new_project`, `open_project`, `save_project`, `get_program`,
   `add_tool`, `remove_node`, `connect`, `disconnect`, `set_param`, `sheet_set`, `sheet_get`,
-  `validate`, `undo`. Every edit goes through the same `Project` methods the studio uses, so the
+  `validate`, `run_once` (a scan on this machine against a folder of test pictures: status and outputs of every node, tag values), `last_image` (an MCP image), `undo`. Every edit goes through the same `Project` methods the studio uses, so the
   tool descriptors refuse a wrong tool, port type or parameter value with a message. Modes Edit and
   Auto only (they are the same until deploy and tag writes are operations); Manual needs the studio.
   Each call is a line in the audit log (`--audit`, default `visioncraft-mcp-audit.jsonl`) with the
-  token name (`--token`). Not built: running a scan and reading images, the studio-embedded server
+  token name (`--token`). Not built: the studio-embedded server
   with approval prompts, token roles and the setup flow, changeset review as a diff (undo is one
   step per call).
 - **Safety:** every agent action is written to an audit log with the token's name.

@@ -13,6 +13,11 @@ Before a commit the project also runs `cargo fmt --check`,
 (core crates import no window, UI or GPU crate). The studio's window
 tests use `egui_kittest`, so they run without a display.
 
+The target folder grows fast: every file in a crate's `tests/` is one linked binary, and every
+rebuild leaves another copy. Debug info is limited to line tables (see `Cargo.toml`). Run
+`scripts/prune-target.sh` after a full test run and before each commit, never while a build runs,
+and run one cargo build at a time.
+
 ## Layout
 
 - `crates/studio`: the studio window (egui). `crates/studio-core`: the studio without a window (project

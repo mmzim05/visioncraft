@@ -76,6 +76,11 @@ pub struct Settings {
     /// Between 1 and 1000000.
     #[serde(default = "default_log_folder_max_mb")]
     pub log_folder_max_mb: u64,
+    /// Extra folders programs may write log files in, by name: `[log_extra_dirs]` with
+    /// `usb = "/mnt/usb/logs"` lets a Log node write `@usb/line1/out.log`. The folder cap does not
+    /// cover them. Names are letters, digits, `-` and `_`; a folder is an absolute path.
+    #[serde(default)]
+    pub log_extra_dirs: BTreeMap<String, PathBuf>,
     /// The cameras by the name programs use.
     #[serde(default)]
     pub cameras: BTreeMap<String, CameraConfig>,
@@ -156,6 +161,18 @@ impl Settings {
                 settings.log_folder_max_mb
             )));
         }
+        for (name, folder) in &settings.log_extra_dirs {
+            let plain = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+            if !plain || !folder.is_absolute() {
+                return Err(StartError::Invalid(format!(
+                    "log_extra_dirs '{name}': the name takes letters, digits, - and _, and the \
+                     folder must be an absolute path"
+                )));
+            }
+        }
         Ok(settings)
     }
 
@@ -187,6 +204,7 @@ impl Settings {
         config.log_dir.clone_from(&self.log_dir);
         config.log_max_bytes = self.log_max_mb * 1024 * 1024;
         config.log_folder_max_bytes = self.log_folder_max_mb * 1024 * 1024;
+        config.log_extra_dirs.clone_from(&self.log_extra_dirs);
         config.cameras = self.cameras.clone();
         config.protocols = self.protocols.clone();
         config

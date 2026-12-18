@@ -135,3 +135,22 @@ fn the_log_folder_and_file_size_are_set_and_must_make_sense()
     }
     Ok(())
 }
+
+#[test]
+fn extra_log_folders_are_read_and_a_bad_name_or_a_relative_folder_is_refused()
+-> Result<(), Box<dyn std::error::Error>> {
+    let settings = Settings::parse("data_dir = \"/x\"\n[log_extra_dirs]\nusb = \"/mnt/usb/logs\"")?;
+    assert_eq!(
+        settings.runtime_config().log_extra_dirs.get("usb"),
+        Some(&std::path::PathBuf::from("/mnt/usb/logs"))
+    );
+    for bad in [
+        "\"a b\" = \"/x\"",
+        "usb = \"relative/dir\"",
+        "\"\" = \"/x\"",
+    ] {
+        let text = format!("data_dir = \"/x\"\n[log_extra_dirs]\n{bad}");
+        assert!(Settings::parse(&text).is_err(), "{bad} must be refused");
+    }
+    Ok(())
+}

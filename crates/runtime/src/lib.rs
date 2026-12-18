@@ -77,6 +77,8 @@ pub struct RuntimeConfig {
     /// How much the whole log folder may hold. A write that would pass it deletes the oldest
     /// rotated files first and fails when none is left. 0 means no cap.
     pub log_folder_max_bytes: u64,
+    /// Extra folders programs may write log files in, by the name a node gives (`@name/file`).
+    pub log_extra_dirs: BTreeMap<String, PathBuf>,
     /// The cameras, by the name programs use.
     pub cameras: BTreeMap<String, CameraConfig>,
     /// The protocol links that share tags with the outside world (PLCs, for example).
@@ -96,6 +98,7 @@ impl RuntimeConfig {
             log_dir: None,
             log_max_bytes: DEFAULT_LOG_MAX_BYTES,
             log_folder_max_bytes: DEFAULT_LOG_FOLDER_MAX_BYTES,
+            log_extra_dirs: BTreeMap::new(),
             cameras: BTreeMap::new(),
             protocols: Vec::new(),
         }
@@ -677,14 +680,20 @@ enum Exit {
 
 /// The log folder of a runtime: the one in its configuration, else `logs` in the data folder.
 fn log_root(config: &RuntimeConfig) -> LogRoot {
-    LogRoot::new(
+    let root = LogRoot::new(
         config
             .log_dir
             .clone()
             .unwrap_or_else(|| config.data_dir.join("logs")),
         config.log_max_bytes,
     )
-    .with_folder_cap(config.log_folder_max_bytes)
+    .with_folder_cap(config.log_folder_max_bytes);
+    config
+        .log_extra_dirs
+        .iter()
+        .fold(root, |root, (name, folder)| {
+            root.with_extra_folder(name, folder)
+        })
 }
 
 /// Opens the cameras, with the GPU as the accelerator the tools may use and the log folder

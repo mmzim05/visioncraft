@@ -535,8 +535,10 @@ first, and it must be very fast.
 - **Logging:** there is no built-in logging. Logging is a node in the program with
   its destination set in the node (folder or syslog server), and parameters can be
   bound to tags. File logging is limited to a log root folder on the runtime, with
-  node paths relative to it. An authorised user can whitelist extra folders on the
-  runtime. Size cap (2026-12-10): a file that would pass `log_max_mb` (default 10) is
+  node paths relative to it. Extra folders (2026-12-18): the runtime's settings file lists them
+  by name (`[log_extra_dirs]`, `usb = "/mnt/usb/logs"`), and a node writes `@usb/line1/out.log`.
+  An unlisted name is refused, `..` is refused as before, the size cap of a file applies, the folder
+  cap does not. Editing the list from the studio or the API, with a permission, is not built. Size cap (2026-12-10): a file that would pass `log_max_mb` (default 10) is
   renamed to `name.1`, replacing the older one, and a new file starts, so a file takes at
   most twice the cap. Folder cap (2026-12-17, decided without the user): `log_folder_max_mb`
   (default 100). A write that would pass it first deletes the oldest rotated files (`name.1`,

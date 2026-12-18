@@ -28,6 +28,8 @@ pub struct LogRoot {
     max_bytes: u64,
     /// The most the whole folder may hold, or 0 for no cap.
     folder_max_bytes: u64,
+    /// Extra folders a program may write in, by the name it asks for them (`@name/file.log`).
+    extra: std::collections::BTreeMap<String, PathBuf>,
     /// One writer at a time, so two nodes never mix their lines or rotate a file twice. It holds
     /// what the folder is known to weigh, or `None` when it has to be measured again.
     writing: Mutex<Option<u64>>,
@@ -41,6 +43,7 @@ impl LogRoot {
             root: root.into(),
             max_bytes,
             folder_max_bytes: 0,
+            extra: std::collections::BTreeMap::new(),
             writing: Mutex::new(None),
         }
     }
@@ -49,6 +52,14 @@ impl LogRoot {
     #[must_use]
     pub fn with_folder_cap(mut self, bytes: u64) -> Self {
         self.folder_max_bytes = bytes;
+        self
+    }
+
+    /// The same log root that also lets a program write in `folder`, as `@name/file.log`. The
+    /// folder cap does not cover an extra folder: the size cap of a file does.
+    #[must_use]
+    pub fn with_extra_folder(mut self, name: &str, folder: impl Into<PathBuf>) -> Self {
+        self.extra.insert(name.to_owned(), folder.into());
         self
     }
 
@@ -65,7 +76,7 @@ impl LogRoot {
     ///
     /// The file name is not a relative path inside the log root, or the file cannot be written.
     pub fn append(&self, file: &str, line: &str) -> Result<(), ToolError> {
-        let path = self.path_of(file)?;
+        let (path, in_root) = self.path_of(file)?;
         let text = format!("{} {}\n", utc_now(), one_line(line));
         let failed = |action: &str, error: std::io::Error| {
             ToolError::Failed(format!("log file '{file}': cannot {action}: {error}"))
@@ -82,7 +93,7 @@ impl LogRoot {
             // The rename may have replaced an older file: measure the folder again.
             *weight = None;
         }
-        if self.folder_max_bytes > 0 {
+        if in_root && self.folder_max_bytes > 0 {
             self.make_room(&mut weight, text.len() as u64)
                 .map_err(|error| failed("make room", error))?;
         }
@@ -92,7 +103,7 @@ impl LogRoot {
             .open(&path)
             .and_then(|mut open| open.write_all(text.as_bytes()))
             .map_err(|error| failed("write", error))?;
-        if let Some(known) = weight.as_mut() {
+        if in_root && let Some(known) = weight.as_mut() {
             *known += text.len() as u64;
         }
         Ok(())
@@ -131,8 +142,9 @@ impl LogRoot {
         Ok(())
     }
 
-    /// The full path of a file name, when the name is a plain relative path.
-    fn path_of(&self, file: &str) -> Result<PathBuf, ToolError> {
+    /// The full path of a file name, when the name is a plain relative path, and whether it is in
+    /// the log root (not in an extra folder). `@name/rest` is `rest` in the extra folder `name`.
+    fn path_of(&self, file: &str) -> Result<(PathBuf, bool), ToolError> {
         let refuse = |why: &str| {
             Err(ToolError::Failed(format!(
                 "log file '{file}': {why}. Use a name such as 'line1/results.log'"
@@ -141,7 +153,21 @@ impl LogRoot {
         if file.is_empty() || file.len() > MAX_NAME {
             return refuse("the name is empty or too long");
         }
-        let plain = file.split('/').all(|part| {
+        let (base, relative, in_root) = match file.strip_prefix('@') {
+            Some(named) => {
+                let (name, rest) = named.split_once('/').unwrap_or((named, ""));
+                match self.extra.get(name) {
+                    Some(folder) => (folder.as_path(), rest, false),
+                    None => {
+                        return refuse(&format!(
+                            "no extra log folder '{name}' is allowed on this runtime"
+                        ));
+                    }
+                }
+            }
+            None => (self.root.as_path(), file, true),
+        };
+        let plain = relative.split('/').all(|part| {
             !part.is_empty()
                 && part != "."
                 && part != ".."
@@ -151,7 +177,7 @@ impl LogRoot {
         if !plain {
             return refuse("the name must be a relative path inside the log folder");
         }
-        Ok(self.root.join(file))
+        Ok((base.join(relative), in_root))
     }
 }
 
@@ -486,5 +512,33 @@ mod tests {
         let syslog = Syslog::default();
         assert!(syslog.send("127.0.0.1:1", 8, "x").is_err());
         assert!(syslog.send("no such host.invalid", 6, "x").is_err());
+    }
+
+    #[test]
+    fn an_allowed_extra_folder_is_written_in_and_any_other_name_is_refused()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (root, usb) = (folder("extra-root"), folder("extra-usb"));
+        let logs = LogRoot::new(&root, 10_000).with_extra_folder("usb", &usb);
+        logs.append("@usb/line1/out.log", "hello")?;
+        let written = std::fs::read_to_string(usb.join("line1").join("out.log"))?;
+        assert!(written.ends_with(" hello\n"), "{written}");
+        assert!(!root.exists(), "the log root is untouched");
+        for name in [
+            "@other/out.log",
+            "@usb",
+            "@usb/",
+            "@usb/../up.log",
+            "@/x.log",
+        ] {
+            assert!(logs.append(name, "x").is_err(), "'{name}' was accepted");
+        }
+        // The size cap still applies in an extra folder.
+        let small = LogRoot::new(&root, 60).with_extra_folder("usb", &usb);
+        for _ in 0..4 {
+            small.append("@usb/big.log", "0123456789")?;
+        }
+        assert!(usb.join("big.log.1").exists());
+        std::fs::remove_dir_all(&usb)?;
+        Ok(())
     }
 }

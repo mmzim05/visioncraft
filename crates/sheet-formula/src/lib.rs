@@ -18,7 +18,7 @@ mod print;
 mod value;
 
 pub use adjust::Edit;
-pub use ast::{Addr, BinOp, Expr, UnOp};
+pub use ast::{Addr, BinOp, Expr, GETTERS, UnOp, getter_name};
 pub use calc::{Cell, Grid, calculate};
 pub use eval::{Cells, eval};
 pub use parse::{ParseError, parse};

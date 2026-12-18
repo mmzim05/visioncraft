@@ -216,7 +216,7 @@ fn a_getter_reads_the_same_output_of_any_tool_by_its_role() -> Result<(), Box<dy
     project.sheet_set_text(cell("D1")?, "=GETCOUNT(Blob)")?;
     project.sheet_set_text(cell("D2")?, "=GET(Threshold, \"level\")+1")?;
     project.sheet_set_text(cell("D3")?, "=Blob.count")?;
-    project.sheet_set_text(cell("D4")?, "=GETNOSUCH(Blob)")?;
+    project.sheet_set_text(cell("D4")?, "=GETMEAN(Blob)")?;
     // The getters wire the same output the long name does.
     let source = |at: &str| -> Result<(NodeId, String), Box<dyn Error>> {
         let id = project
@@ -239,11 +239,25 @@ fn a_getter_reads_the_same_output_of_any_tool_by_its_role() -> Result<(), Box<dy
     assert_eq!(source("D2")?.1, "level");
     assert_eq!(source("D1")?.1, "count");
     assert!(validate(&project.job, &tools()).is_empty());
-    // A role the tool does not have is #NAME?, not a made-up zero.
+    // A getter for an output the tool does not have is #NAME?, not a made-up zero.
     let values = project.sheet_values(&|_, _| None);
     assert_eq!(
         values.get(cell("D4")?),
         sheet_formula::Value::Error(sheet_formula::CellError::Name)
     );
     Ok(())
+}
+
+#[test]
+fn every_getter_reads_the_output_named_after_its_role() {
+    for (function, role) in sheet_formula::GETTERS {
+        let tree = sheet_formula::parse(&format!("{function}(Tool)")).ok();
+        let read = tree.and_then(|tree| match tree {
+            sheet_formula::Expr::Call(name, arguments) => {
+                sheet_formula::getter_name(&name, &arguments)
+            }
+            _ => None,
+        });
+        assert_eq!(read, Some(format!("Tool.{role}")), "{function}");
+    }
 }

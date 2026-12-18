@@ -439,8 +439,12 @@ first, and it must be very fast.
     node editor does not draw formula nodes. The studio also calculates the sheet itself, so
     cells show values before a run.
   - **Getters over standard outputs (user direction, 2026-12-18).** One function reads the same
-    kind of result of any tool, as Cognex's `GetCount` does: `GETCOUNT(Blob)`, `GETFOUND(Match)`,
-    `GETPOINT(Edge)`, or `GET(Tool, "role")`; each reads the output `Tool.role`. This only works
+    kind of result of any tool, as Cognex's `GetCount` does: one getter for each of the most common
+    scalar outputs (`GETCOUNT`, `GETFOUND`, `GETMATCH`, `GETRESULT`, `GETDISTANCE`, `GETAREA`,
+    `GETWIDTH`, `GETSCALE`, `GETMEAN`, `GETMIN`, `GETMAX`, `GETSTDDEV`, `GETRMS`), and
+    `GET(Tool, "role")` for any other; each reads the output `Tool.role`. The list is the table
+    `sheet_formula::GETTERS`, tuned by adding or deleting a line. Shapes (point, line, circle,
+    region) have no place in a cell yet, so they have no getter. This only works
     because tools give the same kind of result under the same output name, so tools follow one
     set of standard output names (`count`, `found`, `point`, `line`, `circle`, `region`,
     `distance`, ...) and a new tool must use them where its result is that kind. A role the tool

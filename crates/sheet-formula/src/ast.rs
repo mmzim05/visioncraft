@@ -153,10 +153,29 @@ impl Expr {
     }
 }
 
+/// The getters: each reads one standard output of any tool, as Cognex's `GetCount` does. A
+/// function name and the output (the role) it reads. This is the list to tune: add a line for a
+/// new kind of result, delete one that is not used. `GET(Tool, "role")` reads any role.
+pub const GETTERS: &[(&str, &str)] = &[
+    ("GETCOUNT", "count"),
+    ("GETFOUND", "found"),
+    ("GETMATCH", "match"),
+    ("GETRESULT", "result"),
+    ("GETDISTANCE", "distance"),
+    ("GETAREA", "area"),
+    ("GETWIDTH", "width"),
+    ("GETSCALE", "scale"),
+    ("GETMEAN", "mean"),
+    ("GETMIN", "min"),
+    ("GETMAX", "max"),
+    ("GETSTDDEV", "stddev"),
+    ("GETRMS", "rms"),
+];
+
 /// The name a getter call reads. `GETCOUNT(Blob)` and `GET(Blob, "count")` both read `Blob.count`:
-/// every tool gives the same kind of result under the same output name (`count`, `found`, `point`,
-/// and so on), so one function reads that result of any tool, as Cognex's `GetCount` does.
-/// `None` when the call is not a getter or its first argument is not the name of a tool.
+/// every tool gives the same kind of result under the same output name, so one function reads
+/// that result of any tool. `None` when the call is not a getter or its first argument is not the
+/// name of a tool.
 #[must_use]
 pub fn getter_name(function: &str, arguments: &[Expr]) -> Option<String> {
     let Some(Expr::Name(tool)) = arguments.first() else {
@@ -165,19 +184,16 @@ pub fn getter_name(function: &str, arguments: &[Expr]) -> Option<String> {
     if tool.contains('.') {
         return None;
     }
-    let output = if function == "GET" {
+    let role = if function == "GET" {
         match arguments {
-            [_, Expr::Text(output)] => output.to_ascii_lowercase(),
+            [_, Expr::Text(role)] => role.to_ascii_lowercase(),
             _ => return None,
         }
+    } else if arguments.len() == 1 {
+        let (_, role) = GETTERS.iter().find(|(name, _)| *name == function)?;
+        (*role).to_owned()
     } else {
-        let role = function
-            .strip_prefix("GET")
-            .filter(|role| !role.is_empty())?;
-        if arguments.len() != 1 {
-            return None;
-        }
-        role.to_ascii_lowercase()
+        return None;
     };
-    Some(format!("{tool}.{output}"))
+    Some(format!("{tool}.{role}"))
 }

@@ -1,6 +1,6 @@
 //! Edge segmentation on generated pictures and on a real photograph.
 
-use edge_segment::{Model, train};
+use edge_segment::{Model, train, train_validated};
 use image::{GrayImage, Luma};
 
 /// Smooth grey ground, with a block of fine bright and dark stripes where `thing` says so: the
@@ -89,5 +89,23 @@ fn coins_on_paper_are_found_in_the_other_half_of_a_photograph()
     let model = train(&[(crop(&photo, 0), crop(&mask, 0))])?;
     let score = accuracy(&model.segment(&crop(&photo, half)), &crop(&mask, half));
     assert!(score > 0.9, "{score}");
+    Ok(())
+}
+
+#[test]
+fn ten_examples_are_checked_on_two_held_out_and_four_are_not_checked()
+-> Result<(), Box<dyn std::error::Error>> {
+    let examples: Vec<(GrayImage, GrayImage)> =
+        (0..10).map(|i| textured(i, 5 + (i % 4) * 10)).collect();
+    let (model, validation) = train_validated(&examples)?;
+    let validation = validation.ok_or("ten examples are enough to hold some out")?;
+    assert_eq!(validation.held_out, 2);
+    assert!(
+        validation.accuracy > 0.95 && validation.overlap > 0.85,
+        "{validation:?}"
+    );
+    assert_eq!(model.samples.0 + model.samples.1, 10 * 80 * 60);
+    let (_, none) = train_validated(&examples[..4])?;
+    assert!(none.is_none());
     Ok(())
 }

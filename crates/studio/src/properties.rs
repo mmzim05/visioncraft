@@ -50,11 +50,26 @@ pub fn train_from_library(
                         .iter()
                         .map(|(name, held, right)| format!("{name} {right}/{held}"))
                         .collect();
+                    let wrong: Vec<String> = validation
+                        .wrong
+                        .iter()
+                        .map(|(class, hash, taken_for)| {
+                            format!(
+                                "{} is {class}, taken for {taken_for}",
+                                hash.as_deref().map_or("a picture", |h| &h[..h.len().min(8)])
+                            )
+                        })
+                        .collect();
                     format!(
-                        "Checked on pictures held out of a first fit: {} of {} right ({}).",
+                        "Checked on pictures held out of a first fit: {} of {} right ({}).{}",
                         validation.correct(),
                         validation.held_out(),
-                        classes.join(", ")
+                        classes.join(", "),
+                        if wrong.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" Wrong: {}.", wrong.join("; "))
+                        }
                     )
                 },
             );
@@ -65,7 +80,7 @@ pub fn train_from_library(
 
 /// Fits an Edge segmenter from the library: a picture in the folder `pictures` and the picture
 /// with the same file name in the folder `masks` (white where the thing is) are one example.
-pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<String, String> {
+pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<(String, String), String> {
     let in_folder = |folder: &str| {
         library.list(&dataset::Filter {
             folder: Some(folder.to_owned()),
@@ -96,8 +111,21 @@ pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<String, 
                 .to_owned(),
         );
     }
-    edge_segment::train(&examples)
-        .map(|model| model.to_text())
+    edge_segment::train_validated(&examples)
+        .map(|(model, validation)| {
+            let result = validation.map_or_else(
+                || "Too few examples to hold some out (five are needed to check the model).".to_owned(),
+                |v| {
+                    format!(
+                        "Checked on {} example(s) held out of a first fit: {:.1} % of pixels right, overlap {:.1} %.",
+                        v.held_out,
+                        v.accuracy * 100.0,
+                        v.overlap * 100.0
+                    )
+                },
+            );
+            (model.to_text(), result)
+        })
         .map_err(|error| error.to_string())
 }
 
@@ -107,7 +135,7 @@ pub fn learn_font_from_library(
     library: &dataset::Dataset,
     bright: bool,
     threshold: u8,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     let mut examples = Vec::new();
     for id in library.list(&dataset::Filter {
         folder: Some("lines".to_owned()),
@@ -124,7 +152,14 @@ pub fn learn_font_from_library(
         let picture = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
         examples.push((picture.to_luma8(), typed));
     }
-    tool_ocr_classic::learn(&examples, bright, threshold)
+    tool_ocr_classic::learn_checked(&examples, bright, threshold).map(|(font, wrong)| {
+        let result = if wrong.is_empty() {
+            "Every example line reads back right.".to_owned()
+        } else {
+            format!("These lines do not read back right: {}.", wrong.join("; "))
+        };
+        (font, result)
+    })
 }
 
 /// The Learn section of a Classic OCR node.
@@ -161,9 +196,9 @@ fn learn_font_section(
     let result_key = ui.make_persistent_id(("learn-font-result", node));
     if ui.button("Learn the font").clicked() {
         let message = match learn_font_from_library(library, bright, threshold) {
-            Ok(font) => {
+            Ok((font, result)) => {
                 project.set_param(node, "font", ParamValue::Text(font));
-                "Learned.".to_owned()
+                format!("Learned. {result}")
             }
             Err(reason) => format!("Not learned: {reason}"),
         };
@@ -193,9 +228,9 @@ fn train_segment_section(
     let result_key = ui.make_persistent_id(("train-segment-result", node));
     if ui.button("Train from pictures and masks").clicked() {
         let message = match train_segment_from_library(library) {
-            Ok(model) => {
+            Ok((model, result)) => {
                 project.set_param(node, "model", ParamValue::Text(model));
-                "Trained.".to_owned()
+                format!("Trained. {result}")
             }
             Err(reason) => format!("Not trained: {reason}"),
         };
@@ -1343,7 +1378,8 @@ mod training_tests {
             )?;
             library.add(&png(true), dataset::Source::Import(name), "masks", 1)?;
         }
-        let text = train_segment_from_library(&library)?;
+        let (text, result) = train_segment_from_library(&library)?;
+        assert!(result.contains("Too few"), "{result}");
         assert!(edge_segment::Model::from_text(&text).is_ok());
         std::fs::remove_dir_all(&folder)?;
         Ok(())
@@ -1380,7 +1416,8 @@ mod training_tests {
             "lines",
             1,
         )?;
-        let font = learn_font_from_library(&library, false, 128)?;
+        let (font, result) = learn_font_from_library(&library, false, 128)?;
+        assert!(result.contains("reads back right"), "{result}");
         assert!(font.contains("\"I\"") && font.contains("\"O\""), "{font}");
         // A name that does not match the cuts is refused with the reason.
         let mut library = dataset::Dataset::open(&folder.join("second"))?;

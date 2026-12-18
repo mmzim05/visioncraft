@@ -136,6 +136,7 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
         vec![("left".to_owned(), 2, 2), ("right".to_owned(), 2, 2)]
     );
     assert_eq!((validation.held_out(), validation.correct()), (4, 4));
+    assert!(validation.wrong.is_empty());
     // The model that is kept is fitted from every picture.
     assert_eq!(model.classify(&left[0]).class, "left");
     // With fewer than five pictures in a class nothing is held out.
@@ -144,5 +145,39 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
         examples("right", right),
     ])?;
     assert!(none.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_held_out_picture_taken_for_the_other_class_is_listed_with_its_hash()
+-> Result<(), Box<dyn std::error::Error>> {
+    // The fifth picture of "left" has its stripe on the right side, so it is mistaken.
+    let mut left: Vec<(GrayImage, Option<String>)> = (0..5)
+        .map(|i| (stripes(6, 60 + i as u8 * 20, i), Some(format!("l{i}"))))
+        .collect();
+    left[4] = (stripes(26, 100, 9), Some("odd-one".to_owned()));
+    let right: Vec<(GrayImage, Option<String>)> = (0..5)
+        .map(|i| (stripes(26, 60 + i as u8 * 20, i + 50), None))
+        .collect();
+    let (_, validation) = train_validated(&[
+        Examples {
+            name: "left",
+            pictures: left,
+        },
+        Examples {
+            name: "right",
+            pictures: right,
+        },
+    ])?;
+    let validation = validation.ok_or("five a class")?;
+    assert_eq!(
+        validation.wrong,
+        vec![(
+            "left".to_owned(),
+            Some("odd-one".to_owned()),
+            "right".to_owned()
+        )]
+    );
+    assert_eq!(validation.correct(), 1);
     Ok(())
 }

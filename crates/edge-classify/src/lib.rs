@@ -141,6 +141,9 @@ pub struct Examples<'a> {
 pub struct Validation {
     /// Per class: its name, the pictures held out and how many of them were right.
     pub per_class: Vec<(String, usize, usize)>,
+    /// The held-out pictures that were classified wrong: the class they belong to, their hash in
+    /// the library (when they have one) and the class they were taken for.
+    pub wrong: Vec<(String, Option<String>, String)>,
 }
 
 impl Validation {
@@ -185,24 +188,29 @@ pub fn train_validated(
         })
         .collect();
     let first = train(&kept)?;
+    let mut wrong = Vec::new();
     let per_class = classes
         .iter()
         .map(|class| {
-            let held: Vec<&GrayImage> = class
+            let (mut held, mut right) = (0, 0);
+            for (_, (picture, hash)) in class
                 .pictures
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| index % 5 == 4)
-                .map(|(_, (picture, _))| picture)
-                .collect();
-            let right = held
-                .iter()
-                .filter(|picture| first.classify(picture).class == class.name)
-                .count();
-            (class.name.to_owned(), held.len(), right)
+            {
+                held += 1;
+                let taken_for = first.classify(picture).class;
+                if taken_for == class.name {
+                    right += 1;
+                } else {
+                    wrong.push((class.name.to_owned(), hash.clone(), taken_for));
+                }
+            }
+            (class.name.to_owned(), held, right)
         })
         .collect();
-    Ok((model, Some(Validation { per_class })))
+    Ok((model, Some(Validation { per_class, wrong })))
 }
 
 /// Fits a model.

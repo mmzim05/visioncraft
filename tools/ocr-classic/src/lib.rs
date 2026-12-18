@@ -505,6 +505,32 @@ pub fn learn(
     serde_json::to_string(&shapes).map_err(|error| error.to_string())
 }
 
+/// [`learn`], and then reads every example line back with the learned font. The lines that come
+/// out different from what was typed are listed: a character whose shape is too like another
+/// one's is found this way. This is a check on the lines the font was learned from, not on new
+/// ones.
+///
+/// # Errors
+///
+/// As [`learn`].
+pub fn learn_checked(
+    examples: &[(image::GrayImage, String)],
+    bright: bool,
+    threshold: u8,
+) -> Result<(String, Vec<String>), String> {
+    let learned = learn(examples, bright, threshold)?;
+    let font = Font::new(&learned).map_err(|error| error.to_string())?;
+    let letters = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
+    let wrong = examples
+        .iter()
+        .filter_map(|(picture, typed)| {
+            let (read_text, _) = read(&foreground_of(picture, bright, threshold), &font);
+            (letters(&read_text) != letters(typed)).then(|| format!("{typed} (read {read_text})"))
+        })
+        .collect();
+    Ok((learned, wrong))
+}
+
 fn foreground_of(gray: &image::GrayImage, bright: bool, level: u8) -> Vec<Vec<bool>> {
     let (width, height) = gray.dimensions();
     (0..height)
@@ -755,6 +781,25 @@ mod tests {
         assert!(learn(&[], false, 128).is_err());
         let broken = Params::new().with("font", ParamValue::Text("{".to_owned()));
         assert!(read_text(draw("A", 5, false)?, &broken).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn two_characters_with_the_same_shape_are_found_by_the_check() -> Result<(), ToolError> {
+        // The same picture typed as two different letters cannot both be read back.
+        let picture = to_gray8(&draw("A", 5, false)?)?;
+        let (font, wrong) = learn_checked(
+            &[(picture.clone(), "A".to_owned()), (picture, "B".to_owned())],
+            false,
+            128,
+        )
+        .map_err(ToolError::Failed)?;
+        assert!(font.contains("\"A\"") && font.contains("\"B\""));
+        assert_eq!(wrong.len(), 1, "{wrong:?}");
+        let good = to_gray8(&draw("AB", 5, false)?)?;
+        let (_, none) =
+            learn_checked(&[(good, "AB".to_owned())], false, 128).map_err(ToolError::Failed)?;
+        assert!(none.is_empty(), "{none:?}");
         Ok(())
     }
 }

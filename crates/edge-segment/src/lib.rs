@@ -170,6 +170,68 @@ pub fn train(examples: &[(GrayImage, GrayImage)]) -> Result<Model, SegmentError>
     })
 }
 
+/// How a model did on pictures it was not fitted from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Validation {
+    /// How many pictures were held out.
+    pub held_out: usize,
+    /// The share of pixels with the right label, 0 to 1.
+    pub accuracy: f64,
+    /// Overlap of the found thing with the marked thing (intersection over union), 0 to 1.
+    pub overlap: f64,
+}
+
+/// Fits a model on all the examples, and checks it first on a split: every fifth example is held
+/// out of a first fit, which is then asked about them. `None` when there are fewer than five
+/// examples, or the rest has no pixels of one side.
+///
+/// # Errors
+///
+/// As [`train`].
+pub fn train_validated(
+    examples: &[(GrayImage, GrayImage)],
+) -> Result<(Model, Option<Validation>), SegmentError> {
+    let model = train(examples)?;
+    if examples.len() < 5 {
+        return Ok((model, None));
+    }
+    let (held, kept): (Vec<_>, Vec<_>) = examples
+        .iter()
+        .cloned()
+        .enumerate()
+        .partition(|(index, _)| index % 5 == 4);
+    let kept: Vec<(GrayImage, GrayImage)> = kept.into_iter().map(|(_, pair)| pair).collect();
+    let Ok(first) = train(&kept) else {
+        return Ok((model, None));
+    };
+    let (mut same, mut all, mut both, mut either) = (0u64, 0u64, 0u64, 0u64);
+    for (_, (picture, truth)) in &held {
+        let found = first.segment(picture);
+        for (a, b) in found.pixels().zip(truth.pixels()) {
+            let (a, b) = (a.0[0] > 127, b.0[0] > 127);
+            all += 1;
+            same += u64::from(a == b);
+            both += u64::from(a && b);
+            either += u64::from(a || b);
+        }
+    }
+    let ratio = |part: u64, whole: u64| {
+        if whole == 0 {
+            1.0
+        } else {
+            part as f64 / whole as f64
+        }
+    };
+    Ok((
+        model,
+        Some(Validation {
+            held_out: held.len(),
+            accuracy: ratio(same, all),
+            overlap: ratio(both, either),
+        }),
+    ))
+}
+
 impl Model {
     /// The mask of a picture: 255 where the pixel is the thing, 0 elsewhere.
     #[must_use]

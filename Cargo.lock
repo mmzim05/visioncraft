@@ -6832,6 +6832,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-ocr-classic"
+version = "0.0.1"
+dependencies = [
+ "testkit",
+ "tool-api",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-pattern-match"
 version = "0.0.1"
 dependencies = [
@@ -7414,6 +7423,7 @@ dependencies = [
  "tool-logic",
  "tool-math",
  "tool-morphology",
+ "tool-ocr-classic",
  "tool-pattern-match",
  "tool-pattern-match-edge",
  "tool-pixel-map",

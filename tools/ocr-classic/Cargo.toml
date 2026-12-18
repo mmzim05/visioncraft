@@ -1,0 +1,19 @@
+[package]
+name = "tool-ocr-classic"
+description = "VisionCraft tool: Ocr classic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tool-api.workspace = true
+vision-toolkit.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints]
+workspace = true

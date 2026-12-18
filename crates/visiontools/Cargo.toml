@@ -47,6 +47,7 @@ tool-polar-unwrap = { path = "../../tools/polar-unwrap" }
 tool-draw = { path = "../../tools/draw" }
 tool-render-overlay = { path = "../../tools/render-overlay" }
 tool-flaw-detection = { path = "../../tools/flaw-detection" }
+tool-ocr-classic = { path = "../../tools/ocr-classic" }
 tool-api.workspace = true
 
 [dev-dependencies]

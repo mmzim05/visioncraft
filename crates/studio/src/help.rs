@@ -14,16 +14,23 @@ pub(crate) enum Page {
     GettingStarted,
     Tools,
     Sheet,
+    Drivers,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::GettingStarted, Self::Tools, Self::Sheet];
+    const ALL: [Self; 4] = [
+        Self::GettingStarted,
+        Self::Tools,
+        Self::Sheet,
+        Self::Drivers,
+    ];
 
     fn title(self) -> &'static str {
         match self {
             Self::GettingStarted => "Getting started",
             Self::Tools => "Tools",
             Self::Sheet => "Sheet and formulas",
+            Self::Drivers => "Drivers",
         }
     }
 }
@@ -62,13 +69,15 @@ fn tool_text(descriptor: &Descriptor) -> String {
             .join("; ")
     };
     format!(
-        "### {} (`{}`)\n\n- Inputs: {}\n- Outputs: {}\n- Settings: {}\n- Search words: {}\n",
+        "### {} (`{}`)\n\n- Version: {}\n- Inputs: {}\n- Outputs: {}\n- Settings: {}\n- Search words: {}\n- What changed: {}\n",
         descriptor.name,
         descriptor.id,
+        descriptor.version,
         ports(&descriptor.inputs),
         ports(&descriptor.outputs),
         params,
-        descriptor.keywords.join(", ")
+        descriptor.keywords.join(", "),
+        descriptor.changelog
     )
 }
 
@@ -86,6 +95,40 @@ pub(crate) fn tools_page(tools: &Registry) -> String {
         }
         text.push_str(&tool_text(descriptor));
         text.push('\n');
+    }
+    text
+}
+
+/// The installed drivers: id, version, the settings and address fields, and what changed.
+pub(crate) fn drivers_page() -> String {
+    let mut registry = driver_api::DriverRegistry::new();
+    let _ = visiondrivers::register_all(&mut registry);
+    let fields = |specs: &[tool_api::ParamSpec]| -> String {
+        if specs.is_empty() {
+            return "none".to_owned();
+        }
+        specs
+            .iter()
+            .map(|spec| format!("{} (`{}`)", spec.label, spec.name))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let mut all: Vec<&driver_api::DriverDescriptor> = registry.descriptors().collect();
+    all.sort_by(|a, b| (&a.name, a.version).cmp(&(&b.name, b.version)));
+    let mut text = String::from(
+        "# Drivers\n\nEvery driver built into this studio. A device pins the exact version.\n\n",
+    );
+    for driver in all {
+        text.push_str(&format!(
+            "### {} (`{}`)\n\n- Version: {}\n- Opening settings: {}\n- Settings a program may change: {}\n- Address fields: {}\n- What changed: {}\n\n",
+            driver.name,
+            driver.id,
+            driver.version,
+            fields(&driver.config),
+            fields(&driver.settings),
+            fields(&driver.addresses),
+            driver.changelog
+        ));
     }
     text
 }
@@ -193,6 +236,7 @@ impl Help {
                     Page::GettingStarted => GETTING_STARTED.to_owned(),
                     Page::Tools => tools_page(tools),
                     Page::Sheet => sheet_page(),
+                    Page::Drivers => drivers_page(),
                 };
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     show_markdown(ui, &text, &self.filter);
@@ -226,6 +270,27 @@ mod tests {
         }
         assert!(page.contains("- Outputs: difference (image)"), "{page}");
         assert!(page.contains("match (BOOL)"));
+    }
+
+    #[test]
+    fn the_tool_and_driver_pages_give_versions_and_what_changed() {
+        let tools = tools();
+        let page = tools_page(&tools);
+        assert!(page.contains("- Version: 1"));
+        for descriptor in tools.descriptors() {
+            assert!(page.contains(&descriptor.changelog), "{}", descriptor.name);
+        }
+        let drivers = drivers_page();
+        let mut registry = driver_api::DriverRegistry::new();
+        assert!(visiondrivers::register_all(&mut registry).is_ok());
+        for driver in registry.descriptors() {
+            assert!(
+                drivers.contains(&format!("`{}`", driver.id)),
+                "{}",
+                driver.id
+            );
+            assert!(drivers.contains(&driver.changelog), "{}", driver.id);
+        }
     }
 
     #[test]

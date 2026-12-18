@@ -12,7 +12,7 @@ use studio_core::project::Project;
 pub fn train_from_library(
     library: &dataset::Dataset,
     classes: &[String],
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     // Each class with its pictures and the hash of each.
     type Pictures = Vec<(image::GrayImage, Option<String>)>;
     let mut sets: Vec<(String, Pictures)> = Vec::new();
@@ -37,8 +37,29 @@ pub fn train_from_library(
             pictures: pictures.clone(),
         })
         .collect();
-    edge_classify::train(&examples)
-        .map(|model| model.to_text())
+    edge_classify::train_validated(&examples)
+        .map(|(model, validation)| {
+            let result = validation.map_or_else(
+                || {
+                    "Too few pictures to hold some out (five per class are needed to check the model)."
+                        .to_owned()
+                },
+                |validation| {
+                    let classes: Vec<String> = validation
+                        .per_class
+                        .iter()
+                        .map(|(name, held, right)| format!("{name} {right}/{held}"))
+                        .collect();
+                    format!(
+                        "Checked on pictures held out of a first fit: {} of {} right ({}).",
+                        validation.correct(),
+                        validation.held_out(),
+                        classes.join(", ")
+                    )
+                },
+            );
+            (model.to_text(), result)
+        })
         .map_err(|error| error.to_string())
 }
 
@@ -231,8 +252,8 @@ fn train_section(
     if ui.button("Train from these classes").clicked() {
         let message = match train_from_library(library, &classes) {
             Ok(model) => {
-                project.set_param(node, "model", ParamValue::Text(model));
-                format!("Trained on {} class(es).", classes.len())
+                project.set_param(node, "model", ParamValue::Text(model.0));
+                format!("Trained on {} class(es). {}", classes.len(), model.1)
             }
             Err(reason) => format!("Not trained: {reason}"),
         };
@@ -1399,7 +1420,10 @@ mod training_tests {
             )?;
             library.tag(id, tag)?;
         }
-        let text = train_from_library(&library, &["plain".to_owned(), "barred".to_owned()])?;
+        let (text, result) =
+            train_from_library(&library, &["plain".to_owned(), "barred".to_owned()])?;
+        // Two pictures a class are too few to hold any out, and the message says so.
+        assert!(result.contains("Too few pictures"), "{result}");
         let model = edge_classify::Model::from_text(&text)?;
         assert_eq!(model.classes.len(), 2);
         assert!(model.classes.iter().all(|class| class.lineage.len() == 2));

@@ -1,6 +1,6 @@
 //! Edge classification on generated pictures and on real photographs.
 
-use edge_classify::{Examples, Model, train};
+use edge_classify::{Examples, Model, train, train_validated};
 use image::{GrayImage, Luma};
 
 /// A picture with a bright vertical stripe at `x`, over a background of `level`, with a little
@@ -115,5 +115,34 @@ fn real_photographs_of_two_different_scenes_are_told_apart_from_their_crops()
             .count();
     let total = right_coins.len() + right_board.len();
     assert!(correct * 10 >= total * 8, "{correct} of {total} right");
+    Ok(())
+}
+
+#[test]
+fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
+-> Result<(), Box<dyn std::error::Error>> {
+    let left: Vec<GrayImage> = (0..10).map(|i| stripes(6, 40 + i as u8 * 15, i)).collect();
+    let right: Vec<GrayImage> = (0..10)
+        .map(|i| stripes(26, 40 + i as u8 * 15, i + 50))
+        .collect();
+    let (model, validation) = train_validated(&[
+        examples("left", left.clone()),
+        examples("right", right.clone()),
+    ])?;
+    let validation = validation.ok_or("a split with ten pictures a class")?;
+    // Every fifth picture of a class is held out: two of ten.
+    assert_eq!(
+        validation.per_class,
+        vec![("left".to_owned(), 2, 2), ("right".to_owned(), 2, 2)]
+    );
+    assert_eq!((validation.held_out(), validation.correct()), (4, 4));
+    // The model that is kept is fitted from every picture.
+    assert_eq!(model.classify(&left[0]).class, "left");
+    // With fewer than five pictures in a class nothing is held out.
+    let (_, none) = train_validated(&[
+        examples("left", left[..4].to_vec()),
+        examples("right", right),
+    ])?;
+    assert!(none.is_none());
     Ok(())
 }

@@ -136,6 +136,75 @@ pub struct Examples<'a> {
     pub pictures: Vec<(GrayImage, Option<String>)>,
 }
 
+/// How a model did on pictures it was not fitted from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Validation {
+    /// Per class: its name, the pictures held out and how many of them were right.
+    pub per_class: Vec<(String, usize, usize)>,
+}
+
+impl Validation {
+    /// All the pictures held out.
+    #[must_use]
+    pub fn held_out(&self) -> usize {
+        self.per_class.iter().map(|(_, held, _)| held).sum()
+    }
+
+    /// How many of them were classified right.
+    #[must_use]
+    pub fn correct(&self) -> usize {
+        self.per_class.iter().map(|(_, _, right)| right).sum()
+    }
+}
+
+/// Fits a model on all the pictures, and checks it first on a split: in each class every fifth
+/// picture is held out of a first fit, which is then asked about those pictures. The answer is
+/// `None` when a class has fewer than five pictures, since there is nothing to hold out.
+///
+/// # Errors
+///
+/// As [`train`].
+pub fn train_validated(
+    classes: &[Examples<'_>],
+) -> Result<(Model, Option<Validation>), ClassifyError> {
+    let model = train(classes)?;
+    if classes.iter().any(|class| class.pictures.len() < 5) {
+        return Ok((model, None));
+    }
+    let kept: Vec<Examples<'_>> = classes
+        .iter()
+        .map(|class| Examples {
+            name: class.name,
+            pictures: class
+                .pictures
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| index % 5 != 4)
+                .map(|(_, picture)| picture.clone())
+                .collect(),
+        })
+        .collect();
+    let first = train(&kept)?;
+    let per_class = classes
+        .iter()
+        .map(|class| {
+            let held: Vec<&GrayImage> = class
+                .pictures
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| index % 5 == 4)
+                .map(|(_, (picture, _))| picture)
+                .collect();
+            let right = held
+                .iter()
+                .filter(|picture| first.classify(picture).class == class.name)
+                .count();
+            (class.name.to_owned(), held.len(), right)
+        })
+        .collect();
+    Ok((model, Some(Validation { per_class })))
+}
+
 /// Fits a model.
 ///
 /// # Errors

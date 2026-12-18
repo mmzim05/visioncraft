@@ -16,7 +16,7 @@ pub const ID: &str = "vision.golden-compare";
 fn descriptor() -> Descriptor {
     Descriptor {
         id: ID.to_owned(),
-        version: 1,
+        version: 2,
         name: "Golden-template compare".to_owned(),
         category: "Inspect".to_owned(),
         keywords: [
@@ -39,10 +39,18 @@ fn descriptor() -> Descriptor {
             PortSpec::required("defect_pixels", PortType::Integer(IntKind::ULInt)),
             PortSpec::required("defect_percent", PortType::LReal),
             PortSpec::required("max_difference", PortType::LReal),
+            PortSpec::required("match", PortType::Bool),
         ],
         params: vec![
             ParamSpec::integer("threshold", "Smallest difference (0 to 255)", 0, 255, 30),
             ParamSpec::integer("tolerance", "Edge tolerance (pixels)", 0, 10, 1),
+            ParamSpec::integer(
+                "most_defect_pixels",
+                "Most defect pixels that still match",
+                0,
+                1_000_000_000,
+                0,
+            ),
         ],
         sheet: vec![
             SheetCell {
@@ -57,9 +65,16 @@ fn descriptor() -> Descriptor {
                 dx: 1,
                 dy: 1,
             },
+            SheetCell {
+                output: "match".to_owned(),
+                label: "Match".to_owned(),
+                dx: 1,
+                dy: 2,
+            },
         ],
         changelog:
-            "First version. Both images must be the same size and aligned (use a fixture or \
+            "Version 2: a Bool output match, true when the defect pixels are at most the new \
+                    setting (default 0). Version 1: both images must be the same size and aligned (use a fixture or \
                     pattern match first). A pixel is a defect when it is brighter than the golden \
                     image's brightest pixel within the tolerance, or darker than its darkest, by \
                     more than the threshold. That keeps one-pixel edge shifts from showing up."
@@ -87,6 +102,12 @@ fn envelope(data: &[u8], width: usize, height: usize, radius: usize) -> (Vec<u8>
         }
     }
     (low, high)
+}
+
+/// Whether the part matches the golden one: no more defect pixels than the setting allows.
+fn matches(defect_pixels: u64, params: &Params) -> Result<bool, ToolError> {
+    let most = u64::try_from(params.integer("most_defect_pixels")?).unwrap_or(0);
+    Ok(defect_pixels <= most)
 }
 
 vision_gpu::gpu_run!(run_on_gpu, run_on_cpu);
@@ -122,7 +143,8 @@ fn run_on_gpu(gpu: &Gpu, inputs: &Values, params: &Params) -> Result<ToolOutput,
                 "defect_percent",
                 Value::LReal(count as f64 * 100.0 / pixels),
             )
-            .with("max_difference", Value::LReal(maximum as f64)),
+            .with("max_difference", Value::LReal(maximum as f64))
+            .with("match", Value::Bool(matches(count, params)?)),
         overlay: Vec::new(),
     })
 }
@@ -172,7 +194,8 @@ fn run_on_cpu(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError>
                 "defect_percent",
                 Value::LReal(count as f64 * 100.0 / f64::from(width * height)),
             )
-            .with("max_difference", Value::LReal(f64::from(maximum))),
+            .with("max_difference", Value::LReal(f64::from(maximum)))
+            .with("match", Value::Bool(matches(count as u64, params)?)),
         overlay: Vec::new(),
     })
 }
@@ -218,6 +241,22 @@ mod tests {
         let output = compare(golden()?, Params::new())?;
         assert_eq!(output.values.integer("defect_pixels")?, 0);
         assert_eq!(output.values.number("max_difference")?, 0.0);
+        assert_eq!(output.values.flag("match"), Ok(true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_defect_does_not_match_unless_the_setting_allows_it() -> Result<(), ToolError> {
+        let mut scratched: Vec<u8> = golden()?.data_u8().map(<[u8]>::to_vec).unwrap_or_default();
+        scratched[2 * 10 + 8] = 250;
+        let image = Image::from_u8(10, 4, Layout::Mono, scratched)?;
+        let strict = compare(image.clone(), Params::new())?;
+        assert_eq!(strict.values.flag("match"), Ok(false));
+        let allowed = compare(
+            image,
+            Params::new().with("most_defect_pixels", ParamValue::Integer(5)),
+        )?;
+        assert_eq!(allowed.values.flag("match"), Ok(true));
         Ok(())
     }
 

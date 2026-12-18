@@ -530,18 +530,34 @@ impl Studio {
             return;
         }
         let folder = self.behavior.studio_dir.clone();
+        // A copy of the open project is what the agent starts from; it never touches the
+        // project in the window.
+        let copy = folder.join("agent-project");
+        let copied = self
+            .behavior
+            .project
+            .save(&copy, &self.behavior.graph.positions())
+            .map(|()| copy.clone())
+            .map_err(|error| {
+                self.behavior
+                    .log
+                    .push(format!("The agent starts empty: {error}"))
+            })
+            .ok();
         let opened = std::fs::create_dir_all(&folder).and_then(|()| {
             crate::agent::Agent::open(
                 &folder.join("mcp.sock"),
                 self.behavior.project.tools.clone(),
                 folder.join("mcp-audit.jsonl"),
+                copied,
             )
         });
         match opened {
             Ok(agent) => {
                 self.behavior.log.push(format!(
-                    "Agent connection open at {}. Every change an agent asks for waits for your answer.",
-                    agent.socket().display()
+                    "Agent connection open at {}. The agent works on a copy of this project in {}; every change it asks for waits for your answer.",
+                    agent.socket().display(),
+                    copy.display()
                 ));
                 self.chrome.agent = Some(agent);
             }

@@ -2,7 +2,7 @@
 //!
 //! An AI agent that speaks MCP connects to the socket (`mcp.sock` in the studio folder). The agent
 //! works on a project of its own in the server (it can save it into a folder, and the user opens
-//! it from File). Every call that changes something stops here: the window shows what the agent
+//! it from File). It starts from a copy of the project that is open in the window. Every call that changes something stops here: the window shows what the agent
 //! wants to do and the user allows or refuses it. Reads need no answer. An unanswered request is
 //! refused after two minutes.
 
@@ -40,7 +40,12 @@ impl Agent {
     /// # Errors
     ///
     /// The socket cannot be made.
-    pub fn open(path: &Path, tools: tool_api::Registry, audit: PathBuf) -> std::io::Result<Self> {
+    pub fn open(
+        path: &Path,
+        tools: tool_api::Registry,
+        audit: PathBuf,
+        start: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
         use std::os::unix::net::UnixListener;
         let _ = std::fs::remove_file(path);
         let listener = UnixListener::bind(path)?;
@@ -63,6 +68,12 @@ impl Agent {
                             Some(audit.clone()),
                         )
                         .with_approver(approver);
+                        // The agent starts from a copy of the project that is open in the window.
+                        if let Some(folder) = &start
+                            && let Err(error) = server.open(folder)
+                        {
+                            eprintln!("agent: cannot open {}: {error}", folder.display());
+                        }
                         if let Ok(reader) = stream.try_clone() {
                             visioncraft_mcp::serve(
                                 &mut server,
@@ -91,7 +102,12 @@ impl Agent {
     /// # Errors
     ///
     /// Always.
-    pub fn open(_: &Path, _: tool_api::Registry, _: PathBuf) -> std::io::Result<Self> {
+    pub fn open(
+        _: &Path,
+        _: tool_api::Registry,
+        _: PathBuf,
+        _: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
         Err(std::io::Error::other(
             "the agent connection is not available on this system yet",
         ))
@@ -206,7 +222,12 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("agent-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let socket = folder.join("mcp.sock");
-        let mut agent = Agent::open(&socket, crate::builtin_tools(), folder.join("audit.jsonl"))?;
+        let mut agent = Agent::open(
+            &socket,
+            crate::builtin_tools(),
+            folder.join("audit.jsonl"),
+            None,
+        )?;
         let client = std::thread::spawn(move || -> Result<(Value, Value, Value), String> {
             let mut stream = UnixStream::connect(&socket).map_err(|e| e.to_string())?;
             let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
@@ -257,6 +278,40 @@ mod tests {
         );
         drop(agent);
         assert!(!folder.join("mcp.sock").exists());
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_agent_starts_from_a_copy_of_the_open_project() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let folder = std::env::temp_dir().join(format!("agent-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let (project, placed) = studio_core::Project::example(crate::builtin_tools());
+        let copy = folder.join("copy");
+        project.save(&copy, &placed.into_iter().collect())?;
+        let socket = folder.join("mcp.sock");
+        let _agent = Agent::open(
+            &socket,
+            crate::builtin_tools(),
+            folder.join("audit.jsonl"),
+            Some(copy),
+        )?;
+        let mut stream = UnixStream::connect(&socket)?;
+        let mut reader = BufReader::new(stream.try_clone()?);
+        let program = call(
+            &mut stream,
+            &mut reader,
+            "get_program",
+            serde_json::json!({}),
+        );
+        let text = program["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            text.contains("vision.threshold") && text.contains("vision.blob"),
+            "{program}"
+        );
         std::fs::remove_dir_all(&folder)?;
         Ok(())
     }

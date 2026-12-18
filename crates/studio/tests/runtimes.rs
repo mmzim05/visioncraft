@@ -412,3 +412,86 @@ fn the_pane_manages_the_accounts_of_a_runtime() -> Result<(), Box<dyn Error>> {
     })?;
     Ok(())
 }
+
+#[test]
+fn an_earlier_program_can_be_made_active_again_from_the_pane() -> Result<(), Box<dyn Error>> {
+    let server = start("rollback")?;
+    let file = std::env::temp_dir().join(format!("studio-rollback-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let mut harness = Harness::builder()
+        .with_size(eframe::egui::vec2(1280.0, 1000.0))
+        .build_ui_state(
+            |ui, studio: &mut Studio| studio.show(ui),
+            Studio::new()
+                .with_example()
+                .with_runtimes_file(file.clone()),
+        );
+    harness.run();
+    harness.get_by_label("Runtimes").click();
+    harness.run();
+    type_into(&mut harness, Role::TextInput, "Name", "Bench");
+    type_into(&mut harness, Role::TextInput, "Address", &server.address);
+    harness.get_by_label("Add runtime").click();
+    harness.run();
+    harness.get_by_label("Fetch fingerprint").click();
+    wait(&mut harness, |studio| studio.runtimes().seen().is_some())?;
+    harness.get_by_label("Trust this fingerprint").click();
+    harness.run();
+    type_into(&mut harness, Role::TextInput, "Account", "admin");
+    type_into(
+        &mut harness,
+        Role::PasswordInput,
+        "Password",
+        "correct horse",
+    );
+    harness.get_by_label("Create the first account").click();
+    wait(&mut harness, |studio| studio.runtimes().status().is_some())?;
+    harness.run();
+    harness
+        .get_by_label("Deploy despite these warnings")
+        .click();
+    harness.run();
+
+    // Two different programs, one after the other.
+    harness.get_by_label("Deploy program").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .status()
+            .is_some_and(|status| status.program.is_some())
+    })?;
+    let first = harness
+        .state()
+        .runtimes()
+        .status()
+        .and_then(|status| status.program.clone())
+        .ok_or("no first program")?;
+    harness.state_mut().new_project_from_example(1);
+    harness.run();
+    harness.get_by_label("Deploy program").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .status()
+            .is_some_and(|status| status.program.as_ref().is_some_and(|id| *id != first))
+    })?;
+
+    // The earlier program is listed and can be rolled back to.
+    harness.get_by_label("Earlier programs").click();
+    wait(&mut harness, |studio| {
+        studio.runtimes().packages().is_some()
+    })?;
+    harness.run();
+    harness.get_by_label("Roll back").click();
+    wait(&mut harness, |studio| {
+        studio
+            .runtimes()
+            .status()
+            .is_some_and(|status| status.program.as_deref() == Some(first.as_str()))
+    })?;
+    let log = harness.state().log().join("\n");
+    assert!(log.contains("rolled back to package"), "{log}");
+    server.handle.shutdown();
+    let _ = std::fs::remove_file(&file);
+    Ok(())
+}

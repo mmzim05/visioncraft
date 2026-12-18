@@ -35,6 +35,8 @@ enum Outcome {
     Deployed(String, Probe),
     Acknowledged(usize, Probe),
     Accounts(AccountsAnswer),
+    Packages(runtime_client::Packages),
+    RolledBack(String, Probe, runtime_client::Packages),
     AccountsChanged(String, AccountsAnswer),
     Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
@@ -122,6 +124,9 @@ pub struct Runtimes {
     crashes: Vec<CrashReport>,
     accounts: crate::accounts_pane::AccountsEditor,
     accounts_failed: bool,
+    /// The packages the runtime keeps, read when "Earlier programs" is opened.
+    packages: Option<runtime_client::Packages>,
+    packages_failed: bool,
     deploy_despite_warnings: bool,
     task: Option<Task>,
     messages: Vec<String>,
@@ -271,6 +276,8 @@ impl Runtimes {
                 },
             ) => {
                 self.password.clear();
+                self.packages = None;
+                self.packages_failed = false;
                 self.checked_devices = devices;
                 self.crashes = crashes;
                 self.messages.push(format!("Signed in to {name}."));
@@ -315,6 +322,7 @@ impl Runtimes {
             ) => {
                 self.checked_devices = devices;
                 self.crashes = crashes;
+                self.packages = None;
                 self.messages.push(format!(
                     "Deployed to {name}: package {}.",
                     &id[..id.len().min(12)]
@@ -343,6 +351,27 @@ impl Runtimes {
                 self.checked_devices = Some(answer.clone());
                 self.devices.load(answer, drivers);
             }
+            Outcome::Packages(packages) => self.packages = Some(packages),
+            Outcome::RolledBack(
+                id,
+                Probe {
+                    status,
+                    devices,
+                    crashes,
+                },
+                packages,
+            ) => {
+                self.checked_devices = devices;
+                self.crashes = crashes;
+                self.packages = Some(packages);
+                self.messages.push(format!(
+                    "{name}: rolled back to package {}.",
+                    &id[..id.len().min(12)]
+                ));
+                if let Some((_, _, current)) = &mut self.connected {
+                    *current = status;
+                }
+            }
             Outcome::Accounts(answer) => self.accounts.load(answer),
             Outcome::AccountsChanged(message, answer) => {
                 self.messages.push(format!("{name}: {message}."));
@@ -354,6 +383,9 @@ impl Runtimes {
                 }
                 if what.starts_with("Reading the accounts") {
                     self.accounts_failed = true;
+                }
+                if what.starts_with("Reading the packages") {
+                    self.packages_failed = true;
                 }
                 self.messages.push(format!("{what} failed: {error}"));
             }
@@ -562,6 +594,9 @@ impl Runtimes {
             ui.colored_label(egui::Color32::LIGHT_RED, format!("Fault: {fault}"));
         }
         self.show_crashes(ui, ctx, &client, idle);
+        egui::CollapsingHeader::new("Earlier programs")
+            .id_salt("packages")
+            .show(ui, |ui| self.show_packages(ui, ctx, &client, idle));
         egui::CollapsingHeader::new("Accounts")
             .id_salt("accounts")
             .show(ui, |ui| self.show_accounts(ui, ctx, &client));
@@ -642,6 +677,58 @@ impl Runtimes {
         });
     }
 
+    /// The programs the runtime keeps, newest first, each with a button that makes it the active
+    /// one again. Read when the section is opened.
+    fn show_packages(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        client: &Arc<Client>,
+        idle: bool,
+    ) {
+        let Some(packages) = self.packages.clone() else {
+            if self.packages_failed {
+                ui.colored_label(
+                    egui::Color32::LIGHT_RED,
+                    "The packages could not be read: see the log.",
+                );
+                if ui.button("Try again").clicked() {
+                    self.packages_failed = false;
+                }
+            } else if self.task.is_none() {
+                let client = Arc::clone(client);
+                self.spawn(ctx, "Reading the packages", move || {
+                    Ok(Outcome::Packages(client.packages()?))
+                });
+            }
+            return;
+        };
+        if packages.history.is_empty() {
+            ui.label("The runtime keeps no program yet.");
+        }
+        for id in packages.history.iter().rev() {
+            let short = &id[..id.len().min(12)];
+            ui.horizontal(|ui| {
+                if packages.active.as_deref() == Some(id.as_str()) {
+                    ui.label(format!("{short} (active)"));
+                } else {
+                    ui.label(short);
+                    if ui
+                        .add_enabled(idle, egui::Button::new("Roll back"))
+                        .on_hover_text("Make this program the active one again")
+                        .clicked()
+                    {
+                        let (client, id) = (Arc::clone(client), id.clone());
+                        self.spawn(ctx, "Rolling back", move || {
+                            client.rollback(&id)?;
+                            Ok(Outcome::RolledBack(id, probe(&client)?, client.packages()?))
+                        });
+                    }
+                }
+            });
+        }
+    }
+
     /// The accounts of the runtime: read when the section is opened, changed through the runtime.
     fn show_accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, client: &Arc<Client>) {
         if !self.accounts.is_loaded() {
@@ -719,6 +806,12 @@ impl Runtimes {
             }
             None => {}
         }
+    }
+
+    /// The packages the runtime keeps, if they were read.
+    #[must_use]
+    pub const fn packages(&self) -> Option<&runtime_client::Packages> {
+        self.packages.as_ref()
     }
 
     /// The accounts the runtime reported, if they were read.

@@ -472,6 +472,24 @@ impl Client {
         self.json(self.request(reqwest::Method::GET, "/api/packages").send()?)
     }
 
+    /// Makes an earlier package the active one again (`POST /api/packages/{id}/rollback`). It is
+    /// activated as a deploy is, so it needs the same care: the runtime stops its scans between
+    /// two scans and starts the older program.
+    ///
+    /// # Errors
+    ///
+    /// The role may not roll back, the runtime does not know the package, or the call fails.
+    pub fn rollback(&self, id: &str) -> Result<(), ClientError> {
+        Self::check(
+            self.request(
+                reqwest::Method::POST,
+                &format!("/api/packages/{id}/rollback"),
+            )
+            .send()?,
+        )?;
+        Ok(())
+    }
+
     /// The devices the runtime is configured with and how each one is doing.
     ///
     /// # Errors

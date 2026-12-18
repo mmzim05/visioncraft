@@ -245,3 +245,40 @@ fn the_studio_starts_with_an_empty_project() {
         studio::Project::new(studio::builtin_tools()).job.name
     );
 }
+
+#[test]
+fn a_pane_can_fill_the_window_and_go_back() {
+    let mut harness = harness(Studio::new().with_example());
+    harness.run();
+    assert!(harness.query_by_label("Restore the layout").is_none());
+    // The first tab bar belongs to the tools pane.
+    if let Some(menu) = harness.get_all_by_label("Pane").next() {
+        menu.click();
+    }
+    harness.run();
+    harness.get_by_label("Maximize").click();
+    harness.run();
+    harness.get_by_label("Restore the layout").click();
+    harness.run();
+    assert!(harness.query_by_label("Restore the layout").is_none());
+    // The node editor is back with the other panes.
+    harness.get_by_label("Run once");
+}
+
+#[test]
+fn a_popped_out_pane_leaves_a_note_in_its_dock() {
+    let mut harness = harness(Studio::new().with_example());
+    harness.run();
+    if let Some(menu) = harness.get_all_by_label("Pane").next() {
+        menu.click();
+    }
+    harness.run();
+    harness.get_by_label("Pop out into a window").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("is in its own window")
+            .is_some()
+    );
+    // The test window draws a pop-out inside itself, over its dock, so only the note is checked.
+}

@@ -114,6 +114,12 @@ pub struct Behavior {
     strip_camera: Option<String>,
     /// Set when the user picked another test picture: the studio runs once with it.
     pub(crate) pick_changed: bool,
+    /// The pane that fills the whole window, until the user restores it.
+    pub(crate) maximized: Option<Pane>,
+    /// Panes shown in a window of their own, which leave a note in their dock.
+    pub(crate) popped: Vec<Pane>,
+    /// Whether the pane being drawn is the one in its own window.
+    in_window: bool,
     /// The node whose image the image pane keeps showing whatever is selected.
     pub viewer_pin: Option<visioncore::NodeId>,
     /// What each key, mouse button and the wheel does.
@@ -164,6 +170,9 @@ impl Behavior {
             gallery: crate::gallery::Gallery::default(),
             strip_camera: None,
             pick_changed: false,
+            maximized: None,
+            popped: Vec::new(),
+            in_window: false,
             viewer_pin: None,
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
@@ -559,6 +568,15 @@ impl Behavior {
         }
     }
 
+    /// Draws `pane` on its own, outside the tiles: for the maximized pane and the windows.
+    pub(crate) fn show_alone(&mut self, ui: &mut egui::Ui, pane: Pane, in_window: bool) {
+        use egui_tiles::Behavior as _;
+        self.in_window = in_window;
+        let mut pane = pane;
+        let _ = self.pane_ui(ui, egui_tiles::TileId::from_u64(0), &mut pane);
+        self.in_window = false;
+    }
+
     /// Tells the panes which colors to paint with.
     pub fn set_palette(&mut self, palette: &crate::Palette) {
         self.palette = palette.clone();
@@ -583,6 +601,40 @@ impl egui_tiles::Behavior<Pane> for Behavior {
         pane.title().into()
     }
 
+    /// A menu at the right end of each tab bar: make the selected pane fill the window, or move
+    /// it into a window of its own.
+    fn top_bar_right_ui(
+        &mut self,
+        tiles: &egui_tiles::Tiles<Pane>,
+        ui: &mut egui::Ui,
+        _tile_id: egui_tiles::TileId,
+        tabs: &egui_tiles::Tabs,
+        _scroll_offset: &mut f32,
+    ) {
+        let Some(pane) = tabs
+            .active
+            .and_then(|tile| tiles.get(tile))
+            .and_then(|tile| match tile {
+                egui_tiles::Tile::Pane(pane) => Some(*pane),
+                egui_tiles::Tile::Container(_) => None,
+            })
+        else {
+            return;
+        };
+        ui.menu_button("Pane", |ui| {
+            if ui.button("Maximize").clicked() {
+                self.maximized = Some(pane);
+                ui.close();
+            }
+            if ui.button("Pop out into a window").clicked() {
+                if !self.popped.contains(&pane) {
+                    self.popped.push(pane);
+                }
+                ui.close();
+            }
+        });
+    }
+
     fn pane_ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -591,6 +643,13 @@ impl egui_tiles::Behavior<Pane> for Behavior {
     ) -> egui_tiles::UiResponse {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, self.palette.panel);
+        if self.popped.contains(pane) && !self.in_window {
+            ui.label(format!("{} is in its own window.", pane.title()));
+            if ui.button("Return it to the window").clicked() {
+                self.popped.retain(|other| other != pane);
+            }
+            return egui_tiles::UiResponse::None;
+        }
         egui::Frame::new()
             .inner_margin(8.0)
             .show(ui, |ui| match pane {

@@ -347,8 +347,16 @@ impl Studio {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(2.0))
             .show(ui, |ui| {
-                self.tree.ui(&mut self.behavior, ui);
+                if let Some(pane) = self.behavior.maximized {
+                    if ui.button("Restore the layout").clicked() {
+                        self.behavior.maximized = None;
+                    }
+                    self.behavior.show_alone(ui, pane, false);
+                } else {
+                    self.tree.ui(&mut self.behavior, ui);
+                }
             });
+        self.show_pane_windows(&ui.ctx().clone());
         // A new test picture on the film strip runs the program at once, so the result follows it.
         if self.behavior.pick_changed && self.run.pending.is_none() {
             self.behavior.pick_changed = false;
@@ -382,6 +390,31 @@ impl Studio {
         }
         let lines = self.behavior.runtimes.take_messages();
         self.behavior.log.extend(lines);
+    }
+}
+
+impl Studio {
+    /// The panes the user popped out, each in a window of its own.
+    fn show_pane_windows(&mut self, ctx: &egui::Context) {
+        for pane in self.behavior.popped.clone() {
+            let mut close = false;
+            let behavior = &mut self.behavior;
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of(("pane", pane.title())),
+                egui::ViewportBuilder::default()
+                    .with_title(pane.title())
+                    .with_inner_size([520.0, 420.0]),
+                |ctx, _class| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        behavior.show_alone(ui, pane, true);
+                    });
+                    close = ctx.input(|input| input.viewport().close_requested());
+                },
+            );
+            if close {
+                self.behavior.popped.retain(|other| *other != pane);
+            }
+        }
     }
 }
 

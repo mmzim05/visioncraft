@@ -45,8 +45,20 @@ async fn run(path: &std::path::Path) -> Result<(), StartError> {
         },
         None => None,
     };
+    // The program file may be replaced over the network by a user with the update_runtime
+    // permission. The runtime then stops and the service manager starts the new file.
+    if let Ok(exe) = std::env::current_exe() {
+        app.allow_upgrade(&exe);
+    }
     let handle = Handle::new();
     let stopper = handle.clone();
+    let upgraded_app = std::sync::Arc::clone(&app);
+    let upgrade_stopper = handle.clone();
+    tokio::spawn(async move {
+        upgraded_app.upgraded().await;
+        println!("visioncraft-runtime: upgraded, stopping so the new program can start");
+        upgrade_stopper.graceful_shutdown(Some(std::time::Duration::from_secs(5)));
+    });
     tokio::spawn(async move {
         if stop_signal().await {
             stopper.graceful_shutdown(Some(std::time::Duration::from_secs(10)));

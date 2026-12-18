@@ -5873,6 +5873,7 @@ dependencies = [
  "tool-blob",
  "tool-threshold",
  "tower",
+ "updater",
  "vision-gpu",
  "vision-toolkit",
  "visioncore",

@@ -1041,3 +1041,100 @@ async fn the_live_socket_tells_a_signed_in_page_when_a_scan_ran_and_refuses_a_wr
     let _ = std::fs::remove_dir_all(&rig.folder);
     Ok(())
 }
+
+async fn upgrade_call(
+    rig: &Rig,
+    token: &str,
+    program: Vec<u8>,
+    sum: &str,
+) -> Result<StatusCode, Box<dyn Error>> {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/api/upgrade")
+        .header("authorization", format!("Bearer {token}"))
+        .header("x-sha256", sum)
+        .body(Body::from(program))?;
+    Ok(rig.router.clone().oneshot(request).await?.status())
+}
+
+#[tokio::test]
+async fn a_new_runtime_program_replaces_the_file_only_when_it_is_allowed_and_checked() -> TestResult
+{
+    use sha2::Digest;
+    let rig = rig("upgrade")?;
+    call(
+        &rig,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    let new: Vec<u8> = b"\x7fELF new program".to_vec();
+    let sum: String = sha2::Sha256::digest(&new)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    // Refused until the runtime says which file may be replaced.
+    assert_eq!(
+        upgrade_call(&rig, &admin, new.clone(), &sum).await?,
+        StatusCode::FORBIDDEN
+    );
+    let target = rig.folder.join("visioncraft-runtime");
+    std::fs::write(&target, b"old program")?;
+    rig.app.allow_upgrade(&target);
+    // A wrong checksum and a file that is not a program change nothing.
+    assert_eq!(
+        upgrade_call(&rig, &admin, new.clone(), "00").await?,
+        StatusCode::BAD_REQUEST
+    );
+    let text = b"not a program".to_vec();
+    let text_sum: String = sha2::Sha256::digest(&text)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        upgrade_call(&rig, &admin, text, &text_sum).await?,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(std::fs::read(&target)?, b"old program");
+    // An activated runtime must be deactivated first.
+    let (status, _) = call(
+        &rig,
+        "POST",
+        "/api/state",
+        Some(&admin),
+        Some(json!({ "state": "activated" })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        upgrade_call(&rig, &admin, new.clone(), &sum).await?,
+        StatusCode::BAD_REQUEST
+    );
+    call(
+        &rig,
+        "POST",
+        "/api/state",
+        Some(&admin),
+        Some(json!({ "state": "deactivated" })),
+    )
+    .await?;
+    // Then it works, and the runtime is told to stop.
+    assert_eq!(
+        upgrade_call(&rig, &admin, new.clone(), &sum).await?,
+        StatusCode::OK
+    );
+    assert_eq!(std::fs::read(&target)?, new);
+    tokio::time::timeout(std::time::Duration::from_secs(1), rig.app.upgraded()).await?;
+    Ok(())
+}

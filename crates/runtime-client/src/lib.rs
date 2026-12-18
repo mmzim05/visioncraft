@@ -650,6 +650,27 @@ impl Client {
         Ok(answer.drivers)
     }
 
+    /// Sends a new runtime program. The runtime must be deactivated; it stops after it has
+    /// replaced its file, and the service manager starts the new one.
+    ///
+    /// # Errors
+    ///
+    /// The runtime refuses, or a call fails.
+    pub fn upgrade(&self, program: &[u8]) -> Result<(), ClientError> {
+        use sha2::Digest;
+        let sum: String = sha2::Sha256::digest(program)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        Self::check(
+            self.request(reqwest::Method::POST, "/api/upgrade")
+                .header("x-sha256", sum)
+                .body(program.to_vec())
+                .send()?,
+        )
+        .map(|_| ())
+    }
+
     /// Deploys a package: asks which files the runtime lacks, uploads only those, then
     /// activates. `confirm` is needed when the runtime is activated.
     ///

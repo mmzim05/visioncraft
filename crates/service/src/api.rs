@@ -57,6 +57,10 @@ pub fn router(app: Arc<App>) -> Router {
             "/api/tag-permissions",
             get(get_tag_permissions).put(put_tag_permissions),
         )
+        .route(
+            "/api/upgrade",
+            post(upgrade).layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+        )
         .route("/api/crashes", get(crashes))
         .route("/api/crashes/acknowledge", post(acknowledge_crashes))
         .with_state(app)
@@ -549,6 +553,43 @@ async fn rollback(
     })
     .await?;
     Ok(Json(serde_json::json!({ "active": id.to_string() })))
+}
+
+/// Replaces the program file with the body. The sha-256 of the body must come in the header
+/// `x-sha256`, the runtime must be deactivated, and the file must look like a program for this
+/// system. The old file is kept whole when anything fails.
+async fn upgrade(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply<serde_json::Value> {
+    authorize(&app, &headers, Permission::UpdateRuntime)?;
+    let Some(target) = app.upgrade_target.lock().clone() else {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "this runtime does not accept upgrades over the network".to_owned(),
+        ));
+    };
+    if app.runtime.state() == runtime::State::Activated {
+        return Err(bad("deactivate the runtime before upgrading it"));
+    }
+    let sent = headers
+        .get("x-sha256")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    if !sent.eq_ignore_ascii_case(&updater::verify::sha256_hex(&body)) {
+        return Err(bad(
+            "the checksum in x-sha256 is not the checksum of the file",
+        ));
+    }
+    if cfg!(target_os = "linux") && !body.starts_with(b"\x7fELF") {
+        return Err(bad("the file is not a program for this system"));
+    }
+    updater::install::replace_program(&target, &body).map_err(bad)?;
+    app.upgraded.notify_one();
+    Ok(Json(
+        serde_json::json!({ "replaced": target.display().to_string() }),
+    ))
 }
 
 #[derive(Deserialize)]

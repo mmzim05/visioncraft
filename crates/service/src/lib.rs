@@ -40,6 +40,10 @@ pub struct App {
     pub(crate) accounts: Mutex<Accounts>,
     pub(crate) sessions: Mutex<HashMap<String, Session>>,
     pub(crate) throttle: Mutex<throttle::Throttle>,
+    /// The program file an upgrade replaces. `None`: this runtime refuses upgrades.
+    pub(crate) upgrade_target: Mutex<Option<std::path::PathBuf>>,
+    /// Woken after an upgrade was written, so the runtime can stop and be started again.
+    pub(crate) upgraded: tokio::sync::Notify,
 }
 
 impl App {
@@ -54,7 +58,21 @@ impl App {
             accounts: Mutex::new(Accounts::open(&data_dir.join("accounts.json"))?),
             sessions: Mutex::new(HashMap::new()),
             throttle: Mutex::new(throttle::Throttle::default()),
+            upgrade_target: Mutex::new(None),
+            upgraded: tokio::sync::Notify::new(),
         }))
+    }
+
+    /// Lets a user with the `update_runtime` permission replace the program file `target` over the
+    /// network. Without this call upgrades are refused.
+    pub fn allow_upgrade(&self, target: &Path) {
+        *self.upgrade_target.lock() = Some(target.to_owned());
+    }
+
+    /// Resolves after an upgrade was written. The runtime then stops, and the service manager
+    /// (systemd) starts the new program.
+    pub async fn upgraded(&self) {
+        self.upgraded.notified().await;
     }
 
     /// The runtime behind the API.

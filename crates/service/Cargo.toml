@@ -24,6 +24,7 @@ runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
+updater = { path = "../updater" }
 thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync"] }
 tool-api.workspace = true

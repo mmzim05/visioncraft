@@ -41,6 +41,7 @@ enum Outcome {
     Scanned(ScanAnswer, Box<Option<RemoteFrame>>),
     Devices(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
     DevicesApplied(DevicesAnswer, Vec<driver_api::DriverDescriptor>),
+    Upgraded,
     Failed(String),
 }
 
@@ -128,6 +129,8 @@ pub struct Runtimes {
     packages: Option<runtime_client::Packages>,
     packages_failed: bool,
     deploy_despite_warnings: bool,
+    /// The new runtime program the Upgrade button sends.
+    upgrade_file: String,
     task: Option<Task>,
     messages: Vec<String>,
     frame: Option<RemoteFrame>,
@@ -425,6 +428,13 @@ impl Runtimes {
                 self.messages.push(format!("{name}: {message}."));
                 self.accounts.load(answer);
             }
+            Outcome::Upgraded => {
+                self.connected = None;
+                self.messages.push(format!(
+                    "{name}: the runtime replaced its program and stopped. Start it again (the \
+                     service manager does this for a service), then sign in."
+                ));
+            }
             Outcome::Failed(error) => {
                 if what.starts_with("Reading the devices") {
                     self.devices_failed = true;
@@ -680,6 +690,20 @@ impl Runtimes {
             .id_salt("accounts")
             .show(ui, |ui| self.show_accounts(ui, ctx, &client));
         let activated = status.state == "activated";
+        // Another version is a hard stop, not a warning: deploy and scans wait until the studio
+        // and the runtime are the same version.
+        let same_version = status.version == env!("CARGO_PKG_VERSION");
+        if !same_version {
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                format!(
+                    "The runtime is version {} and this studio is version {}. Deploying and \
+                     scanning are blocked until both have the same version.",
+                    status.version,
+                    env!("CARGO_PKG_VERSION")
+                ),
+            );
+        }
         if activated {
             ui.checkbox(
                 &mut self.deploy_while_activated,
@@ -707,8 +731,35 @@ impl Runtimes {
                 "Deploy despite these warnings",
             );
         }
+        egui::CollapsingHeader::new("Upgrade the runtime program")
+            .id_salt("upgrade")
+            .show(ui, |ui| {
+                ui.weak(
+                    "Sends a new visioncraft-runtime file. The runtime must be deactivated; it \
+                     replaces its program and stops.",
+                );
+                let label = ui.label("New runtime program file");
+                ui.text_edit_singleline(&mut self.upgrade_file)
+                    .labelled_by(label.id);
+                if ui
+                    .add_enabled(
+                        idle && !activated && !self.upgrade_file.trim().is_empty(),
+                        egui::Button::new("Upgrade runtime"),
+                    )
+                    .clicked()
+                {
+                    let (client, file) = (Arc::clone(&client), self.upgrade_file.trim().to_owned());
+                    self.spawn(ctx, "Upgrading the runtime", move || {
+                        let program = std::fs::read(&file)
+                            .map_err(|error| ClientError::Answer(format!("{file}: {error}")))?;
+                        client.upgrade(&program)?;
+                        Ok(Outcome::Upgraded)
+                    });
+                }
+            });
         ui.horizontal(|ui| {
             let may_deploy = idle
+                && same_version
                 && (!activated || self.deploy_while_activated)
                 && (warnings.is_empty() || self.deploy_despite_warnings);
             if ui
@@ -737,7 +788,7 @@ impl Runtimes {
                 });
             }
             if ui
-                .add_enabled(idle, egui::Button::new("Scan now"))
+                .add_enabled(idle && same_version, egui::Button::new("Scan now"))
                 .clicked()
             {
                 let client = Arc::clone(&client);

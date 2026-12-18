@@ -451,6 +451,15 @@ first, and it must be very fast.
     does not have is `#NAME?`. Tools are not converted to a result type or a spreadsheet-specific
     shape: the same names also make wiring tools to each other and converting a program from
     another vision system easier.
+  - **Standard output names (#121).** A tool that gives one of these results names the output
+    like this, whatever the tool: `found` (Bool, a thing was found: find-circle, find-line, id,
+    pattern-match), `match` (Bool, two things agree: color-match), `result` (a calculated value:
+    math, logic, compare), `count` (Integer, how many), `score` (LReal, 0 to 1, how good a
+    find was), `distance`, `angle`, `area`, `width`, `scale`, `rms` (LReal), `mean`, `min`,
+    `max`, `stddev` (LReal, statistics of a region), and for shapes `point`, `line`, `circle`,
+    `ellipse`, `region`, `transform`. The three Bool names stay as they are because they mean
+    different things; a new tool picks the one that fits. The getter table in
+    `sheet_formula::GETTERS` follows this list.
   - **Not planned:** CSV or .xlsx import and export, and text results from formula nodes (user,
     2026-12-18): the sheet programs the vision system like the node editor does.
   - **One sheet per folder and function block (user, 2026-12-18, #122).** Typed cells, formulas,

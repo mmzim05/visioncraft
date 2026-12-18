@@ -170,6 +170,8 @@ pub const GETTERS: &[(&str, &str)] = &[
     ("GETMAX", "max"),
     ("GETSTDDEV", "stddev"),
     ("GETRMS", "rms"),
+    ("GETSCORE", "score"),
+    ("GETANGLE", "angle"),
 ];
 
 /// The name a getter call reads. `GETCOUNT(Blob)` and `GET(Blob, "count")` both read `Blob.count`:

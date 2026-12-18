@@ -245,7 +245,7 @@ fn descriptor() -> Descriptor {
         id: ID.to_owned(),
         version: 1,
         name: "Classic OCR and OCV".to_owned(),
-        category: "Identification".to_owned(),
+        category: "Inspect".to_owned(),
         keywords: [
             "ocr",
             "ocv",

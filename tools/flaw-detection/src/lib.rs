@@ -26,7 +26,7 @@ fn descriptor() -> Descriptor {
         id: ID.to_owned(),
         version: 1,
         name: "Flaw detection".to_owned(),
-        category: "Inspection".to_owned(),
+        category: "Inspect".to_owned(),
         keywords: [
             "scratch",
             "dent",

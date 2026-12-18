@@ -16,6 +16,7 @@ mod editor_prefs;
 mod feedback;
 mod filmstrip;
 mod graph_editor;
+mod help;
 mod local_run;
 mod menu;
 mod panes;

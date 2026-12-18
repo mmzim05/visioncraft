@@ -144,6 +144,8 @@ pub(crate) fn tool_items(tools: &tool_api::Registry) -> Vec<Item<String>> {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Command {
     NewProject,
+    /// Start from the example program with this number.
+    NewFromExample(usize),
     OpenProject,
     Save,
     SaveAs,
@@ -164,6 +166,8 @@ pub(crate) enum Command {
     LoadWorkspace(String),
     DeleteWorkspace(String),
     ReportProblem,
+    /// Open the help window.
+    OpenHelp,
     CheckForUpdates,
     About,
     OpenKeybinds,
@@ -234,6 +238,14 @@ impl Studio {
             self.command_item("Open project...", Command::OpenProject),
             self.command_item("Save", Command::Save),
             self.command_item("Save as...", Command::SaveAs),
+            Item::submenu(
+                "New from example",
+                studio_core::Project::example_names()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(number, name)| self.command_item(name, Command::NewFromExample(number)))
+                    .collect(),
+            ),
             Item::Separator,
         ];
         let blocks: Vec<_> = self
@@ -405,6 +417,7 @@ impl Studio {
     pub(crate) fn run_command(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             Command::NewProject => self.new_project(),
+            Command::NewFromExample(number) => self.new_project_from_example(number),
             Command::OpenProject => self.open_dialog(DialogKind::Open),
             Command::Save => match self.behavior.folder {
                 Some(_) => {
@@ -459,6 +472,7 @@ impl Studio {
                 }
             }
             Command::About => self.chrome.about_open = true,
+            Command::OpenHelp => self.chrome.help.open = true,
             Command::OpenKeybinds => self.chrome.keybinds_open = true,
             Command::RunOnce => {
                 if self.run.pending.is_none() {
@@ -523,6 +537,7 @@ impl Studio {
 /// The Help menu does not depend on the state.
 fn help_menu() -> Vec<Item<Command>> {
     vec![
+        Item::action("Help", Command::OpenHelp),
         Item::action("Report a problem...", Command::ReportProblem),
         Item::action("Check for updates...", Command::CheckForUpdates),
         Item::action("About VisionCraft", Command::About),
@@ -573,6 +588,7 @@ mod tests {
                 "Open project...",
                 "Save",
                 "Save as...",
+                "New from example",
                 "Import function block...",
                 "Quit"
             ]

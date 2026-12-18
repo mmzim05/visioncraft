@@ -26,6 +26,8 @@ pub(crate) struct Chrome {
     /// The folder dialog of the Open and Save as window.
     pub(crate) dialog_picker: picker::FolderPicker,
     pub(crate) about_open: bool,
+    /// The help window.
+    pub(crate) help: crate::help::Help,
     /// Whether the Settings window is open.
     pub(crate) settings_open: bool,
     /// Whether the Preferences window is open.

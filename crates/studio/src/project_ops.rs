@@ -11,7 +11,12 @@ impl Studio {
 
     /// Starts a new example project that has no folder yet.
     pub fn new_project(&mut self) {
-        let (project, placed) = Project::example(builtin_tools());
+        self.new_project_from_example(0);
+    }
+
+    /// Starts again from the example program with this number (see `Project::example_names`).
+    pub fn new_project_from_example(&mut self, number: usize) {
+        let (project, placed) = Project::example_number(builtin_tools(), number);
         self.behavior
             .graph
             .rebuild(&project, &placed.into_iter().collect());

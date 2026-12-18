@@ -256,3 +256,33 @@ fn a_folder_has_its_own_typed_cells() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn the_help_window_opens_from_the_help_menu_and_shows_the_pages() -> Test {
+    let mut harness = open();
+    harness.get_by_label("Help").click();
+    harness.run();
+    // The menu is open: its first item is Help again.
+    harness
+        .get_all_by_label("Help")
+        .nth(1)
+        .ok_or("no Help item")?
+        .click();
+    harness.run();
+    // The window's page buttons come after the Tools pane's tab.
+    harness
+        .get_all_by_label("Tools")
+        .last()
+        .ok_or("no Tools page")?
+        .click();
+    harness.run();
+    harness.get_by_label_contains("vision.threshold");
+    harness
+        .get_all_by_label("Sheet and formulas")
+        .last()
+        .ok_or("no Sheet page")?
+        .click();
+    harness.run();
+    harness.get_by_label_contains("GETCOUNT(Tool)");
+    Ok(())
+}

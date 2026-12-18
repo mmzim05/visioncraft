@@ -21,6 +21,10 @@ Properties pane (the camera that node names reads them one after the other), the
 shows how long each node took. Click a node to see its parameters; click a tool in the list to add
 it. Regions, points, lines and circles are edited by dragging their handles on the image.
 
+Help > Help opens the built-in help: this guide, a reference of every tool made from the tools
+themselves, and a reference of the sheet's formulas. File > New from example starts from another
+small program: Find a circle, Find a line, Measure brightness or Check the color.
+
 Moving around:
 
 - In the node editor and the image pane the scroll wheel zooms. The middle mouse button pans the

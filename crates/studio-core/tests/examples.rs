@@ -48,3 +48,19 @@ fn the_count_blobs_example_opens_validates_and_matches_the_built_in_one()
     assert_eq!(a, b);
     Ok(())
 }
+
+#[test]
+fn every_example_program_validates_and_has_a_wire_and_a_tag() -> Result<(), Box<dyn Error>> {
+    let names = Project::example_names();
+    assert_eq!(names.len(), 5);
+    for (number, name) in names.iter().enumerate() {
+        let (project, placed) = Project::example_number(tools(), number);
+        assert_eq!(project.job.name, *name);
+        assert_eq!(placed.len(), project.job.graph.nodes.len(), "{name}");
+        assert!(project.job.graph.nodes.len() >= 2, "{name}");
+        assert_eq!(project.job.tags.tags.len(), 1, "{name}");
+        let problems = visioncore::validate(&project.job, &project.tools);
+        assert!(problems.is_empty(), "{name}: {problems:?}");
+    }
+    Ok(())
+}

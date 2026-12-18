@@ -185,6 +185,7 @@ impl Studio {
 
     /// Draws the About window and the problem report window, when they are open.
     pub(crate) fn show_help_windows(&mut self, ctx: &egui::Context) {
+        self.chrome.help.show(ctx, &self.behavior.project.tools);
         if self.chrome.about_open {
             let mut open = true;
             egui::Window::new("About VisionCraft")

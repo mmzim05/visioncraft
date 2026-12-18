@@ -69,7 +69,7 @@ fn the_pixel_tools_run_on_the_gpu_for_every_kind_of_picture() -> Result<(), Box<
     let env = GpuOnly::software()?;
     let mut failures = Vec::new();
     for id in PIXEL_TOOLS {
-        let tool = tools.get(id, 1)?;
+        let tool = tools.latest(id)?;
         let image_ports: Vec<String> = tool
             .descriptor()
             .inputs

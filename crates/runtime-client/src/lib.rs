@@ -657,11 +657,7 @@ impl Client {
     ///
     /// The runtime refuses, or a call fails.
     pub fn upgrade(&self, program: &[u8]) -> Result<(), ClientError> {
-        use sha2::Digest;
-        let sum: String = sha2::Sha256::digest(program)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let sum = updater::verify::sha256_hex(program);
         Self::check(
             self.request(reqwest::Method::POST, "/api/upgrade")
                 .header("x-sha256", sum)

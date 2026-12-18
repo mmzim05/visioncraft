@@ -1237,3 +1237,76 @@ async fn a_renamed_tag_keeps_its_write_permissions_and_device_mappings() -> Test
     assert_eq!(mapped, ["Count"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn two_tags_that_swap_names_swap_their_permissions_and_an_upgrade_needs_a_login() -> TestResult
+{
+    let rig = rig("swap")?;
+    // Nobody is signed in: refused before the body is looked at.
+    let refused = upgrade_call(&rig, "no-such-token", vec![0; 1024], "00").await?;
+    assert_eq!(refused, StatusCode::UNAUTHORIZED);
+    call(
+        &rig,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "plc", "permissions": ["write_tags"] })),
+    )
+    .await?;
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "eye", "permissions": ["write_tags"] })),
+    )
+    .await?;
+    let (mut job, first) = program();
+    let second = Tag {
+        id: TagId::new(),
+        name: "Other".to_owned(),
+        folder: None,
+        data_type: DataType::Scalar(PortType::Integer(IntKind::DInt)),
+        retentive: false,
+        initial: None,
+        comment: String::new(),
+    };
+    let second_id = second.id;
+    job.tags.tags.insert(second.id, second);
+    deploy_job(&rig, &admin, &job).await?;
+    call(
+        &rig,
+        "PUT",
+        "/api/tag-permissions",
+        Some(&admin),
+        Some(json!({ "Squares": ["plc"], "Other": ["eye"] })),
+    )
+    .await?;
+    job.tags.tags.get_mut(&first).ok_or("tag")?.name = "Other".to_owned();
+    job.tags.tags.get_mut(&second_id).ok_or("tag")?.name = "Squares".to_owned();
+    deploy_job(&rig, &admin, &job).await?;
+    let (_, listed) = call(&rig, "GET", "/api/tag-permissions", Some(&admin), None).await?;
+    // The tag that was Squares is now Other and keeps the plc role.
+    assert_eq!(
+        listed["tags"],
+        json!({ "Other": ["plc"], "Squares": ["eye"] })
+    );
+    Ok(())
+}

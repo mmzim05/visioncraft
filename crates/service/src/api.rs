@@ -59,7 +59,14 @@ pub fn router(app: Arc<App>) -> Router {
         )
         .route(
             "/api/upgrade",
-            post(upgrade).layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024)),
+            post(upgrade)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024 * 1024))
+                // Outside the body limit and the extractor: a caller without the permission is
+                // turned away before any of the program is read into memory.
+                .layer(axum::middleware::from_fn_with_state(
+                    Arc::clone(&app),
+                    upgrade_gate,
+                )),
         )
         .route("/api/crashes", get(crashes))
         .route("/api/crashes/acknowledge", post(acknowledge_crashes))
@@ -516,11 +523,13 @@ async fn activate(
             .map_err(RuntimeError::from)?;
         let before = app.runtime.tag_names();
         app.runtime.activate_package(&id)?;
-        follow_renames(app, &before)?;
-        Ok(id)
+        Ok((id, follow_renames(app, &before)))
     })
     .await?;
-    Ok(Json(serde_json::json!({ "active": id.to_string() })))
+    let (id, warnings) = id;
+    Ok(Json(
+        serde_json::json!({ "active": id.to_string(), "warnings": warnings }),
+    ))
 }
 
 async fn packages(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply<serde_json::Value> {
@@ -552,7 +561,8 @@ async fn rollback(
             .map_err(RuntimeError::from)?;
         let before = app.runtime.tag_names();
         app.runtime.activate_package(&id)?;
-        follow_renames(app, &before)?;
+        // A rename that could not be followed is not worth undoing a rollback for.
+        let _ = follow_renames(app, &before);
         Ok(())
     })
     .await?;
@@ -561,23 +571,25 @@ async fn rollback(
 
 /// After a program became active: a tag that has the same id as in the program before but
 /// another path was renamed. The device mappings and the per-tag write permissions of the runtime
-/// are keyed by path, so they follow the rename.
+/// are keyed by path, so they follow the rename. The program is already active by now, so a
+/// failure here is reported as a warning in the answer and does not undo the deploy.
 fn follow_renames(
     app: &App,
     before: &std::collections::BTreeMap<visioncore::TagId, String>,
-) -> Result<(), RuntimeError> {
+) -> Vec<String> {
     let after = app.runtime.tag_names();
-    let renames: std::collections::BTreeMap<String, String> = after
+    let renames: std::collections::BTreeMap<&String, &String> = after
         .iter()
         .filter_map(|(id, new)| {
             before
                 .get(id)
                 .filter(|old| *old != new)
-                .map(|old| (old.clone(), new.clone()))
+                .map(|old| (old, new))
         })
         .collect();
+    let mut warnings = Vec::new();
     if renames.is_empty() {
-        return Ok(());
+        return warnings;
     }
     let mut devices = app.runtime.devices_config();
     let mut changed = false;
@@ -591,28 +603,44 @@ fn follow_renames(
             changed = true;
         }
     }
-    if changed {
-        app.runtime.set_devices(devices)?;
+    if changed && let Err(error) = app.runtime.set_devices(devices) {
+        warnings.push(format!("the device mappings were not renamed: {error}"));
     }
     let mut accounts = app.accounts.lock();
-    let mut roles = accounts.tag_write_roles();
-    let mut moved = false;
-    for (old, new) in &renames {
-        if let Some(allowed) = roles.remove(old) {
-            roles.insert(new.clone(), allowed);
-            moved = true;
+    // Built anew from the old keys, so two tags that swap names do not overwrite each other.
+    let old = accounts.tag_write_roles();
+    if old.keys().any(|path| renames.contains_key(path)) {
+        let moved = old
+            .into_iter()
+            .map(|(path, allowed)| {
+                (
+                    renames.get(&path).map_or(path, |new| (*new).clone()),
+                    allowed,
+                )
+            })
+            .collect();
+        if let Err(error) = accounts.set_tag_write_roles(moved) {
+            warnings.push(format!("the tag permissions were not renamed: {error}"));
         }
     }
-    if moved {
-        // The roles were valid a moment ago, so only the file can fail.
-        let _ = accounts.set_tag_write_roles(roles);
-    }
-    Ok(())
+    warnings
+}
+
+/// Refuses an upgrade from a caller who may not make one, before its body is read.
+async fn upgrade_gate(
+    State(app): State<Arc<App>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<Response, ApiError> {
+    authorize(&app, request.headers(), Permission::UpdateRuntime)?;
+    Ok(next.run(request).await)
 }
 
 /// Replaces the program file with the body. The sha-256 of the body must come in the header
 /// `x-sha256`, the runtime must be deactivated, and the file must look like a program for this
-/// system. The old file is kept whole when anything fails.
+/// system. The old file is kept whole when anything fails. The checksum only catches a damaged
+/// transfer: whoever may upgrade (the `update_runtime` permission) can run any program as the
+/// runtime's user.
 async fn upgrade(
     State(app): State<Arc<App>>,
     headers: HeaderMap,

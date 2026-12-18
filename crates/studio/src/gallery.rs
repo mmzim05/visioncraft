@@ -175,10 +175,14 @@ impl Gallery {
         let Some(dataset) = &mut self.dataset else {
             return;
         };
-        for mask in old {
-            let _ = dataset.remove(mask);
-        }
+        // The new mask goes in first, so a failure keeps the old one. The same picture drawn again
+        // has the id it had, which must not be removed.
         let saved = dataset.add(&png, dataset::Source::Import(name.clone()), "masks", now());
+        if let Ok(new) = &saved {
+            for mask in old.into_iter().filter(|mask| mask != new) {
+                let _ = dataset.remove(mask);
+            }
+        }
         self.messages.push(match saved {
             Ok(_) => format!("Mask of {name} saved in the folder 'masks'."),
             Err(error) => format!("The mask cannot be saved: {error}"),

@@ -5490,6 +5490,7 @@ dependencies = [
  "testserver",
  "thiserror 2.0.21",
  "tool-api",
+ "updater",
  "visioncore",
 ]
 

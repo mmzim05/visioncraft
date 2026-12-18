@@ -6200,6 +6200,7 @@ dependencies = [
 name = "studio"
 version = "0.0.1"
 dependencies = [
+ "annotate",
  "dataset",
  "devices",
  "discovery",

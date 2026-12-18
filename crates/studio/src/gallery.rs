@@ -33,6 +33,18 @@ pub struct Gallery {
     selected: Option<Hash>,
     new_tag: String,
     messages: Vec<String>,
+    /// The picture whose mask is being drawn, and the editor.
+    annotating: Option<(Hash, crate::annotator::Annotator)>,
+}
+
+/// The name a picture and its mask are paired by: the file name it was imported under, or its id
+/// when it came from a camera.
+#[must_use]
+pub fn pair_name(dataset: &Dataset, id: Hash) -> String {
+    match dataset.meta(id).map(|meta| &meta.source) {
+        Some(dataset::Source::Import(name)) => name.clone(),
+        _ => format!("{id:?}"),
+    }
 }
 
 fn now() -> u64 {
@@ -104,6 +116,91 @@ impl Gallery {
         self.thumbs.remove(&id);
         if let Err(error) = dataset.remove(id) {
             self.messages.push(error.to_string());
+        }
+    }
+
+    /// Opens the mask editor on a picture, with the mask it already has in the folder 'masks'.
+    pub fn annotate(&mut self, id: Hash) {
+        let Some(dataset) = &self.dataset else { return };
+        let name = pair_name(dataset, id);
+        let load = |bytes: Vec<u8>| image::load_from_memory(&bytes).ok();
+        let Some(picture) = dataset.bytes(id).ok().and_then(load) else {
+            self.messages
+                .push("That picture cannot be read.".to_owned());
+            return;
+        };
+        let mask = self.masks_named(&name).into_iter().next().and_then(|mask| {
+            dataset
+                .bytes(mask)
+                .ok()
+                .and_then(load)
+                .map(|m| m.to_luma8())
+        });
+        self.annotating = Some((
+            id,
+            crate::annotator::Annotator::new(name, picture.to_rgba8(), mask),
+        ));
+    }
+
+    /// The masks in the folder 'masks' that go with the picture name `name`.
+    fn masks_named(&self, name: &str) -> Vec<Hash> {
+        let Some(dataset) = &self.dataset else {
+            return Vec::new();
+        };
+        dataset
+            .list(&dataset::Filter {
+                folder: Some("masks".to_owned()),
+                ..dataset::Filter::default()
+            })
+            .into_iter()
+            .filter(|mask| pair_name(dataset, *mask) == name)
+            .collect()
+    }
+
+    /// Writes the mask being drawn into the folder 'masks', in place of the one it had.
+    pub fn save_mask(&mut self) {
+        let Some((_, annotator)) = &self.annotating else {
+            return;
+        };
+        let name = annotator.name.clone();
+        let png = match annotator.mask_png() {
+            Ok(png) => png,
+            Err(error) => {
+                self.messages
+                    .push(format!("The mask cannot be saved: {error}"));
+                return;
+            }
+        };
+        let old = self.masks_named(&name);
+        let Some(dataset) = &mut self.dataset else {
+            return;
+        };
+        for mask in old {
+            let _ = dataset.remove(mask);
+        }
+        let saved = dataset.add(&png, dataset::Source::Import(name.clone()), "masks", now());
+        self.messages.push(match saved {
+            Ok(_) => format!("Mask of {name} saved in the folder 'masks'."),
+            Err(error) => format!("The mask cannot be saved: {error}"),
+        });
+    }
+
+    /// The mask window, when a picture is being annotated.
+    fn show_annotator(&mut self, ctx: &egui::Context) {
+        let Some((_, annotator)) = &mut self.annotating else {
+            return;
+        };
+        let mut open = true;
+        let mut save = false;
+        egui::Window::new(format!("Annotate {}", annotator.name))
+            .open(&mut open)
+            .default_size([640.0, 520.0])
+            .show(ctx, |ui| save = annotator.show(ui));
+        if save {
+            self.save_mask();
+        }
+        if !open {
+            self.annotating = None;
         }
     }
 
@@ -220,6 +317,7 @@ impl Gallery {
         }
         ui.separator();
         self.show_selected(ui);
+        self.show_annotator(&ui.ctx().clone());
         for line in self.messages.iter().rev().take(3) {
             ui.weak(line);
         }
@@ -262,6 +360,9 @@ impl Gallery {
                     let _ = dataset.untag(id, tag);
                 }
             }
+            if ui.button("Annotate mask").clicked() {
+                self.annotate(id);
+            }
             if ui.button("Remove picture").clicked() {
                 self.remove_selected();
             }
@@ -281,6 +382,52 @@ mod tests {
         image::GrayImage::from_pixel(20, 10, image::Luma([level]))
             .save(folder.join(name))
             .map_err(std::io::Error::other)
+    }
+
+    #[test]
+    fn a_drawn_mask_is_saved_by_the_name_of_its_picture_and_replaces_the_one_before()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let base = std::env::temp_dir().join(format!("gallery-mask-{}", std::process::id()));
+        let (project, pictures) = (base.join("project"), base.join("pictures"));
+        write_picture(&pictures, "part.png", 100)?;
+        let mut gallery = Gallery::default();
+        gallery.open_for(Some(&project));
+        gallery.import(&pictures);
+        let picture = gallery
+            .dataset()
+            .and_then(|d| d.list(&Filter::default()).first().copied())
+            .ok_or("no picture")?;
+        let masks = |gallery: &Gallery| {
+            gallery.dataset().map_or_else(Vec::new, |d| {
+                d.list(&Filter {
+                    folder: Some("masks".to_owned()),
+                    ..Filter::default()
+                })
+            })
+        };
+        assert!(masks(&gallery).is_empty());
+        for (left, right, expected) in [(2.0, 8.0, 60), (0.0, 20.0, 200)] {
+            gallery.annotate(picture);
+            let (_, editor) = gallery.annotating.as_mut().ok_or("no editor")?;
+            assert_eq!(editor.name, "part.png");
+            editor.tool = crate::annotator::Tool::Box;
+            editor.clear();
+            editor.press((left, 0.0));
+            editor.release((right, 10.0));
+            gallery.save_mask();
+            // One mask, whatever the number of saves, and it is the one just drawn.
+            let saved = masks(&gallery);
+            assert_eq!(saved.len(), 1);
+            let bytes = gallery.dataset().ok_or("no library")?.bytes(saved[0])?;
+            let mask = image::load_from_memory(&bytes)?.to_luma8();
+            assert_eq!(annotate::area(&mask), expected);
+        }
+        // The editor opens on the mask that was saved.
+        gallery.annotate(picture);
+        let (_, editor) = gallery.annotating.as_ref().ok_or("no editor")?;
+        assert_eq!(annotate::area(editor.mask()), 200);
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     }
 
     #[test]

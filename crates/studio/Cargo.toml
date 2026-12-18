@@ -26,6 +26,7 @@ egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
 visioncraft-mcp = { path = "../mcp" }
 dataset = { path = "../dataset" }
+annotate = { path = "../annotate" }
 edge-classify = { path = "../edge-classify" }
 edge-segment = { path = "../edge-segment" }
 tool-segment = { path = "../../tools/segment" }

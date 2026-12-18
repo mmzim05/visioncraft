@@ -64,7 +64,7 @@ pub fn fill_polygon(mask: &mut GrayImage, points: &[Point], on: bool) {
             }
         }
         crossings.sort_by(f32::total_cmp);
-        for pair in crossings.chunks_exact(2) {
+        for pair in crossings.windows(2).step_by(2) {
             let first = (pair[0] - 0.5).ceil() as i64;
             let last = (pair[1] - 0.5).floor() as i64;
             for x in first..=last {

@@ -72,10 +72,7 @@ pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<String, 
             ..dataset::Filter::default()
         })
     };
-    let name_of = |id: package::Hash| match library.meta(id).map(|meta| &meta.source) {
-        Some(dataset::Source::Import(name)) => Some(name.clone()),
-        _ => None,
-    };
+    let name_of = |id: package::Hash| Some(crate::gallery::pair_name(library, id));
     let masks: std::collections::BTreeMap<String, package::Hash> = in_folder("masks")
         .into_iter()
         .filter_map(|id| name_of(id).map(|name| (name, id)))

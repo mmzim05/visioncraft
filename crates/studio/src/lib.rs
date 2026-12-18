@@ -6,6 +6,7 @@
 
 mod accounts_pane;
 mod agent;
+mod annotator;
 mod builtin_themes;
 mod chrome;
 mod controls;

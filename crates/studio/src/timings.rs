@@ -1,4 +1,6 @@
-//! How each node did in the last scans: status, time, and a rolling average and maximum.
+//! How each node did in the last scans: status, time, and a rolling average and maximum. The scan
+//! as a whole also has a time study: smallest, average, largest, 95th and 99th percentile, jitter
+//! and how many scans passed a cycle budget.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -15,9 +17,61 @@ fn milliseconds(duration: std::time::Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+/// What the recent scan times add up to, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Study {
+    /// How many scans it covers.
+    pub scans: usize,
+    /// The shortest scan.
+    pub min: f64,
+    /// The mean.
+    pub mean: f64,
+    /// The longest scan.
+    pub max: f64,
+    /// 95 % of the scans took this long or less (nearest rank).
+    pub p95: f64,
+    /// 99 % of the scans took this long or less (nearest rank).
+    pub p99: f64,
+    /// The standard deviation of the scan time: how much it wanders.
+    pub jitter: f64,
+    /// How many scans took longer than the budget, when there is one.
+    pub over_budget: Option<usize>,
+}
+
+/// The value that `fraction` of the sorted values are at or below (nearest rank).
+fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    let rank = (fraction * sorted.len() as f64).ceil().max(1.0) as usize;
+    sorted[rank.min(sorted.len()) - 1]
+}
+
+/// The study of some scan times, or `None` without any. A `budget` of 0 or less means none.
+#[must_use]
+pub fn study(times: &[f64], budget: f64) -> Option<Study> {
+    if times.is_empty() {
+        return None;
+    }
+    let mut sorted = times.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let mean = sorted.iter().sum::<f64>() / sorted.len() as f64;
+    let variance =
+        sorted.iter().map(|time| (time - mean).powi(2)).sum::<f64>() / sorted.len() as f64;
+    Some(Study {
+        scans: sorted.len(),
+        min: sorted[0],
+        mean,
+        max: sorted[sorted.len() - 1],
+        p95: percentile(&sorted, 0.95),
+        p99: percentile(&sorted, 0.99),
+        jitter: variance.sqrt(),
+        over_budget: (budget > 0.0).then(|| sorted.iter().filter(|time| **time > budget).count()),
+    })
+}
+
 /// The times of recent scans, per node and for the scan as a whole.
 #[derive(Default)]
 pub struct Timings {
+    /// The cycle budget in milliseconds that scans are counted against, 0 for none.
+    pub budget_ms: f64,
     last: BTreeMap<NodePath, NodeTiming>,
     node_ms: BTreeMap<NodePath, VecDeque<f64>>,
     scan_ms: VecDeque<f64>,
@@ -124,6 +178,13 @@ impl Timings {
         self.last.get(&path)
     }
 
+    /// The time study of the recent scans.
+    #[must_use]
+    pub fn study(&self) -> Option<Study> {
+        let times: Vec<f64> = self.scan_ms.iter().copied().collect();
+        study(&times, self.budget_ms)
+    }
+
     /// The average scan time in milliseconds over the recent scans.
     #[must_use]
     pub fn scan_average_ms(&self) -> f64 {
@@ -131,7 +192,7 @@ impl Timings {
     }
 
     /// Draws the table: one row per node, and the scan totals above it.
-    pub fn show(&self, ui: &mut Ui, names: &BTreeMap<NodeId, String>, palette: &Palette) {
+    pub fn show(&mut self, ui: &mut Ui, names: &BTreeMap<NodeId, String>, palette: &Palette) {
         if self.scan_ms.is_empty() {
             ui.colored_label(palette.muted, "Nothing has run yet.");
             return;
@@ -144,6 +205,32 @@ impl Timings {
             maximum(&self.scan_ms),
             self.scan_ms.len()
         ));
+        if let Some(study) = self.study() {
+            ui.label(format!(
+                "Time study: {:.1} to {:.1} ms, 95 % within {:.1} ms, 99 % within {:.1} ms, \
+                 jitter {:.2} ms",
+                study.min, study.max, study.p95, study.p99, study.jitter
+            ));
+        }
+        ui.horizontal(|ui| {
+            ui.label("Cycle budget (ms, 0 for none)");
+            ui.add(
+                egui::DragValue::new(&mut self.budget_ms)
+                    .range(0.0..=100_000.0)
+                    .speed(0.5),
+            );
+            if let Some(over) = self.study().and_then(|study| study.over_budget) {
+                let color = if over == 0 {
+                    palette.muted
+                } else {
+                    Color32::LIGHT_RED
+                };
+                ui.colored_label(
+                    color,
+                    format!("{over} of the last {} scans were over", self.scan_ms.len()),
+                );
+            }
+        });
         ui.separator();
         egui::ScrollArea::both().show(ui, |ui| {
             egui::Grid::new("timings")

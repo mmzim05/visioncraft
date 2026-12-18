@@ -50,7 +50,7 @@ pub use sheet_editor::{SheetAction, SheetEditor};
 pub use studio_core::{EditError, FileError, Project, ToolSocket, type_name_in};
 pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_theme_dirs};
-pub use timings::Timings;
+pub use timings::{Study, Timings, study};
 pub use update::{Fetch, curl_latest};
 pub use workspace::Workspaces;
 

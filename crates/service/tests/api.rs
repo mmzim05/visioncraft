@@ -1138,3 +1138,102 @@ async fn a_new_runtime_program_replaces_the_file_only_when_it_is_allowed_and_che
     tokio::time::timeout(std::time::Duration::from_secs(1), rig.app.upgraded()).await?;
     Ok(())
 }
+
+/// Deploys `job` the way the studio does: plan, upload what is missing, activate.
+async fn deploy_job(rig: &Rig, admin: &str, job: &Job) -> TestResult {
+    let (manifest, objects) = package(job)?;
+    let manifest_json = serde_json::to_value(&manifest)?;
+    let (_, plan) = call(
+        rig,
+        "POST",
+        "/api/deploy/plan",
+        Some(admin),
+        Some(manifest_json.clone()),
+    )
+    .await?;
+    for hash in plan["missing"].as_array().ok_or("missing")? {
+        let hash = hash.as_str().ok_or("hash")?;
+        let bytes = objects.get(&hash.parse()?).ok_or("object")?.clone();
+        assert_eq!(
+            upload(rig, admin, hash, bytes).await?,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let (status, answer) = call(
+        rig,
+        "POST",
+        "/api/deploy/activate",
+        Some(admin),
+        Some(json!({ "manifest": manifest_json })),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_renamed_tag_keeps_its_write_permissions_and_device_mappings() -> TestResult {
+    let rig = rig("rename")?;
+    call(
+        &rig,
+        "POST",
+        "/api/setup",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let (_, login) = call(
+        &rig,
+        "POST",
+        "/api/login",
+        None,
+        Some(json!({ "name": "admin", "password": "correct horse" })),
+    )
+    .await?;
+    let admin = login["token"].as_str().ok_or("token")?.to_owned();
+    call(
+        &rig,
+        "POST",
+        "/api/roles",
+        Some(&admin),
+        Some(json!({ "name": "plc", "permissions": ["write_tags"] })),
+    )
+    .await?;
+    let (mut job, tag) = program();
+    deploy_job(&rig, &admin, &job).await?;
+    call(
+        &rig,
+        "PUT",
+        "/api/tag-permissions",
+        Some(&admin),
+        Some(json!({ "Squares": ["plc"] })),
+    )
+    .await?;
+    let mut devices = rig.app.runtime().devices_config();
+    devices.protocols.push(devices::ProtocolConfig {
+        driver: "ghost".to_owned(),
+        version: 1,
+        config: Params::new(),
+        mappings: vec![driver_api::Mapping {
+            tag: "Squares".to_owned(),
+            address: Params::new(),
+            writable: false,
+        }],
+    });
+    rig.app.runtime().set_devices(devices)?;
+    // The program is deployed again with the same tag under another name.
+    job.tags.tags.get_mut(&tag).ok_or("tag")?.name = "Count".to_owned();
+    deploy_job(&rig, &admin, &job).await?;
+    let (_, listed) = call(&rig, "GET", "/api/tag-permissions", Some(&admin), None).await?;
+    assert_eq!(listed["tags"], json!({ "Count": ["plc"] }));
+    let mapped: Vec<String> = rig
+        .app
+        .runtime()
+        .devices_config()
+        .protocols
+        .iter()
+        .flat_map(|p| p.mappings.iter().map(|m| m.tag.clone()))
+        .collect();
+    assert_eq!(mapped, ["Count"]);
+    Ok(())
+}

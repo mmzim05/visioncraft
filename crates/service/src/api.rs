@@ -514,7 +514,9 @@ async fn activate(
             .store()
             .put_manifest(&body.manifest)
             .map_err(RuntimeError::from)?;
+        let before = app.runtime.tag_names();
         app.runtime.activate_package(&id)?;
+        follow_renames(app, &before)?;
         Ok(id)
     })
     .await?;
@@ -548,11 +550,64 @@ async fn rollback(
             .store()
             .rollback(&id)
             .map_err(RuntimeError::from)?;
+        let before = app.runtime.tag_names();
         app.runtime.activate_package(&id)?;
+        follow_renames(app, &before)?;
         Ok(())
     })
     .await?;
     Ok(Json(serde_json::json!({ "active": id.to_string() })))
+}
+
+/// After a program became active: a tag that has the same id as in the program before but
+/// another path was renamed. The device mappings and the per-tag write permissions of the runtime
+/// are keyed by path, so they follow the rename.
+fn follow_renames(
+    app: &App,
+    before: &std::collections::BTreeMap<visioncore::TagId, String>,
+) -> Result<(), RuntimeError> {
+    let after = app.runtime.tag_names();
+    let renames: std::collections::BTreeMap<String, String> = after
+        .iter()
+        .filter_map(|(id, new)| {
+            before
+                .get(id)
+                .filter(|old| *old != new)
+                .map(|old| (old.clone(), new.clone()))
+        })
+        .collect();
+    if renames.is_empty() {
+        return Ok(());
+    }
+    let mut devices = app.runtime.devices_config();
+    let mut changed = false;
+    for mapping in devices
+        .protocols
+        .iter_mut()
+        .flat_map(|protocol| protocol.mappings.iter_mut())
+    {
+        if let Some(new) = renames.get(&mapping.tag) {
+            mapping.tag.clone_from(new);
+            changed = true;
+        }
+    }
+    if changed {
+        app.runtime.set_devices(devices)?;
+    }
+    let mut accounts = app.accounts.lock();
+    let mut roles = accounts.tag_write_roles();
+    let mut moved = false;
+    for (old, new) in &renames {
+        if let Some(allowed) = roles.remove(old) {
+            roles.insert(new.clone(), allowed);
+            moved = true;
+        }
+    }
+    if moved {
+        // The roles were valid a moment ago, so only the file can fail.
+        let _ = accounts.set_tag_write_roles(roles);
+    }
+    Ok(())
 }
 
 /// Replaces the program file with the body. The sha-256 of the body must come in the header

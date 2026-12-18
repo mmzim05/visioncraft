@@ -11,7 +11,7 @@ struct Example {
     result: (&'static str, &'static str, PortType),
 }
 
-const EXAMPLES: [Example; 5] = [
+const EXAMPLES: [Example; 9] = [
     Example {
         name: "Count blobs",
         tools: &["vision.acquire", "vision.threshold", "vision.blob"],
@@ -36,6 +36,26 @@ const EXAMPLES: [Example; 5] = [
         name: "Check the color",
         tools: &["vision.acquire", "vision.color-match"],
         result: ("match", "Color matches", PortType::Bool),
+    },
+    Example {
+        name: "Read a barcode",
+        tools: &["vision.acquire", "vision.id"],
+        result: ("found", "Code found", PortType::Bool),
+    },
+    Example {
+        name: "Read a printed line",
+        tools: &["vision.acquire", "vision.ocr-classic"],
+        result: ("found", "Text found", PortType::Bool),
+    },
+    Example {
+        name: "Find flaws",
+        tools: &["vision.acquire", "vision.flaw-detection"],
+        result: ("count", "Flaw count", PortType::Integer(IntKind::DInt)),
+    },
+    Example {
+        name: "Count edges along a line",
+        tools: &["vision.acquire", "vision.caliper"],
+        result: ("count", "Edge count", PortType::Integer(IntKind::DInt)),
     },
 ];
 

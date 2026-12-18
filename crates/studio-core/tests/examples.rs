@@ -52,7 +52,7 @@ fn the_count_blobs_example_opens_validates_and_matches_the_built_in_one()
 #[test]
 fn every_example_program_validates_and_has_a_wire_and_a_tag() -> Result<(), Box<dyn Error>> {
     let names = Project::example_names();
-    assert_eq!(names.len(), 5);
+    assert_eq!(names.len(), 9);
     for (number, name) in names.iter().enumerate() {
         let (project, placed) = Project::example_number(tools(), number);
         assert_eq!(project.job.name, *name);

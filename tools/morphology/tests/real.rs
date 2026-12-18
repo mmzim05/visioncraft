@@ -7,7 +7,10 @@ use tool_morphology::tool;
 use vision_gpu::GpuOnly;
 
 /// The photograph cut into black and white at mid-grey: morphology works on binary images.
-fn photo() -> Result<(u32, u32, Vec<u8>, Values), Box<dyn Error>> {
+/// The picture size, its pixels and the tool's input.
+type Photo = (u32, u32, Vec<u8>, Values);
+
+fn photo() -> Result<Photo, Box<dyn Error>> {
     let (width, height, gray) = testkit::real_gray("coins.jpg", 320);
     let pixels: Vec<u8> = gray
         .iter()

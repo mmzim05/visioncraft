@@ -2,11 +2,14 @@
 
 use std::error::Error;
 
-use tool_api::{Image, Layout, ParamValue, Params, Value, Values, execute_in};
+use tool_api::{Image, Layout, Params, Value, Values, execute_in};
 use tool_equalize::tool;
 use vision_gpu::GpuOnly;
 
-fn photo() -> Result<(u32, u32, Vec<u8>, Values), Box<dyn Error>> {
+/// The picture size, its pixels and the tool's input.
+type Photo = (u32, u32, Vec<u8>, Values);
+
+fn photo() -> Result<Photo, Box<dyn Error>> {
     let (width, height, pixels) = testkit::real_gray("coins.jpg", 320);
     let inputs = Values::new().with(
         "image",

@@ -213,12 +213,13 @@ impl Timings {
             ));
         }
         ui.horizontal(|ui| {
-            ui.label("Cycle budget (ms, 0 for none)");
+            let label = ui.label("Cycle budget (ms, 0 for none)");
             ui.add(
                 egui::DragValue::new(&mut self.budget_ms)
                     .range(0.0..=100_000.0)
                     .speed(0.5),
-            );
+            )
+            .labelled_by(label.id);
             if let Some(over) = self.study().and_then(|study| study.over_budget) {
                 let color = if over == 0 {
                     palette.muted

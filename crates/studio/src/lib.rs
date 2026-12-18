@@ -131,8 +131,18 @@ impl Studio {
     /// Starts with the example program (grab, threshold, count blobs) in place of an empty
     /// project, to try the studio or to test it.
     #[must_use]
-    pub fn with_example(mut self) -> Self {
+    pub fn with_example(self) -> Self {
         let (project, placed) = Project::example(builtin_tools());
+        self.with_project(project, placed)
+    }
+
+    /// Starts with `project`, its nodes at the given places, in place of an empty project.
+    #[must_use]
+    pub fn with_project(
+        mut self,
+        project: Project,
+        placed: Vec<(visioncore::NodeId, visioncore::NodePosition)>,
+    ) -> Self {
         self.history = studio_core::history::History::new(&Step::of(&project));
         self.behavior
             .graph

@@ -1343,7 +1343,7 @@ mod training_tests {
                 line.put_pixel(x, y, image::Luma([0]));
             }
             for x in 30..42 {
-                if y < 10 || y >= 20 || x < 32 || x >= 40 {
+                if !(10..20).contains(&y) || !(32..40).contains(&x) {
                     line.put_pixel(x, y, image::Luma([0]));
                 }
             }

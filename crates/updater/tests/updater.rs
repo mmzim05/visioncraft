@@ -169,3 +169,64 @@ fn managed_by_ignores_empty_values() {
         Some("artcraft".to_owned())
     );
 }
+
+#[test]
+fn a_download_is_installed_only_when_the_signed_list_names_its_hash() -> TestResult {
+    use updater::install::{check_download_with, replace_program};
+    let key = test_key()?;
+    let sums = text("SHA256SUMS.txt")?;
+    let signature = text("SHA256SUMS.txt.minisig")?;
+    let artifact = std::fs::read(fixture("artifact.txt"))?;
+    check_download_with(&[&key], &sums, &signature, "artifact.txt", &artifact)?;
+    // A changed file, a name the list lacks, and a list that is not the signed one are refused.
+    assert!(check_download_with(&[&key], &sums, &signature, "artifact.txt", b"tampered").is_err());
+    assert!(check_download_with(&[&key], &sums, &signature, "other", &artifact).is_err());
+    let forged = sums.replace("artifact.txt", "other");
+    assert!(check_download_with(&[&key], &forged, &signature, "other", &artifact).is_err());
+    // The built-in keys did not sign the test list.
+    assert!(
+        updater::install::check_download(&sums, &signature, "artifact.txt", &artifact).is_err()
+    );
+
+    let folder = std::env::temp_dir().join(format!("updater-install-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let program = folder.join("studio");
+    std::fs::write(&program, b"old program")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o751))?;
+    }
+    replace_program(&program, b"new program")?;
+    assert_eq!(std::fs::read(&program)?, b"new program");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&program)?.permissions().mode() & 0o777,
+            0o751
+        );
+    }
+    assert!(
+        !folder.join("studio.new").exists(),
+        "no half-written file is left"
+    );
+    // A folder that cannot be written leaves the old program and says why.
+    let missing = folder.join("nowhere").join("studio");
+    assert!(replace_program(&missing, b"x").is_err());
+    std::fs::remove_dir_all(&folder)?;
+    Ok(())
+}
+
+#[test]
+fn the_release_file_of_a_program_is_named_by_system_and_processor() {
+    use updater::install::asset_name;
+    assert_eq!(
+        asset_name("visioncraft-studio", "linux", "x86_64"),
+        "visioncraft-studio-linux-x86_64"
+    );
+    assert_eq!(
+        asset_name("visioncraft-runtime", "windows", "aarch64"),
+        "visioncraft-runtime-windows-aarch64.exe"
+    );
+}

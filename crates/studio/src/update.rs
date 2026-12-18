@@ -3,7 +3,9 @@
 //!
 //! The request goes through `curl`, so the studio carries no HTTP or TLS code for this, and it is
 //! the only thing sent: no identifiers and no usage data. A failed check stays silent and tries
-//! again later. The studio does not replace itself yet: the card points to the release page.
+//! again later. "Install now" downloads the studio of this machine from the release, checks the signed
+//! checksum list and the file's hash (`updater::install`), and replaces the running program file.
+//! The new version runs at the next start.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -26,6 +28,88 @@ const DAY: u64 = 24 * 60 * 60;
 
 /// An hour: how long a failed automatic check waits before it asks again.
 const RETRY: u64 = 60 * 60;
+
+/// Downloads a file by its address.
+pub type Download = fn(&str) -> Result<Vec<u8>, String>;
+
+/// Downloads a release file with `curl`, from this repository only.
+///
+/// # Errors
+///
+/// The address is not under this repository, `curl` is missing, or the download fails.
+pub fn curl_download(url: &str) -> Result<Vec<u8>, String> {
+    if !updater::release::is_trusted_url(url) {
+        return Err(format!("{url} is not under the VisionCraft repository"));
+    }
+    let output = Command::new("curl")
+        .args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-time",
+            "600",
+            "--header",
+            "User-Agent: visioncraft-studio",
+            url,
+        ])
+        .output()
+        .map_err(|error| format!("cannot run curl: {error}"))?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+}
+
+/// Installs a release: downloads the signed checksum list and the studio for this machine,
+/// checks them against `keys`, and replaces the program file `target`.
+///
+/// # Errors
+///
+/// The release has no file for this machine, a download fails, a check fails, or the program
+/// file cannot be replaced. The old program is then still in place.
+pub fn install_release(
+    release: &Release,
+    download: Download,
+    keys: &[&str],
+    target: &std::path::Path,
+) -> Result<(), String> {
+    install_file(
+        release,
+        &updater::install::studio_asset_name(),
+        download,
+        keys,
+        target,
+    )
+}
+
+/// [`install_release`] for the release file called `name`.
+fn install_file(
+    release: &Release,
+    name: &str,
+    download: Download,
+    keys: &[&str],
+    target: &std::path::Path,
+) -> Result<(), String> {
+    let find = |wanted: &str| {
+        release
+            .asset(wanted)
+            .ok_or_else(|| format!("release {} has no file {wanted}", release.tag))
+    };
+    let (program, sums, signature) = (
+        find(name)?,
+        find(updater::release::SUMS_NAME)?,
+        find(updater::release::SIGNATURE_NAME)?,
+    );
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).map_err(|_| "not text".to_owned());
+    let sums = text(download(&sums.url)?)?;
+    let signature = text(download(&signature.url)?)?;
+    let bytes = download(&program.url)?;
+    updater::install::check_download_with(keys, &sums, &signature, name, &bytes)
+        .map_err(|error| error.to_string())?;
+    updater::install::replace_program(target, &bytes).map_err(|error| error.to_string())
+}
 
 /// Fetches the text of the `releases/latest` answer.
 pub type Fetch = fn() -> Result<String, String>;
@@ -118,6 +202,14 @@ pub struct Updater {
     release: Option<Release>,
     outcome: Outcome,
     task: Option<Receiver<Result<String, String>>>,
+    /// How files are downloaded, the keys they must be signed with, and the program file to
+    /// replace (this program, unless a test says otherwise).
+    download: Download,
+    keys: &'static [&'static str],
+    target: Option<PathBuf>,
+    /// The install under way, and how the last one ended.
+    installing: Option<Receiver<Result<(), String>>>,
+    installed: Option<Result<String, String>>,
     /// The check the user asked for: its answer is always shown.
     asked: bool,
     retry_at: u64,
@@ -165,6 +257,11 @@ impl Updater {
             release,
             outcome: Outcome::Nothing,
             task: None,
+            download: curl_download,
+            keys: &updater::keys::TRUSTED,
+            target: std::env::current_exe().ok(),
+            installing: None,
+            installed: None,
             asked: false,
             retry_at: 0,
             window: false,
@@ -258,8 +355,40 @@ impl Updater {
         self.asked = false;
     }
 
+    /// Starts installing the offered release.
+    fn install(&mut self, ctx: &egui::Context) {
+        let (Some(release), Some(target)) = (self.available().cloned(), self.target.clone()) else {
+            return;
+        };
+        if self.installing.is_some() {
+            return;
+        }
+        let (send, receive) = mpsc::channel();
+        let (download, keys, ctx) = (self.download, self.keys, ctx.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(install_release(&release, download, keys, &target));
+            ctx.request_repaint();
+        });
+        self.installed = None;
+        self.installing = Some(receive);
+    }
+
     /// Collects an answer that came in, and starts the daily check when it is due.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        if let Some(receive) = &self.installing {
+            let version = self.available().map(|release| release.version.to_string());
+            match receive.try_recv() {
+                Ok(answer) => {
+                    self.installing = None;
+                    self.installed = Some(answer.map(|()| version.unwrap_or_default()));
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.installing = None;
+                    self.installed = Some(Err("the install stopped".to_owned()));
+                }
+            }
+        }
         if let Some(receive) = &self.task {
             match receive.try_recv() {
                 Ok(answer) => {
@@ -306,6 +435,7 @@ impl Updater {
         let mut open = true;
         let mut skip = false;
         let mut check = false;
+        let mut install = false;
         let mut automatic = self.saved.automatic;
         egui::Window::new("Update")
             .open(&mut open)
@@ -313,7 +443,7 @@ impl Updater {
             .resizable(true)
             .default_width(420.0)
             .show(ctx, |ui| {
-                self.card(ui, &mut skip, &mut check);
+                self.card(ui, &mut skip, &mut check, &mut install);
                 ui.separator();
                 ui.checkbox(&mut automatic, "Check for updates automatically");
             });
@@ -328,12 +458,15 @@ impl Updater {
         if check {
             self.check_now(ctx);
         }
+        if install {
+            self.install(ctx);
+        }
         if !open || skip {
             self.window = false;
         }
     }
 
-    fn card(&self, ui: &mut egui::Ui, skip: &mut bool, check: &mut bool) {
+    fn card(&self, ui: &mut egui::Ui, skip: &mut bool, check: &mut bool, install: &mut bool) {
         ui.label(format!("This is VisionCraft {}.", self.current));
         if self.task.is_some() {
             ui.horizontal(|ui| {
@@ -355,10 +488,32 @@ impl Updater {
                     ));
                 }
                 None => {
-                    ui.label(
-                        "Download it from the release page. \
-                         The studio does not replace itself yet.",
-                    );
+                    match &self.installed {
+                        Some(Ok(version)) => {
+                            ui.label(format!(
+                                "Version {version} is installed. Close the studio and start it \
+                                 again to use it."
+                            ));
+                        }
+                        Some(Err(reason)) => {
+                            ui.colored_label(
+                                egui::Color32::LIGHT_RED,
+                                format!("Could not install: {reason}"),
+                            );
+                        }
+                        None => {}
+                    }
+                    if self.installing.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label("Downloading and checking the new version...");
+                        });
+                    } else if !matches!(self.installed, Some(Ok(_)))
+                        && self.target.is_some()
+                        && ui.button("Install now").clicked()
+                    {
+                        *install = true;
+                    }
                     ui.hyperlink_to("Release page", format!("{RELEASE_PAGE}{}", release.tag));
                 }
             }
@@ -420,9 +575,109 @@ impl crate::Studio {
         self
     }
 
+    /// Makes "Install now" download with `download`, trust only `keys`, and replace `target`
+    /// instead of this program. For tests.
+    #[must_use]
+    pub fn with_update_install(
+        mut self,
+        download: Download,
+        keys: &'static [&'static str],
+        target: PathBuf,
+    ) -> Self {
+        if let Some(updater) = &mut self.updater {
+            updater.download = download;
+            updater.keys = keys;
+            updater.target = Some(target);
+        }
+        self
+    }
+
     /// Whether the card with the news of a newer version is open.
     #[must_use]
     pub fn update_card_open(&self) -> bool {
         self.updater.as_ref().is_some_and(Updater::card_open)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SUMS: &str = include_str!("../../updater/tests/fixtures/SHA256SUMS.txt");
+    const SIGNATURE: &str = include_str!("../../updater/tests/fixtures/SHA256SUMS.txt.minisig");
+    const KEY_FILE: &str = include_str!("../../updater/tests/fixtures/test.pub");
+    const ARTIFACT: &[u8] = include_bytes!("../../updater/tests/fixtures/artifact.txt");
+
+    fn release() -> Result<Release, UpdateError> {
+        let base = "https://github.com/mmzim05/visioncraft/releases/download/v9.0.0";
+        let asset = |name: &str| {
+            format!(r#"{{"name":"{name}","browser_download_url":"{base}/{name}","size":1}}"#)
+        };
+        parse_latest(&format!(
+            r#"{{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{},{},{}]}}"#,
+            asset("artifact.txt"),
+            asset("SHA256SUMS.txt"),
+            asset("SHA256SUMS.txt.minisig")
+        ))
+    }
+
+    fn files(url: &str) -> Result<Vec<u8>, String> {
+        let name = url.rsplit('/').next().unwrap_or("");
+        match name {
+            "artifact.txt" => Ok(ARTIFACT.to_vec()),
+            "SHA256SUMS.txt" => Ok(SUMS.as_bytes().to_vec()),
+            "SHA256SUMS.txt.minisig" => Ok(SIGNATURE.as_bytes().to_vec()),
+            _ => Err(format!("no {name}")),
+        }
+    }
+
+    fn tampered(url: &str) -> Result<Vec<u8>, String> {
+        let mut bytes = files(url)?;
+        if url.ends_with("artifact.txt") {
+            bytes.push(b'!');
+        }
+        Ok(bytes)
+    }
+
+    fn key() -> String {
+        KEY_FILE.lines().nth(1).unwrap_or("").trim().to_owned()
+    }
+
+    #[test]
+    fn a_signed_release_replaces_the_program_and_a_tampered_one_changes_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let release = release()?;
+        let folder = std::env::temp_dir().join(format!("studio-install-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let target = folder.join("studio");
+        std::fs::write(&target, b"old")?;
+        let key = key();
+        let keys = [key.as_str()];
+        let refused = install_file(&release, "artifact.txt", tampered, &keys, &target);
+        assert!(refused.is_err_and(|reason| reason.contains("checksum mismatch")));
+        assert_eq!(std::fs::read(&target)?, b"old");
+        // Only the built-in keys are trusted by default, and they did not sign the test list.
+        let untrusted = install_file(
+            &release,
+            "artifact.txt",
+            files,
+            &updater::keys::TRUSTED,
+            &target,
+        );
+        assert!(untrusted.is_err_and(|reason| reason.contains("trusted key")));
+        assert_eq!(std::fs::read(&target)?, b"old");
+        // A release without this machine's file says so.
+        let missing = install_release(&release, files, &keys, &target);
+        assert!(missing.is_err_and(|reason| reason.contains("has no file visioncraft-studio-")));
+        install_file(&release, "artifact.txt", files, &keys, &target)?;
+        assert_eq!(std::fs::read(&target)?, ARTIFACT);
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn only_addresses_in_this_repository_are_downloaded() {
+        let refused = curl_download("https://example.com/visioncraft-studio");
+        assert!(refused.is_err_and(|reason| reason.contains("not under")));
     }
 }

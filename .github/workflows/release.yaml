@@ -36,12 +36,17 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
             exit 1
           fi
+      - uses: dtolnay/rust-toolchain@stable
       - name: Install minisign
         run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Build release files
         run: |
           mkdir dist
-          # Program builds are added here when the studio and runtime exist (#15, #12).
+          # The studio and runtime of this machine, named as `updater::install::asset_name` says,
+          # which is the name the studio's "Install now" looks for.
+          cargo build --release -p studio -p visioncraft-runtime
+          cp target/release/visioncraft-studio dist/visioncraft-studio-linux-x86_64
+          cp target/release/visioncraft-runtime dist/visioncraft-runtime-linux-x86_64
           git archive --format=tar.gz --prefix="visioncraft-${GITHUB_REF_NAME}/" \
             -o "dist/visioncraft-${GITHUB_REF_NAME}-source.tar.gz" HEAD
       - name: Sign

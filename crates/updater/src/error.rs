@@ -33,4 +33,12 @@ pub enum UpdateError {
     /// A release URL is not under this repository.
     #[error("untrusted release URL {0}")]
     Url(String),
+    /// The program file could not be replaced.
+    #[error("cannot replace {path}: {reason}")]
+    Replace {
+        /// The file that should have been replaced.
+        path: String,
+        /// What the system said.
+        reason: String,
+    },
 }

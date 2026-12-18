@@ -3,10 +3,14 @@
 use serde_json::{Value, json};
 use visioncraft_mcp::{Mode, Server};
 
-fn server(audit: Option<std::path::PathBuf>) -> Server {
+fn tools() -> tool_api::Registry {
     let mut tools = tool_api::Registry::new();
     let _ = visiontools::register_all(&mut tools);
-    Server::new(tools, Mode::Edit, "test-token", audit)
+    tools
+}
+
+fn server(audit: Option<std::path::PathBuf>) -> Server {
+    Server::new(tools(), Mode::Edit, "test-token", audit)
 }
 
 /// Calls an operation and gives the structured result, or the refusal text.
@@ -326,5 +330,78 @@ fn an_agent_runs_its_program_on_test_pictures_and_reads_the_results_and_the_imag
     let decoded = image::load_from_memory(&bytes)?;
     assert_eq!((decoded.width(), decoded.height()), (40, 30));
     std::fs::remove_dir_all(&pictures)?;
+    Ok(())
+}
+
+#[test]
+fn a_read_only_token_cannot_change_anything_and_diff_shows_a_changeset()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut reader = Server::new(tools(), Mode::Read, "viewer", None);
+    assert!(call(&mut reader, "get_program", json!({})).is_ok());
+    let refused = call(
+        &mut reader,
+        "add_tool",
+        json!({"tool_id": "vision.acquire"}),
+    );
+    assert!(refused.is_err_and(|message| message.contains("viewer") && message.contains("Edit")));
+
+    let mut server = server(None);
+    let clean = call(&mut server, "diff", json!({}))?;
+    assert_eq!(clean["unchanged"], json!(true));
+    let node = call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.threshold"}),
+    )?["node"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let diff = call(&mut server, "diff", json!({}))?;
+    assert_eq!(diff["unchanged"], json!(false));
+    assert_eq!(diff["added"][0]["id"], json!(node));
+    call(
+        &mut server,
+        "set_param",
+        json!({"node": node, "param": "level", "value": 9}),
+    )?;
+    let folder = std::env::temp_dir().join(format!("mcp-diff-{}", std::process::id()));
+    call(
+        &mut server,
+        "save_project",
+        json!({"folder": folder.display().to_string()}),
+    )?;
+    assert_eq!(
+        call(&mut server, "diff", json!({}))?["unchanged"],
+        json!(true)
+    );
+    call(
+        &mut server,
+        "set_param",
+        json!({"node": node, "param": "level", "value": 10}),
+    )?;
+    let diff = call(&mut server, "diff", json!({}))?;
+    assert_eq!(diff["changed"][0]["id"], json!(node));
+    assert_eq!(diff["added"], json!([]));
+    call(&mut server, "remove_node", json!({"node": node}))?;
+    assert_eq!(
+        call(&mut server, "diff", json!({}))?["removed"][0]["id"],
+        json!(node)
+    );
+
+    // Writing a tag needs the highest mode, and a tag that does not exist is named in the error.
+    let refused = call(
+        &mut server,
+        "set_tag",
+        json!({"tag": "x", "value": {"Bool": true}}),
+    );
+    assert!(refused.is_err_and(|message| message.contains("Auto")));
+    let mut auto = Server::new(tools(), Mode::Auto, "robot", None);
+    let missing = call(
+        &mut auto,
+        "set_tag",
+        json!({"tag": "x", "value": {"Bool": true}}),
+    );
+    assert!(missing.is_err_and(|message| message.contains("no tag named 'x'")));
+    std::fs::remove_dir_all(&folder).ok();
     Ok(())
 }

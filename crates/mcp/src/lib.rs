@@ -25,9 +25,11 @@ use visioncore::{CellPos, Job, NodeId, NodePosition, Sheet};
 /// How much the agent may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
+    /// The agent only reads: the program, the sheet, the last image and the diff.
+    Read,
     /// The agent edits the project freely.
     Edit,
-    /// The agent does everything its token's role allows.
+    /// The agent also writes tag values of the program it runs.
     Auto,
 }
 
@@ -47,6 +49,8 @@ pub struct Server {
     token: String,
     audit: Option<PathBuf>,
     undo: Vec<Snapshot>,
+    /// The program as it was when it was opened, created or saved: what `diff` compares with.
+    baseline: Job,
     /// The runtime of this machine, opened by the first `run_once`.
     local: Option<run::Local>,
     /// Where a runtime keeps its files.
@@ -106,8 +110,10 @@ impl Server {
     /// A server with an empty project. `audit` is the file every call is appended to.
     #[must_use]
     pub fn new(tools: Registry, mode: Mode, token: &str, audit: Option<PathBuf>) -> Self {
+        let project = Project::new(tools);
         Self {
-            project: Project::new(tools),
+            baseline: project.job.clone(),
+            project,
             folder: None,
             positions: BTreeMap::new(),
             mode,
@@ -135,6 +141,7 @@ impl Server {
         self.project = project;
         self.positions = positions;
         self.folder = Some(folder.to_owned());
+        self.baseline = self.project.job.clone();
         self.undo.clear();
         Ok(())
     }
@@ -247,8 +254,44 @@ impl Server {
         }
     }
 
+    /// Whether this server's mode allows the operation. A read-only token changes nothing, and
+    /// only the highest mode writes tag values.
+    fn allowed(&self, name: &str) -> Result<(), String> {
+        let reads = [
+            "list_tools",
+            "get_program",
+            "validate",
+            "sheet_get",
+            "last_image",
+            "diff",
+        ];
+        let needs = if reads.contains(&name) {
+            Mode::Read
+        } else if name == "set_tag" {
+            Mode::Auto
+        } else {
+            Mode::Edit
+        };
+        let rank = |mode: Mode| match mode {
+            Mode::Read => 0,
+            Mode::Edit => 1,
+            Mode::Auto => 2,
+        };
+        if rank(self.mode) >= rank(needs) {
+            Ok(())
+        } else {
+            Err(format!(
+                "the token '{}' may not do '{name}': it needs the {needs:?} mode and has {:?}",
+                self.token, self.mode
+            ))
+        }
+    }
+
     fn operate(&mut self, name: &str, arguments: &Value) -> Outcome {
+        self.allowed(name)?;
         match name {
+            "diff" => Ok(self.diff()),
+            "set_tag" => self.set_tag(arguments),
             "list_tools" => Ok(self.list_tools()),
             "get_program" => Ok(self.program()),
             "validate" => Ok(self.validate()),
@@ -262,6 +305,7 @@ impl Server {
                 self.project.job.name = title;
                 self.positions.clear();
                 self.folder = None;
+                self.baseline = self.project.job.clone();
                 Ok(json!({"ok": true}))
             }
             "open_project" => {
@@ -281,6 +325,7 @@ impl Server {
                     .save(&folder, &self.positions)
                     .map_err(|error| error.to_string())?;
                 self.folder = Some(folder.clone());
+                self.baseline = self.project.job.clone();
                 Ok(json!({"saved_to": folder.display().to_string()}))
             }
             "undo" => {
@@ -404,6 +449,80 @@ impl Server {
         }
         let local = self.local.as_mut().ok_or("no runtime")?;
         local.run_once(&self.project.job)
+    }
+
+    /// What changed since the program was opened, created or saved: the review of a changeset.
+    fn diff(&self) -> Value {
+        let describe = |job: &Job| -> BTreeMap<String, String> {
+            job.graph
+                .nodes
+                .values()
+                .map(|node| {
+                    (
+                        node.id.to_string(),
+                        format!("{} {:?}", node.name, node.kind),
+                    )
+                })
+                .collect()
+        };
+        let (before, now) = (describe(&self.baseline), describe(&self.project.job));
+        let name_of = |job: &Job, id: &str| {
+            job.graph
+                .nodes
+                .values()
+                .find(|node| node.id.to_string() == id)
+                .map(|node| node.name.clone())
+                .unwrap_or_default()
+        };
+        let added: Vec<Value> = now
+            .keys()
+            .filter(|id| !before.contains_key(*id))
+            .map(|id| json!({"id": id, "name": name_of(&self.project.job, id)}))
+            .collect();
+        let removed: Vec<Value> = before
+            .keys()
+            .filter(|id| !now.contains_key(*id))
+            .map(|id| json!({"id": id, "name": name_of(&self.baseline, id)}))
+            .collect();
+        let changed: Vec<Value> = now
+            .iter()
+            .filter(|(id, text)| before.get(*id).is_some_and(|old| old != *text))
+            .map(|(id, _)| json!({"id": id, "name": name_of(&self.project.job, id)}))
+            .collect();
+        json!({
+            "added": added,
+            "removed": removed,
+            "changed": changed,
+            "unchanged": self.baseline == self.project.job,
+        })
+    }
+
+    /// Writes a tag of the program that runs on this machine, by the tag's name. The value has
+    /// the form the runtime's API uses, for example `{"Bool": true}`.
+    fn set_tag(&mut self, arguments: &Value) -> Outcome {
+        let name = text(arguments, "tag")?;
+        let id = self
+            .project
+            .job
+            .tags
+            .tags
+            .values()
+            .find(|tag| tag.name == name)
+            .map(|tag| tag.id)
+            .ok_or_else(|| format!("the program has no tag named '{name}'"))?;
+        let value: tool_api::Value = serde_json::from_value(
+            arguments
+                .get("value")
+                .cloned()
+                .ok_or("the argument 'value' is missing")?,
+        )
+        .map_err(|error| format!("'value' is not a value: {error}"))?;
+        let local = self
+            .local
+            .as_ref()
+            .ok_or("nothing runs yet: run_once first")?;
+        local.set_tag(id, value)?;
+        Ok(json!({"written": name}))
     }
 
     /// The last image of the last scan, as an MCP image.
@@ -557,6 +676,10 @@ fn operations() -> Vec<Value> {
             "inputSchema": object(json!({"pictures": string}), &[])}),
         json!({"name": "last_image", "description": "The last image of the last scan (run_once first), as a PNG.",
             "inputSchema": object(json!({}), &[])}),
+        json!({"name": "diff", "description": "What changed since the program was opened, created or saved: nodes added, removed and changed. Use it to review a changeset before saving.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "set_tag", "description": "Write a tag of the program that run_once runs, by the tag's name. Needs the auto mode. 'value' looks like {\"Bool\": true} or {\"Integer\": {\"kind\": \"DInt\", \"value\": 3}}.",
+            "inputSchema": object(json!({"tag": string, "value": json!({"type": "object"})}), &["tag", "value"])}),
         json!({"name": "undo", "description": "Take back the last change (each change is one changeset).",
             "inputSchema": object(json!({}), &[])}),
     ]

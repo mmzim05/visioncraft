@@ -18,8 +18,11 @@ fn main() {
             "--mode" => match args.next().as_deref() {
                 Some("edit") => mode = Mode::Edit,
                 Some("auto") => mode = Mode::Auto,
+                Some("read") => mode = Mode::Read,
                 other => {
-                    eprintln!("--mode takes edit or auto (Manual needs the studio), not {other:?}");
+                    eprintln!(
+                        "--mode takes read, edit or auto (Manual needs the studio), not {other:?}"
+                    );
                     std::process::exit(2);
                 }
             },

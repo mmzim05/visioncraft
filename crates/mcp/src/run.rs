@@ -138,6 +138,17 @@ impl Local {
         }))
     }
 
+    /// Writes a tag value of the program that runs.
+    ///
+    /// # Errors
+    ///
+    /// The runtime refused the value.
+    pub fn set_tag(&self, id: visioncore::TagId, value: tool_api::Value) -> Result<(), String> {
+        self.runtime
+            .set_tag(id, value)
+            .map_err(|error| error.to_string())
+    }
+
     /// The last image of the last scan, as PNG bytes.
     ///
     /// # Errors

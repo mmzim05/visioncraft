@@ -1,3 +1,5 @@
+//! Announce a runtime on the local network and find it again.
+
 use std::time::Duration;
 
 use discovery::{announce, browse};

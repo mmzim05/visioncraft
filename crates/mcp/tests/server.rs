@@ -405,3 +405,50 @@ fn a_read_only_token_cannot_change_anything_and_diff_shows_a_changeset()
     std::fs::remove_dir_all(&folder).ok();
     Ok(())
 }
+
+#[test]
+fn an_auto_token_writes_a_tag_of_the_running_program_and_the_next_scan_shows_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = std::env::temp_dir().join(format!("mcp-tag-{}", std::process::id()));
+    let (project_folder, pictures) = (base.join("project"), base.join("pictures"));
+    std::fs::create_dir_all(&pictures)?;
+    image::GrayImage::from_pixel(8, 8, image::Luma([0])).save(pictures.join("a.png"))?;
+    let mut project = studio_core::Project::new(tools());
+    project.add_tag("Gain", tool_api::PortType::LReal);
+    project.save(&project_folder, &std::collections::BTreeMap::new())?;
+
+    let mut auto = Server::new(tools(), Mode::Auto, "robot", None);
+    call(
+        &mut auto,
+        "open_project",
+        json!({"folder": project_folder.display().to_string()}),
+    )?;
+    // Nothing runs yet, so there is nothing to write to.
+    let early = call(
+        &mut auto,
+        "set_tag",
+        json!({"tag": "Gain", "value": {"LReal": 2.5}}),
+    );
+    assert!(early.is_err_and(|message| message.contains("run_once first")));
+    call(
+        &mut auto,
+        "run_once",
+        json!({"pictures": pictures.display().to_string()}),
+    )?;
+    call(
+        &mut auto,
+        "set_tag",
+        json!({"tag": "Gain", "value": {"LReal": 2.5}}),
+    )?;
+    let report = call(&mut auto, "run_once", json!({}))?;
+    assert_eq!(report["tags"]["Gain"], json!("2.500000"), "{report}");
+    // A value of the wrong shape is refused.
+    let wrong = call(
+        &mut auto,
+        "set_tag",
+        json!({"tag": "Gain", "value": {"Nonsense": 1}}),
+    );
+    assert!(wrong.is_err_and(|message| message.contains("not a value")));
+    std::fs::remove_dir_all(&base)?;
+    Ok(())
+}

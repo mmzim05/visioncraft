@@ -1,0 +1,22 @@
+[package]
+name = "edge-classify"
+description = "Edge learning for classification: a fixed feature extractor and a head fitted in milliseconds from a few pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints]
+workspace = true

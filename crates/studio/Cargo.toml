@@ -25,6 +25,8 @@ egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
 dataset = { path = "../dataset" }
+edge-classify = { path = "../edge-classify" }
+tool-classify = { path = "../../tools/classify" }
 discovery = { path = "../discovery" }
 driver-api.workspace = true
 visiondrivers = { path = "../visiondrivers" }

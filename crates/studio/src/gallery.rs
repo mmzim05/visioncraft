@@ -43,7 +43,6 @@ fn now() -> u64 {
 
 impl Gallery {
     /// The library, when the project has a folder and the library could be opened.
-    #[cfg(test)]
     #[must_use]
     pub fn dataset(&self) -> Option<&Dataset> {
         self.dataset.as_ref()

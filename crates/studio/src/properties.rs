@@ -7,6 +7,96 @@ use visioncore::{Binding, NodeId, NodeKind};
 
 use studio_core::project::Project;
 
+/// Fits an Edge classifier from the library: each of the `classes` is a tag, and its pictures
+/// are the pictures with that tag. Gives the model as text, or why it could not be made.
+pub fn train_from_library(
+    library: &dataset::Dataset,
+    classes: &[String],
+) -> Result<String, String> {
+    // Each class with its pictures and the hash of each.
+    type Pictures = Vec<(image::GrayImage, Option<String>)>;
+    let mut sets: Vec<(String, Pictures)> = Vec::new();
+    for class in classes {
+        let filter = dataset::Filter {
+            tags: std::iter::once(class.clone()).collect(),
+            ..dataset::Filter::default()
+        };
+        let mut pictures = Vec::new();
+        for id in library.list(&filter) {
+            let bytes = library.bytes(id).map_err(|error| error.to_string())?;
+            let picture = image::load_from_memory(&bytes)
+                .map_err(|error| format!("a picture of '{class}' cannot be read: {error}"))?;
+            pictures.push((picture.to_luma8(), Some(format!("{id:?}"))));
+        }
+        sets.push((class.clone(), pictures));
+    }
+    let examples: Vec<edge_classify::Examples<'_>> = sets
+        .iter()
+        .map(|(name, pictures)| edge_classify::Examples {
+            name,
+            pictures: pictures.clone(),
+        })
+        .collect();
+    edge_classify::train(&examples)
+        .map(|model| model.to_text())
+        .map_err(|error| error.to_string())
+}
+
+/// The Train section of a Classify node: the tags of the library are the classes.
+fn train_section(
+    ui: &mut Ui,
+    project: &mut Project,
+    node: NodeId,
+    library: Option<&dataset::Dataset>,
+) {
+    ui.strong("Train (Edge mode)");
+    let Some(library) = library else {
+        ui.weak("Save the project and fill its Dataset pane: each tag is a class.");
+        return;
+    };
+    let tags = library.tags();
+    if tags.len() < 2 {
+        ui.weak("Tag pictures in the Dataset pane with the class names: at least two classes.");
+        return;
+    }
+    let key = ui.make_persistent_id(("classes", node));
+    let mut left_out: std::collections::BTreeSet<String> =
+        ui.data_mut(|data| data.get_temp(key).unwrap_or_default());
+    for (tag, count) in &tags {
+        let mut used = !left_out.contains(tag);
+        if ui
+            .checkbox(&mut used, format!("{tag} ({count} pictures)"))
+            .changed()
+        {
+            if used {
+                left_out.remove(tag);
+            } else {
+                left_out.insert(tag.clone());
+            }
+        }
+    }
+    ui.data_mut(|data| data.insert_temp(key, left_out.clone()));
+    let classes: Vec<String> = tags
+        .keys()
+        .filter(|tag| !left_out.contains(*tag))
+        .cloned()
+        .collect();
+    let result_key = ui.make_persistent_id(("train-result", node));
+    if ui.button("Train from these classes").clicked() {
+        let message = match train_from_library(library, &classes) {
+            Ok(model) => {
+                project.set_param(node, "model", ParamValue::Text(model));
+                format!("Trained on {} class(es).", classes.len())
+            }
+            Err(reason) => format!("Not trained: {reason}"),
+        };
+        ui.data_mut(|data| data.insert_temp(result_key, message));
+    }
+    if let Some(message) = ui.data(|data| data.get_temp::<String>(result_key)) {
+        ui.label(message);
+    }
+}
+
 /// Draws the parameters of `selected`, or a hint when nothing is selected.
 pub fn show(
     ui: &mut Ui,
@@ -15,6 +105,7 @@ pub fn show(
     timings: &crate::Timings,
     breakpoints: &mut std::collections::BTreeSet<NodeId>,
     devices: &crate::devices_pane::DevicesEditor,
+    dataset: Option<&dataset::Dataset>,
 ) {
     let Some(id) = selected else {
         if let Some(block) = project.open_block().filter(|_| project.scope().is_empty()) {
@@ -79,6 +170,10 @@ pub fn show(
         }
     }
     ui.separator();
+    if descriptor.id == tool_classify::ID {
+        train_section(ui, project, id, dataset);
+        ui.separator();
+    }
     if descriptor.params.is_empty() {
         ui.weak("This tool has no parameters.");
     }
@@ -993,6 +1088,7 @@ mod tests {
                                 &timings,
                                 &mut breakpoints,
                                 &devices,
+                                None,
                             );
                         });
                     });
@@ -1007,6 +1103,60 @@ mod tests {
             failures.is_empty(),
             "no usable Properties pane for {failures:?}"
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod training_tests {
+    use super::*;
+
+    fn picture(level: u8, bar: bool) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let image = image::GrayImage::from_fn(48, 32, |x, _| {
+            image::Luma([if bar && (20..26).contains(&x) {
+                230
+            } else {
+                level
+            }])
+        });
+        let encoder = image::codecs::png::PngEncoder::new(&mut bytes);
+        let _ = image::ImageEncoder::write_image(
+            encoder,
+            image.as_raw(),
+            48,
+            32,
+            image::ExtendedColorType::L8,
+        );
+        bytes
+    }
+
+    #[test]
+    fn the_tags_of_the_library_are_the_classes_a_model_is_fitted_from()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("train-library-{}", std::process::id()));
+        let mut library = dataset::Dataset::open(&folder)?;
+        for (level, bar, tag) in [
+            (20, false, "plain"),
+            (30, false, "plain"),
+            (25, true, "barred"),
+            (35, true, "barred"),
+        ] {
+            let id = library.add(
+                &picture(level, bar),
+                dataset::Source::Import("test".to_owned()),
+                "",
+                1,
+            )?;
+            library.tag(id, tag)?;
+        }
+        let text = train_from_library(&library, &["plain".to_owned(), "barred".to_owned()])?;
+        let model = edge_classify::Model::from_text(&text)?;
+        assert_eq!(model.classes.len(), 2);
+        assert!(model.classes.iter().all(|class| class.lineage.len() == 2));
+        // One class is not enough.
+        assert!(train_from_library(&library, &["plain".to_owned()]).is_err());
+        std::fs::remove_dir_all(&folder)?;
         Ok(())
     }
 }

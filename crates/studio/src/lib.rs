@@ -15,6 +15,7 @@ mod dialogs;
 mod editor_prefs;
 mod feedback;
 mod filmstrip;
+mod gallery;
 mod graph_editor;
 mod help;
 mod local_run;
@@ -409,7 +410,8 @@ pub fn default_workspace() -> Tree<Pane> {
     let runtimes = tiles.insert_pane(Pane::Runtimes);
     let timings = tiles.insert_pane(Pane::Timings);
     let devices = tiles.insert_pane(Pane::Devices);
-    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes, devices]);
+    let dataset = tiles.insert_pane(Pane::Dataset);
+    let bottom = tiles.insert_tab_tile(vec![log, tags, timings, runtimes, devices, dataset]);
     let middle = tiles.insert_vertical_tile(vec![middle_top, bottom]);
     let properties = tiles.insert_pane(Pane::Properties);
     let root = tiles.insert_horizontal_tile(vec![left, middle, properties]);

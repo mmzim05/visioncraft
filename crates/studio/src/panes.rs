@@ -32,11 +32,13 @@ pub enum Pane {
     Sheet,
     /// The test pictures of a camera, to pick the one it reads.
     FilmStrip,
+    /// The image library of the project, as a gallery.
+    Dataset,
 }
 
 impl Pane {
     /// Every kind of pane, in the order the View menu lists them.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Tools,
         Self::Project,
         Self::Viewer,
@@ -49,6 +51,7 @@ impl Pane {
         Self::Runtimes,
         Self::Sheet,
         Self::FilmStrip,
+        Self::Dataset,
     ];
 
     /// The pane's title.
@@ -67,6 +70,7 @@ impl Pane {
             Self::Runtimes => "Runtimes",
             Self::Sheet => "Sheet",
             Self::FilmStrip => "Film strip",
+            Self::Dataset => "Dataset",
         }
     }
 }
@@ -104,6 +108,7 @@ pub struct Behavior {
     /// The test picture each camera is set to read alone, picked on the film strip.
     pub picked: std::collections::BTreeMap<String, std::path::PathBuf>,
     strip: crate::filmstrip::FilmStrip,
+    gallery: crate::gallery::Gallery,
     /// The camera of the Acquire node selected last: the film strip stays on it while the user
     /// works on the parameters of other nodes.
     strip_camera: Option<String>,
@@ -156,6 +161,7 @@ impl Behavior {
             palette: crate::Palette::visioncraft(crate::Mode::Dark),
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
+            gallery: crate::gallery::Gallery::default(),
             strip_camera: None,
             pick_changed: false,
             viewer_pin: None,
@@ -648,6 +654,7 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Project => self.show_project(ui),
                 Pane::FilmStrip => self.show_film_strip(ui),
+                Pane::Dataset => self.gallery.show(ui, self.folder.as_deref()),
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
                 Pane::Devices => {
                     let tags = self.tag_paths();

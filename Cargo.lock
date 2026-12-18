@@ -6165,6 +6165,7 @@ dependencies = [
 name = "studio"
 version = "0.0.1"
 dependencies = [
+ "dataset",
  "devices",
  "discovery",
  "driver-api",

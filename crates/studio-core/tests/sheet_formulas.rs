@@ -285,3 +285,43 @@ fn every_getter_reads_the_output_named_after_its_role() {
         assert_eq!(read, Some(format!("Tool.{role}")), "{function}");
     }
 }
+
+#[test]
+fn a_formula_reads_a_number_inside_the_shape_a_tool_gives() -> Result<(), Box<dyn Error>> {
+    let mut project = project();
+    let circle = project.add_tool("vision.find-circle")?;
+    project.sheet_place_missing();
+    if let Some(node) = project.job.graph.nodes.get_mut(&circle) {
+        node.name = "Ring".to_owned();
+    }
+    project.sheet_set_text(cell("H1")?, "=GET(Ring, \"circle.radius\")*2")?;
+    project.sheet_set_text(cell("H2")?, "=Ring.found")?;
+    let id = project
+        .page()
+        .formula_nodes
+        .get(&cell("H1")?)
+        .copied()
+        .ok_or("no node")?;
+    let Some(NodeKind::Script(script)) = project.job.graph.nodes.get(&id).map(|node| &node.kind)
+    else {
+        return Err("not a script".into());
+    };
+    // The pin is the whole circle, wired to the tool's circle output; the formula takes the radius.
+    assert_eq!(script.input_pins.len(), 1);
+    assert_eq!(script.input_pins[0].port_type, tool_api::PortType::Circle);
+    assert_eq!(
+        script.inputs.values().next(),
+        Some(&Binding::Wire {
+            node: circle,
+            output: "circle".to_owned()
+        })
+    );
+    // The tool itself has no picture wired, but the formulas have nothing wrong.
+    let problems: Vec<String> = validate(&project.job, &tools())
+        .into_iter()
+        .map(|problem| problem.message)
+        .filter(|message| message.contains("'=H"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    Ok(())
+}

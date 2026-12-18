@@ -444,7 +444,12 @@ first, and it must be very fast.
     `GETWIDTH`, `GETSCALE`, `GETMEAN`, `GETMIN`, `GETMAX`, `GETSTDDEV`, `GETRMS`), and
     `GET(Tool, "role")` for any other; each reads the output `Tool.role`. The list is the table
     `sheet_formula::GETTERS`, tuned by adding or deleting a line. Shapes (point, line, circle,
-    region) have no place in a cell yet, so they have no getter. This only works
+    region) have no place in a cell, but a formula takes a number out of one with a third name
+    part: `Ring.circle.radius`, `GET(Edge, "line.length")`. Parts: point `x` `y`; line `ax` `ay`
+    `bx` `by` `length` `angle`; circle `x` `y` `radius` `diameter`; ellipse `x` `y` `radius_x`
+    `radius_y` `angle` (`visioncore::formula::part`). The formula node gets the whole shape on
+    its pin and takes the part itself. The studio's own calculation (cells before a run) does not
+    know shapes, so such a cell shows `#N/A` until a run is wired to show it. This only works
     because tools give the same kind of result under the same output name, so tools follow one
     set of standard output names (`count`, `found`, `point`, `line`, `circle`, `region`,
     `distance`, ...) and a new tool must use them where its result is that kind. A role the tool

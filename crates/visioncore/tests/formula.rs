@@ -113,3 +113,46 @@ fn a_formula_node_is_saved_with_its_language_and_a_python_node_is_not()
     assert_eq!(back.language, ScriptLanguage::Formula);
     Ok(())
 }
+
+#[test]
+fn a_formula_takes_a_number_out_of_a_shape() {
+    use tool_api::{Circle, Line, Point};
+    let mut job = Job::new("parts");
+    let mut node = |code: &str, pin_name: &str, port_type: PortType, value: Value| {
+        let mut script = formula_node(code, &[(pin_name, Binding::Literal(value))]);
+        script.input_pins = vec![Pin {
+            name: pin_name.to_owned(),
+            port_type,
+        }];
+        job.graph.add(Node::new(code, NodeKind::Script(script)))
+    };
+    let radius = node(
+        "=Find.circle.radius*2",
+        "Find_circle",
+        PortType::Circle,
+        Value::Circle(Circle {
+            center: Point::new(10.0, 20.0),
+            radius: 4.5,
+        }),
+    );
+    let length = node(
+        "=Edge.line.length",
+        "Edge_line",
+        PortType::Line,
+        Value::Line(Line {
+            a: Point::new(0.0, 0.0),
+            b: Point::new(3.0, 4.0),
+        }),
+    );
+    let missing = node(
+        "=Find.point.z",
+        "Find_point",
+        PortType::Point,
+        Value::Point(Point::new(1.0, 2.0)),
+    );
+    let found = results(&job);
+    assert_eq!(found[&radius], Ok(Value::LReal(9.0)));
+    assert_eq!(found[&length], Ok(Value::LReal(5.0)));
+    // A part the shape does not have is #N/A, and a formula that is an error fails its node.
+    assert!(found[&missing].is_err());
+}

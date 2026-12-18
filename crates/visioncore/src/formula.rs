@@ -74,6 +74,47 @@ pub fn to_sheet_value(value: &Value) -> Sheet {
     }
 }
 
+/// A name that reads a number inside a shape, `Tool.output.part`, as the name of the output and
+/// the part. `None` when the name has no part.
+#[must_use]
+pub fn split_part(name: &str) -> Option<(&str, &str)> {
+    let (shape, part) = name.rsplit_once('.')?;
+    shape.contains('.').then_some((shape, part))
+}
+
+/// A number inside a shape: `x` and `y` of a point, the ends `ax`, `ay`, `bx`, `by` and the
+/// `length` and `angle` (degrees, from the first end to the second) of a line, `x`, `y`, `radius`
+/// and `diameter` of a circle, `x`, `y`, `radius_x`, `radius_y` and `angle` of an ellipse. Names
+/// are in small letters.
+#[must_use]
+pub fn part(value: &Value, part: &str) -> Option<f64> {
+    let part = part.to_ascii_lowercase();
+    match (value, part.as_str()) {
+        (Value::Point(point), "x") => Some(point.x),
+        (Value::Point(point), "y") => Some(point.y),
+        (Value::Line(line), "ax") => Some(line.a.x),
+        (Value::Line(line), "ay") => Some(line.a.y),
+        (Value::Line(line), "bx") => Some(line.b.x),
+        (Value::Line(line), "by") => Some(line.b.y),
+        (Value::Line(line), "length") => Some((line.b.x - line.a.x).hypot(line.b.y - line.a.y)),
+        (Value::Line(line), "angle") => Some(
+            (line.b.y - line.a.y)
+                .atan2(line.b.x - line.a.x)
+                .to_degrees(),
+        ),
+        (Value::Circle(circle), "x") => Some(circle.center.x),
+        (Value::Circle(circle), "y") => Some(circle.center.y),
+        (Value::Circle(circle), "radius") => Some(circle.radius),
+        (Value::Circle(circle), "diameter") => Some(circle.radius * 2.0),
+        (Value::Ellipse(ellipse), "x") => Some(ellipse.center.x),
+        (Value::Ellipse(ellipse), "y") => Some(ellipse.center.y),
+        (Value::Ellipse(ellipse), "radius_x") => Some(ellipse.radius_x),
+        (Value::Ellipse(ellipse), "radius_y") => Some(ellipse.radius_y),
+        (Value::Ellipse(ellipse), "angle") => Some(ellipse.angle_deg),
+        _ => None,
+    }
+}
+
 /// The values the pins of a formula node have this scan.
 struct Pins<'a>(&'a BTreeMap<String, Value>);
 
@@ -85,7 +126,13 @@ impl Cells for Pins<'_> {
     }
 
     fn name(&mut self, name: &str) -> Option<Sheet> {
-        self.0.get(&name_pin(name)).map(to_sheet_value)
+        if let Some(value) = self.0.get(&name_pin(name)) {
+            return Some(to_sheet_value(value));
+        }
+        // `Find circle.circle.radius`: a number inside a shape.
+        let (shape, part_name) = split_part(name)?;
+        let value = self.0.get(&name_pin(shape))?;
+        Some(part(value, part_name).map_or(Sheet::Error(CellError::Na), Sheet::Number))
     }
 }
 

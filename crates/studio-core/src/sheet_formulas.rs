@@ -176,7 +176,12 @@ impl Project {
             }
         }
         for name in tree.names() {
-            add(formula::name_pin(&name), self.name_source(&name));
+            if let Some(source) = self.name_source(&name) {
+                add(formula::name_pin(&name), Some(source));
+            } else if let Some((shape, _)) = formula::split_part(&name) {
+                // `Find circle.circle.radius` reads the shape and takes the part in the formula.
+                add(formula::name_pin(shape), self.name_source(shape));
+            }
         }
         script
     }

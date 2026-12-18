@@ -71,7 +71,10 @@ result dictionary must have a `'state'` entry, which becomes `state` in the next
 
 ## Not done
 
-- Reading and writing tags from inside a script (use pins and the tag bindings of the node).
+- Reading and writing tags from inside a script. Decided without the user (2026-12-18, default, open
+  to dispute in #118): not planned. A script reads and writes tags through its pins and the tag
+  bindings of the node, so the data flow stays visible in the graph and a script cannot reach a tag
+  nobody wired.
 - Running scripts in worker processes (`monty-pool`), so a crash of the interpreter takes only a
   worker down. The time and recursion limits are set; a stack overflow or allocator failure inside the
   interpreter would still end the runtime process, and systemd would start it again.

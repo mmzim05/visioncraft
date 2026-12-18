@@ -386,14 +386,14 @@ impl GraphEditor {
             .collect();
         let place = |slot: usize| {
             Pos2::new(
-                self.view_origin.x + 20.0 + 150.0 * (slot % 3) as f32,
+                self.view_origin.x + 20.0 + 230.0 * (slot % 3) as f32,
                 self.view_origin.y + 60.0 + 90.0 * ((slot / 3) % 12) as f32,
             )
         };
         let free = |at: Pos2| {
             taken
                 .iter()
-                .all(|other| (other.x - at.x).abs() >= 140.0 || (other.y - at.y).abs() >= 190.0)
+                .all(|other| (other.x - at.x).abs() >= 220.0 || (other.y - at.y).abs() >= 190.0)
         };
         let at = (0..36)
             .map(place)

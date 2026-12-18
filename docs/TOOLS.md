@@ -30,7 +30,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Tool | Status | Notes |
 | --- | --- | --- |
 | Acquire | Testing | Grabs from a camera of the runtime by name. Works with the file and folder camera driver. Other drivers (V4L2, GigE Vision, USB3 Vision) still to do |
-| Log | Testing | Appends the message and the UTC time to a file in the runtime's log folder (issue #21). The runtime sets the folder (`log_dir`) and the size cap (`log_max_mb`) and a cap on the whole folder (`log_folder_max_mb`, oldest rotated files go first); a full file is renamed to `name.1`. A name that leaves the folder fails the node. The destination can be a syslog server (UDP, RFC 5424, facility local0). The whitelist of extra folders is still to do |
+| Log | Testing | Appends the message and the UTC time to a file in the runtime's log folder (issue #21). The runtime sets the folder (`log_dir`) and the size cap (`log_max_mb`) and a cap on the whole folder (`log_folder_max_mb`, oldest rotated files go first); a full file is renamed to `name.1`. A name that leaves the folder fails the node. The destination can be a syslog server (UDP, RFC 5424, facility local0). Extra folders are whitelisted in `runtime.toml` (`[log_extra_dirs]`) and written as `@name/file` |
 | Convert (format and layout) | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Crop | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Resize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
@@ -66,7 +66,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | Polar unwrap | Testing | Ring around a center to a strip (columns clockwise from the start angle, outer radius on top), bilinear, GPU kernel with a CPU reference. Unit tests with known quadrants, golden and real-photo tests (a coin rim). Not tried by hand in the studio |
 | Color threshold | Testing | Hue (wraps through red), saturation, value ranges on a color image; GPU kernel, CPU reference. Unit, golden and real-photo tests (coins on graph paper). Not tried by hand in the studio |
 | Color match | Testing | Average color of a region against a reference (three numbers or a reference image), CIE76 delta E, match within a tolerance. CPU only (a reduction, like region statistics). Unit tests with published Lab values and a real-photo test; returns numbers, so no golden image. Not tried by hand in the studio |
-| Flaw detection | Planned | |
+| Flaw detection | Testing | First scope (default chosen without the user, issue #118): the model of a good surface is the local mean in a window (integral image); a pixel darker, brighter or either (`polarity`) by `threshold` is a flaw; connected flaw pixels are one flaw; a flaw under `min_area` is noise. Outputs `flaws` (blobs, largest first), `count`, `found`, `area`. Needs no reference picture (Golden compare is the tool for one). CPU only for now, no GPU kernel. Unit tests with a dent, a scratch and a stray pixel, and a real-photo test (a scratch drawn on coins.jpg is found where it was drawn). Not tried by hand in the studio |
 | Classic OCR and OCV | Planned | |
 
 ## Tier 3

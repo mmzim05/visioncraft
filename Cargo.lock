@@ -6766,6 +6766,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-flaw-detection"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "imageproc",
+ "testkit",
+ "tool-api",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-golden-compare"
 version = "0.0.1"
 dependencies = [
@@ -7396,6 +7407,7 @@ dependencies = [
  "tool-find-line",
  "tool-fit",
  "tool-fixture",
+ "tool-flaw-detection",
  "tool-golden-compare",
  "tool-id",
  "tool-log",

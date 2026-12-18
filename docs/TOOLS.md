@@ -31,6 +31,7 @@ CPU library): math, compare, logic, transform, fixture, calibrate, fit, region, 
 | --- | --- | --- |
 | Acquire | Testing | Grabs from a camera of the runtime by name. Works with the file and folder camera driver. Other drivers (V4L2, GigE Vision, USB3 Vision) still to do |
 | Log | Testing | Appends the message and the UTC time to a file in the runtime's log folder (issue #21). The runtime sets the folder (`log_dir`) and the size cap (`log_max_mb`) and a cap on the whole folder (`log_folder_max_mb`, oldest rotated files go first); a full file is renamed to `name.1`. A name that leaves the folder fails the node. The destination can be a syslog server (UDP, RFC 5424, facility local0). Extra folders are whitelisted in `runtime.toml` (`[log_extra_dirs]`) and written as `@name/file` |
+| Dataset | Testing | Adds the pictures that pass through it to the image library of the runtime (issue #22): the folder `dataset` in the runtime's data folder; with `capture` on every scan saves its image, with it off only a scan whose `save` input is true does. Stored once by content hash, as PNG, with the folder and a source name. The studio's Dataset pane shows the project's own library |
 | Convert (format and layout) | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Crop | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |
 | Resize | Testing | Unit and golden-image tests (generated pictures). Sample-data tests still to do |

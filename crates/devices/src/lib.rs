@@ -188,6 +188,7 @@ pub struct Devices {
     slots: BTreeMap<String, Slot>,
     accelerator: Option<Arc<dyn Any + Send + Sync>>,
     logs: Option<LogRoot>,
+    dataset: Option<Arc<Mutex<dataset::Dataset>>>,
     syslog: Syslog,
 }
 
@@ -220,6 +221,7 @@ impl Devices {
             slots,
             accelerator: None,
             logs: None,
+            dataset: None,
             syslog: Syslog::default(),
         }
     }
@@ -228,6 +230,13 @@ impl Devices {
     #[must_use]
     pub fn with_log_root(mut self, logs: LogRoot) -> Self {
         self.logs = Some(logs);
+        self
+    }
+
+    /// Lets programs add pictures to the image library `dataset`. Without it a Dataset node fails.
+    #[must_use]
+    pub fn with_dataset(mut self, dataset: Arc<Mutex<dataset::Dataset>>) -> Self {
+        self.dataset = Some(dataset);
         self
     }
 
@@ -257,6 +266,30 @@ impl Devices {
 impl Environment for Devices {
     fn accelerator(&self) -> Option<&(dyn Any + Send + Sync)> {
         self.accelerator.as_deref()
+    }
+
+    fn store_picture(&self, png: &[u8], folder: &str, source: &str) -> Result<(), ToolError> {
+        let dataset = self
+            .dataset
+            .as_ref()
+            .ok_or_else(|| ToolError::Failed("this runtime has no image library".to_owned()))?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        dataset
+            .lock()
+            .add(
+                png,
+                dataset::Source::Camera {
+                    camera: source.to_owned(),
+                    runtime: None,
+                    scan: None,
+                },
+                folder,
+                now,
+            )
+            .map(|_| ())
+            .map_err(|error| ToolError::Failed(error.to_string()))
     }
 
     fn log_line(&self, file: &str, line: &str) -> Result<(), ToolError> {

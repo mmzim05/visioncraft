@@ -46,6 +46,7 @@ fn tools() -> Result<Registry, Box<dyn Error>> {
         tool_threshold::tool(),
         tool_blob::tool(),
         tool_log::tool(),
+        tool_dataset::tool(),
     ] {
         tools.register(tool)?;
     }
@@ -873,6 +874,54 @@ fn a_log_node_writes_to_the_log_folder_of_the_runtime_and_nowhere_else() -> Test
             .is_some_and(|(_, message)| message.contains("relative path")),
     );
     assert!(!log_file("../escape.log").exists());
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}
+
+#[test]
+fn a_dataset_node_saves_each_scans_picture_in_the_library_of_the_runtime() -> TestResult {
+    let folder = recording("dataset")?;
+    let runtime = runtime(&folder, "dataset", GpuChoice::Software)?;
+    let mut job = Job::new("capture");
+    let grab = node(
+        "Acquire",
+        "vision.acquire",
+        vec![],
+        vec![("device", ParamValue::Text("cam".to_owned()))],
+    );
+    let capture = node(
+        "Dataset",
+        "vision.dataset",
+        vec![(
+            "image",
+            Binding::Wire {
+                node: grab.id,
+                output: "image".to_owned(),
+            },
+        )],
+        vec![("folder", ParamValue::Text("line 1".to_owned()))],
+    );
+    job.graph.add(grab);
+    job.graph.add(capture);
+    deploy(&runtime, &job, true)?;
+    for _ in 0..3 {
+        let report = runtime.scan_now()?;
+        assert_eq!(report.failed_nodes, 0, "{:?}", report.first_failure);
+    }
+    // The folder camera plays a.png, b.png, then a.png again: two different pictures, and the
+    // repeat is stored once.
+    let library = dataset::Dataset::open(
+        &std::env::temp_dir()
+            .join(format!("runtime-data-dataset-{}", std::process::id()))
+            .join("dataset"),
+    )?;
+    assert_eq!(library.len(), 2);
+    let all = library.list(&dataset::Filter::default());
+    assert!(all.iter().all(|id| {
+        library
+            .meta(*id)
+            .is_some_and(|meta| meta.folder == "line 1" && (meta.width, meta.height) == (40, 30))
+    }));
     let _ = std::fs::remove_dir_all(&folder);
     Ok(())
 }

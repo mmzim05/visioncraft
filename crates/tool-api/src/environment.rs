@@ -35,6 +35,18 @@ pub trait Environment: Send + Sync {
         ))
     }
 
+    /// Adds a picture (PNG bytes) to the image library of this runtime. `folder` is a folder of
+    /// the library (`""` for the top) and `source` names what made the picture, for its metadata.
+    ///
+    /// # Errors
+    ///
+    /// The runtime keeps no image library, or the library cannot be written.
+    fn store_picture(&self, _png: &[u8], _folder: &str, _source: &str) -> Result<(), ToolError> {
+        Err(ToolError::Failed(
+            "this runtime keeps no image library".to_owned(),
+        ))
+    }
+
     /// The accelerator (a GPU context) of this runtime, if it has one.
     ///
     /// This crate does not know the type: a GPU library downcasts it. A tool that finds none,

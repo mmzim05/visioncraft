@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 parking_lot.workspace = true
+dataset = { path = "../dataset" }
 devices.workspace = true
 driver-api.workspace = true
 package.workspace = true
@@ -29,6 +30,7 @@ driver-file-camera = { path = "../../drivers/file-camera" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tool-acquire = { path = "../../tools/acquire" }
 tool-blob = { path = "../../tools/blob" }
+tool-dataset = { path = "../../tools/dataset" }
 tool-log = { path = "../../tools/log" }
 tool-threshold = { path = "../../tools/threshold" }
 vision-gpu = { workspace = true, features = ["compile"] }

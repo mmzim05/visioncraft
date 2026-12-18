@@ -264,6 +264,9 @@ pub struct Runtime {
     shared: Arc<Mutex<Shared>>,
     links: Arc<Mutex<Links>>,
     debugger: Arc<Debugger>,
+    /// The image library programs add pictures to (a Dataset node), in `dataset` in the data
+    /// folder. `None` when it cannot be opened.
+    dataset: Option<Arc<Mutex<dataset::Dataset>>>,
     /// The open cameras; replaced as a whole when the devices are reconfigured.
     devices: Arc<Mutex<Arc<Devices>>>,
     drivers: DriverRegistry,
@@ -296,11 +299,15 @@ impl Runtime {
             cameras: config.cameras.clone(),
             protocols: config.protocols.clone(),
         });
+        let dataset = dataset::Dataset::open(&config.data_dir.join("dataset"))
+            .ok()
+            .map(|library| Arc::new(Mutex::new(library)));
         let devices = Arc::new(Mutex::new(open_devices(
             drivers,
             &devices_config.cameras,
             &gpu,
             log_root(&config),
+            dataset.as_ref(),
         )));
         let links = Arc::new(Mutex::new(Links::open(drivers, &devices_config.protocols)));
         // A program that crashed the runtime does not start running again on its own: after an
@@ -353,6 +360,7 @@ impl Runtime {
             shared,
             links,
             debugger,
+            dataset,
             devices,
             drivers: drivers.clone(),
             devices_config: Mutex::new(devices_config),
@@ -469,6 +477,7 @@ impl Runtime {
             &wanted.cameras,
             &self.gpu,
             log_root(&self.config),
+            self.dataset.as_ref(),
         );
         *self.links.lock() = Links::open(&self.drivers, &wanted.protocols);
         *self.devices_config.lock() = wanted;
@@ -703,12 +712,15 @@ fn open_devices(
     cameras: &BTreeMap<String, CameraConfig>,
     gpu: &Gpu,
     logs: LogRoot,
+    dataset: Option<&Arc<Mutex<dataset::Dataset>>>,
 ) -> Arc<Devices> {
-    Arc::new(
-        Devices::open(drivers, cameras)
-            .with_log_root(logs)
-            .with_accelerator(Arc::new(gpu.clone())),
-    )
+    let devices = Devices::open(drivers, cameras)
+        .with_log_root(logs)
+        .with_accelerator(Arc::new(gpu.clone()));
+    Arc::new(match dataset {
+        Some(dataset) => devices.with_dataset(Arc::clone(dataset)),
+        None => devices,
+    })
 }
 
 /// The file where the devices a user set are kept.

@@ -1581,6 +1581,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 name = "devices"
 version = "0.0.1"
 dependencies = [
+ "dataset",
  "driver-api",
  "driver-file-camera",
  "image",
@@ -5414,6 +5415,7 @@ dependencies = [
 name = "runtime"
 version = "0.0.1"
 dependencies = [
+ "dataset",
  "devices",
  "driver-api",
  "driver-file-camera",
@@ -5430,6 +5432,7 @@ dependencies = [
  "tool-acquire",
  "tool-api",
  "tool-blob",
+ "tool-dataset",
  "tool-log",
  "tool-threshold",
  "vision-gpu",
@@ -6747,6 +6750,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tool-dataset"
+version = "0.0.1"
+dependencies = [
+ "image",
+ "parking_lot",
+ "tool-api",
+ "vision-toolkit",
+]
+
+[[package]]
 name = "tool-draw"
 version = "0.0.1"
 dependencies = [
@@ -7465,6 +7478,7 @@ dependencies = [
  "tool-convert",
  "tool-convolve",
  "tool-crop",
+ "tool-dataset",
  "tool-draw",
  "tool-edge-points",
  "tool-equalize",

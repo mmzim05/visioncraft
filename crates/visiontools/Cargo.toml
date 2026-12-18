@@ -48,6 +48,7 @@ tool-draw = { path = "../../tools/draw" }
 tool-render-overlay = { path = "../../tools/render-overlay" }
 tool-flaw-detection = { path = "../../tools/flaw-detection" }
 tool-ocr-classic = { path = "../../tools/ocr-classic" }
+tool-dataset = { path = "../../tools/dataset" }
 tool-api.workspace = true
 
 [dev-dependencies]

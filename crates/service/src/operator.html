@@ -47,7 +47,10 @@
       border-bottom: 1px solid #2c3550;
       word-break: break-all;
     }
-    td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    td:nth-child(2) { text-align: right; font-variant-numeric: tabular-nums; }
+    td input[type="text"], td input[type="number"] { width: 7rem; padding: 0.2rem 0.4rem; }
+    td button { padding: 0.2rem 0.6rem; }
+    .error { color: #ffb4a8; }
     #login {
       max-width: 22rem;
       margin: 3rem auto;
@@ -137,6 +140,111 @@
       }
     }
 
+    // The tags with an input for the ones a page can write: a number, a flag or text. A tag that
+    // holds a shape or a list is shown only. The rows stay while the values change, so an input
+    // being typed in is not thrown away. The runtime decides whether this account may write a
+    // tag, and says so when it may not.
+    const tagRows = new Map();
+
+    function plain(value) {
+      return Object.values(value)[0] ?? value;
+    }
+
+    function shown(value) {
+      const inner = plain(value);
+      return inner !== null && typeof inner === "object" && "value" in inner
+        ? inner.value
+        : inner;
+    }
+
+    function writable(value) {
+      return ["Integer", "Real", "LReal", "Bool", "Text"].includes(
+        Object.keys(value)[0]
+      );
+    }
+
+    function toValue(old, text, checked) {
+      const kind = Object.keys(old)[0];
+      if (kind === "Bool") {
+        return { Bool: checked };
+      }
+      if (kind === "Text") {
+        return { Text: text };
+      }
+      const number = Number(text);
+      if (text.trim() === "" || !Number.isFinite(number)) {
+        throw new Error("Type a number.");
+      }
+      if (kind === "Integer") {
+        if (!Number.isInteger(number)) {
+          throw new Error("Type a whole number.");
+        }
+        return { Integer: { kind: old.Integer.kind, value: number } };
+      }
+      return { [kind]: number };
+    }
+
+    function makeRow(body, tag) {
+      const row = body.insertRow();
+      row.insertCell().textContent = tag.name;
+      const valueCell = row.insertCell();
+      const entry = { row, valueCell, tag, input: null, editing: false };
+      if (writable(tag.value)) {
+        const cell = row.insertCell();
+        const kind = Object.keys(tag.value)[0];
+        const input = document.createElement("input");
+        input.type = kind === "Bool" ? "checkbox" : kind === "Text" ? "text" : "number";
+        input.setAttribute("aria-label", "New value of " + tag.name);
+        input.addEventListener("input", () => { entry.editing = true; });
+        const set = document.createElement("button");
+        set.textContent = "Set";
+        const message = document.createElement("span");
+        message.className = "error";
+        set.addEventListener("click", async () => {
+          message.textContent = "";
+          try {
+            const value = toValue(entry.tag.value, input.value, input.checked);
+            const response = await api("/api/tags/" + tag.id, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(value),
+            });
+            if (!response.ok) {
+              message.textContent = (await response.json()).error;
+              return;
+            }
+            entry.editing = false;
+            input.value = "";
+          } catch (error) {
+            message.textContent = error.message;
+          }
+        });
+        cell.append(input, " ", set, " ", message);
+        entry.input = input;
+      } else {
+        row.insertCell();
+      }
+      return entry;
+    }
+
+    function showTags(list) {
+      const body = byId("tags");
+      const same = list.length === tagRows.size
+        && list.every((tag) => tagRows.get(tag.id)?.tag.name === tag.name);
+      if (!same) {
+        body.replaceChildren();
+        tagRows.clear();
+        for (const tag of list) {
+          tagRows.set(tag.id, makeRow(body, tag));
+        }
+      }
+      for (const tag of list) {
+        const entry = tagRows.get(tag.id);
+        entry.tag = tag;
+        entry.valueCell.textContent = JSON.stringify(shown(tag.value));
+      }
+    }
+
     async function refresh() {
       const status = await api("/api/status");
       if (!status.ok) {
@@ -149,16 +257,8 @@
         : " | no program";
       byId("status").textContent = info.state + program;
       const tags = await api("/api/tag-list");
-      const body = byId("tags");
-      body.replaceChildren();
       if (tags.ok) {
-        for (const tag of await tags.json()) {
-          const row = body.insertRow();
-          row.insertCell().textContent = tag.name;
-          row.insertCell().textContent = JSON.stringify(
-            Object.values(tag.value)[0] ?? tag.value
-          );
-        }
+        showTags(await tags.json());
       }
       const image = await api("/api/image/last");
       if (image.ok) {

@@ -2,9 +2,6 @@
 //!
 //! `visioncraft-mcp [--mode edit|auto] [--token NAME] [--audit FILE] [PROJECT-FOLDER]`
 
-use std::io::{BufRead, Write};
-
-use serde_json::Value;
 use visioncraft_mcp::{Mode, Server};
 
 fn main() {
@@ -43,25 +40,5 @@ fn main() {
         eprintln!("cannot open {}: {error}", folder.display());
         std::process::exit(1);
     }
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => server.handle(&request),
-            Err(error) => Some(serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": null,
-                "error": {"code": -32700, "message": format!("not JSON: {error}")}
-            })),
-        };
-        if let Some(reply) = reply
-            && (writeln!(out, "{reply}").is_err() || out.flush().is_err())
-        {
-            break;
-        }
-    }
+    visioncraft_mcp::serve(&mut server, std::io::stdin().lock(), std::io::stdout());
 }

@@ -5,6 +5,7 @@
 //! render it to a picture.
 
 mod accounts_pane;
+mod agent;
 mod builtin_themes;
 mod chrome;
 mod controls;
@@ -355,6 +356,9 @@ impl Studio {
         }
         self.show_dialog(ui);
         self.show_help_windows(&ui.ctx().clone());
+        if let Some(agent) = &mut self.chrome.agent {
+            agent.show(ui.ctx());
+        }
         self.show_preference_windows(&ui.ctx().clone());
         if let Some(updater) = &mut self.updater {
             updater.poll(ui.ctx());

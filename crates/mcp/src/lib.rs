@@ -22,6 +22,30 @@ use studio_core::files::FileError;
 use tool_api::{ParamKind, ParamValue, Registry};
 use visioncore::{CellPos, Job, NodeId, NodePosition, Sheet};
 
+/// Serves one connection: reads one JSON-RPC message a line from `input` and writes the answers
+/// to `output`, until the input ends or the output fails.
+pub fn serve<R: std::io::BufRead, W: std::io::Write>(server: &mut Server, input: R, mut output: W) {
+    for line in input.lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(request) => server.handle(&request),
+            Err(error) => Some(json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": {"code": -32700, "message": format!("not JSON: {error}")}
+            })),
+        };
+        if let Some(reply) = reply
+            && (writeln!(output, "{reply}").is_err() || output.flush().is_err())
+        {
+            break;
+        }
+    }
+}
+
 /// How much the agent may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

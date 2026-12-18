@@ -24,6 +24,7 @@ egui_extras = { version = "0.37", default-features = false }
 egui_tiles = { version = "0.18", features = ["serde"] }
 egui-snarl = { version = "0.13", features = ["serde"] }
 devices.workspace = true
+visioncraft-mcp = { path = "../mcp" }
 dataset = { path = "../dataset" }
 edge-classify = { path = "../edge-classify" }
 edge-segment = { path = "../edge-segment" }

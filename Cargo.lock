@@ -6227,6 +6227,7 @@ dependencies = [
  "vision-gpu",
  "vision-toolkit",
  "visioncore",
+ "visioncraft-mcp",
  "visiondrivers",
  "visiontools",
 ]

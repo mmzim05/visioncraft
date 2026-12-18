@@ -168,6 +168,8 @@ pub(crate) enum Command {
     ReportProblem,
     /// Open the help window.
     OpenHelp,
+    /// Opens or closes the agent connection.
+    ToggleAgent,
     CheckForUpdates,
     About,
     OpenKeybinds,
@@ -473,6 +475,7 @@ impl Studio {
             }
             Command::About => self.chrome.about_open = true,
             Command::OpenHelp => self.chrome.help.open = true,
+            Command::ToggleAgent => self.toggle_agent(),
             Command::OpenKeybinds => self.chrome.keybinds_open = true,
             Command::RunOnce => {
                 if self.run.pending.is_none() {
@@ -518,6 +521,37 @@ impl Studio {
         self.tree.root = Some(root);
     }
 
+    /// Opens the agent connection, or closes it when it is open.
+    fn toggle_agent(&mut self) {
+        if self.chrome.agent.take().is_some() {
+            self.behavior
+                .log
+                .push("Agent connection closed.".to_owned());
+            return;
+        }
+        let folder = self.behavior.studio_dir.clone();
+        let opened = std::fs::create_dir_all(&folder).and_then(|()| {
+            crate::agent::Agent::open(
+                &folder.join("mcp.sock"),
+                self.behavior.project.tools.clone(),
+                folder.join("mcp-audit.jsonl"),
+            )
+        });
+        match opened {
+            Ok(agent) => {
+                self.behavior.log.push(format!(
+                    "Agent connection open at {}. Every change an agent asks for waits for your answer.",
+                    agent.socket().display()
+                ));
+                self.chrome.agent = Some(agent);
+            }
+            Err(error) => self
+                .behavior
+                .log
+                .push(format!("Cannot open the agent connection: {error}")),
+        }
+    }
+
     fn open_dialog(&mut self, kind: DialogKind) {
         self.chrome.dialog = Some(self.dialog_for(kind));
     }
@@ -540,6 +574,7 @@ fn help_menu() -> Vec<Item<Command>> {
         Item::action("Help", Command::OpenHelp),
         Item::action("Report a problem...", Command::ReportProblem),
         Item::action("Check for updates...", Command::CheckForUpdates),
+        Item::action("Agent connection (MCP)", Command::ToggleAgent),
         Item::action("About VisionCraft", Command::About),
     ]
 }

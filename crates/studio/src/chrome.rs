@@ -28,6 +28,8 @@ pub(crate) struct Chrome {
     pub(crate) about_open: bool,
     /// The help window.
     pub(crate) help: crate::help::Help,
+    /// The agent connection (MCP), while it is open.
+    pub(crate) agent: Option<crate::agent::Agent>,
     /// Whether the Settings window is open.
     pub(crate) settings_open: bool,
     /// Whether the Preferences window is open.

@@ -37,9 +37,51 @@ impl View {
     }
 }
 
+/// How much of the overlay the viewer draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// No overlay, only the picture.
+    Off,
+    /// What the tools found or measured, and the pass or fail of each result.
+    Result,
+    /// Everything, including the areas the tools searched in and their helper marks.
+    #[default]
+    Debug,
+}
+
+impl Detail {
+    /// Every level, in the order of the selector.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Result, Self::Debug];
+
+    /// The name the selector shows.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Result => "Result",
+            Self::Debug => "Debug",
+        }
+    }
+
+    /// Whether an item of this role is drawn at this level.
+    #[must_use]
+    pub const fn shows(self, role: OverlayRole) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Result => matches!(
+                role,
+                OverlayRole::Found | OverlayRole::Pass | OverlayRole::Fail
+            ),
+            Self::Debug => true,
+        }
+    }
+}
+
 /// The picture and overlays being shown.
 #[derive(Default)]
 pub struct ImageViewer {
+    /// How much of the overlay is drawn.
+    pub detail: Detail,
     texture: Option<egui::TextureHandle>,
     size: (u32, u32),
     overlay: Vec<OverlayItem>,
@@ -210,7 +252,11 @@ impl ImageViewer {
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::WHITE,
         );
-        for item in &self.overlay {
+        for item in self
+            .overlay
+            .iter()
+            .filter(|item| self.detail.shows(item.role))
+        {
             draw(&painter, item, &to_screen);
         }
         for (index, target) in targets.iter().enumerate() {
@@ -373,5 +419,20 @@ mod tests {
         assert_eq!(view.zoom, ZOOM_RANGE.1);
         view.zoom_about(Vec2::ZERO, 1e-9);
         assert_eq!(view.zoom, ZOOM_RANGE.0);
+    }
+
+    #[test]
+    fn the_detail_level_decides_which_overlay_roles_are_drawn() {
+        let roles = [
+            OverlayRole::Search,
+            OverlayRole::Found,
+            OverlayRole::Pass,
+            OverlayRole::Fail,
+            OverlayRole::Info,
+        ];
+        let shown = |level: Detail| roles.map(|role| level.shows(role));
+        assert_eq!(shown(Detail::Off), [false; 5]);
+        assert_eq!(shown(Detail::Result), [false, true, true, true, false]);
+        assert_eq!(shown(Detail::Debug), [true; 5]);
     }
 }

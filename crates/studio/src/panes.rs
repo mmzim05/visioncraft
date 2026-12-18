@@ -610,12 +610,28 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Viewer => {
                     let mut pinned = self.viewer_pin.is_some();
-                    let pin = ui
-                        .checkbox(&mut pinned, "Pin")
-                        .on_hover_text("Keep showing the image of the selected node");
-                    if pin.changed() {
-                        self.viewer_pin = if pinned { self.graph.selected } else { None };
-                    }
+                    ui.horizontal(|ui| {
+                        let pin = ui
+                            .checkbox(&mut pinned, "Pin")
+                            .on_hover_text("Keep showing the image of the selected node");
+                        if pin.changed() {
+                            self.viewer_pin = if pinned { self.graph.selected } else { None };
+                        }
+                        let label = ui.label("Overlay");
+                        egui::ComboBox::from_id_salt("overlay-detail")
+                            .selected_text(self.viewer.detail.name())
+                            .show_ui(ui, |ui| {
+                                for level in crate::viewer::Detail::ALL {
+                                    ui.selectable_value(
+                                        &mut self.viewer.detail,
+                                        level,
+                                        level.name(),
+                                    );
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id);
+                    });
                     let targets = self.edit_targets();
                     if let Some(edit) =
                         self.viewer

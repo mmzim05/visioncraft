@@ -1,0 +1,27 @@
+[package]
+name = "visioncraft-mcp"
+description = "The VisionCraft MCP server: lets an agent program a project through typed operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "visioncraft_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "visioncraft-mcp"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+studio-core = { path = "../studio-core" }
+tool-api.workspace = true
+visioncore.workspace = true
+visiontools = { path = "../visiontools" }
+
+[lints]
+workspace = true

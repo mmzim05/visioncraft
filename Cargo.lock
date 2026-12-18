@@ -7243,6 +7243,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "visioncraft-mcp"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+ "studio-core",
+ "tool-api",
+ "visioncore",
+ "visiontools",
+]
+
+[[package]]
 name = "visioncraft-runtime"
 version = "0.0.1"
 dependencies = [

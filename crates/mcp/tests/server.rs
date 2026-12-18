@@ -1,0 +1,225 @@
+//! An agent programs a project through the JSON-RPC messages, as an MCP client would.
+
+use serde_json::{Value, json};
+use visioncraft_mcp::{Mode, Server};
+
+fn server(audit: Option<std::path::PathBuf>) -> Server {
+    let mut tools = tool_api::Registry::new();
+    let _ = visiontools::register_all(&mut tools);
+    Server::new(tools, Mode::Edit, "test-token", audit)
+}
+
+/// Calls an operation and gives the structured result, or the refusal text.
+fn call(server: &mut Server, name: &str, arguments: Value) -> Result<Value, String> {
+    let reply = server
+        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}))
+        .ok_or("no answer")?;
+    let result = &reply["result"];
+    if result["isError"] == json!(true) {
+        return Err(result["content"][0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned());
+    }
+    Ok(result["structuredContent"].clone())
+}
+
+#[test]
+fn the_server_says_what_it_is_and_lists_its_operations() {
+    let mut server = server(None);
+    let init = server
+        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}))
+        .unwrap_or_default();
+    assert_eq!(init["result"]["serverInfo"]["name"], "visioncraft-mcp");
+    let list = server
+        .handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+        .unwrap_or_default();
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    for wanted in [
+        "add_tool",
+        "connect",
+        "set_param",
+        "sheet_set",
+        "validate",
+        "undo",
+    ] {
+        assert!(names.contains(&wanted), "{wanted} missing from {names:?}");
+    }
+    // A notification has no answer.
+    assert!(
+        server
+            .handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .is_none()
+    );
+}
+
+#[test]
+fn an_agent_builds_a_program_and_a_bad_edit_is_refused_with_a_reason() -> Result<(), String> {
+    let mut server = server(None);
+    call(&mut server, "new_project", json!({"name": "Agent job"}))?;
+    let acquire = call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.acquire"}),
+    )?;
+    let threshold = call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.threshold"}),
+    )?;
+    let blob = call(&mut server, "add_tool", json!({"tool_id": "vision.blob"}))?;
+    let id = |value: &Value| value["node"].as_str().unwrap_or("").to_owned();
+    let (acquire, threshold, blob) = (id(&acquire), id(&threshold), id(&blob));
+    call(
+        &mut server,
+        "connect",
+        json!({"from": acquire, "output": "image", "to": threshold, "input": "image"}),
+    )?;
+    call(
+        &mut server,
+        "connect",
+        json!({"from": threshold, "output": "image", "to": blob, "input": "image"}),
+    )?;
+    call(
+        &mut server,
+        "set_param",
+        json!({"node": acquire, "param": "device", "value": "cam"}),
+    )?;
+
+    // The tools check what they are given.
+    let refused = call(
+        &mut server,
+        "set_param",
+        json!({"node": acquire, "param": "nope", "value": 1}),
+    );
+    assert!(refused.is_err_and(|message| message.contains("no parameter")));
+    let refused = call(
+        &mut server,
+        "connect",
+        json!({"from": blob, "output": "count", "to": threshold, "input": "image"}),
+    );
+    assert!(refused.is_err());
+    assert!(
+        call(
+            &mut server,
+            "add_tool",
+            json!({"tool_id": "vision.no-such"})
+        )
+        .is_err()
+    );
+
+    // The three tools are in the program with their wires and each has a sheet cell.
+    let program = call(&mut server, "get_program", json!({}))?;
+    assert_eq!(program["nodes"].as_array().map(Vec::len), Some(3));
+    assert!(
+        program["nodes"]
+            .as_array()
+            .is_some_and(|nodes| nodes.iter().all(|node| node["cell"].is_string()))
+    );
+    let valid = call(&mut server, "validate", json!({}))?;
+    assert_eq!(valid["valid"], json!(true), "{valid}");
+    Ok(())
+}
+
+#[test]
+fn a_formula_typed_by_the_agent_is_in_the_sheet_and_undo_takes_a_change_back() -> Result<(), String>
+{
+    let mut server = server(None);
+    call(&mut server, "new_project", json!({"name": "Sheet job"}))?;
+    call(
+        &mut server,
+        "sheet_set",
+        json!({"cell": "A1", "text": "10"}),
+    )?;
+    call(
+        &mut server,
+        "sheet_set",
+        json!({"cell": "A2", "text": "20"}),
+    )?;
+    call(
+        &mut server,
+        "sheet_set",
+        json!({"cell": "A3", "text": "=A1-A2"}),
+    )?;
+    let sheet = call(&mut server, "sheet_get", json!({}))?;
+    let cells = sheet["cells"].as_array().cloned().unwrap_or_default();
+    let shown = |name: &str| {
+        cells
+            .iter()
+            .find(|cell| cell["cell"] == name)
+            .map(|cell| cell["typed"].clone())
+    };
+    assert_eq!(shown("A1"), Some(json!("10")));
+    assert_eq!(shown("A3"), Some(json!("=A1-A2")));
+    // The formula is a node of the program.
+    let program = call(&mut server, "get_program", json!({}))?;
+    assert_eq!(program["nodes"].as_array().map(Vec::len), Some(1));
+    // Undo takes the last change (the formula) back, in one step.
+    call(&mut server, "undo", json!({}))?;
+    let program = call(&mut server, "get_program", json!({}))?;
+    assert_eq!(program["nodes"].as_array().map(Vec::len), Some(0));
+    assert!(
+        call(
+            &mut server,
+            "sheet_set",
+            json!({"cell": "not a cell", "text": "1"})
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn every_call_is_in_the_audit_log_with_the_token_name_and_the_project_saves_and_opens()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("visioncraft-mcp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let audit = dir.join("audit.jsonl");
+    let _ = std::fs::remove_file(&audit);
+    let mut server = server(Some(audit.clone()));
+    call(&mut server, "new_project", json!({"name": "Saved"}))?;
+    call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.acquire"}),
+    )?;
+    let _ = call(
+        &mut server,
+        "add_tool",
+        json!({"tool_id": "vision.no-such"}),
+    );
+    call(
+        &mut server,
+        "save_project",
+        json!({"folder": dir.join("job").display().to_string()}),
+    )?;
+    let lines: Vec<Value> = std::fs::read_to_string(&audit)?
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert_eq!(lines.len(), 4);
+    assert!(lines.iter().all(|line| line["token"] == "test-token"));
+    assert_eq!(lines[2]["ok"], json!(false));
+    assert_eq!(lines[1]["operation"], "add_tool");
+    let mut again = server_for_open();
+    again
+        .open(&dir.join("job"))
+        .map_err(|error| error.to_string())?;
+    let program = call(&mut again, "get_program", json!({}))?;
+    assert_eq!(program["nodes"].as_array().map(Vec::len), Some(1));
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+fn server_for_open() -> Server {
+    server(None)
+}

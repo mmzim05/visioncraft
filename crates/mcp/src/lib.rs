@@ -1,0 +1,501 @@
+//! The MCP server: an agent programs a VisionCraft project through typed operations.
+//!
+//! The messages are JSON-RPC 2.0 as the Model Context Protocol uses them (`initialize`,
+//! `tools/list`, `tools/call`). The operations are the same ones the studio has (add a tool,
+//! connect ports, set a parameter, type into the sheet), checked against the tool descriptors, so
+//! an invalid edit is refused with a message and nothing is written as text. Every call is written
+//! to an audit log with the name of the token, and each call that changes the project can be undone
+//! as one changeset.
+//!
+//! This is the headless server. Its modes are Edit and Auto: Manual, where the studio asks the user
+//! before each change, needs the studio. Deploying, activating and writing tags are not operations
+//! here, so Edit and Auto allow the same things for now.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use studio_core::Project;
+use studio_core::files::FileError;
+use tool_api::{ParamKind, ParamValue, Registry};
+use visioncore::{CellPos, Job, NodeId, NodePosition, Sheet};
+
+/// How much the agent may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The agent edits the project freely.
+    Edit,
+    /// The agent does everything its token's role allows.
+    Auto,
+}
+
+/// What undo gives back.
+struct Snapshot {
+    job: Job,
+    sheet: Sheet,
+    positions: BTreeMap<NodeId, NodePosition>,
+}
+
+/// The server: a project, who is using it, and where the audit log goes.
+pub struct Server {
+    project: Project,
+    folder: Option<PathBuf>,
+    positions: BTreeMap<NodeId, NodePosition>,
+    mode: Mode,
+    token: String,
+    audit: Option<PathBuf>,
+    undo: Vec<Snapshot>,
+}
+
+/// What an operation says back: JSON, or the reason it was refused.
+type Outcome = Result<Value, String>;
+
+fn text(arguments: &Value, name: &str) -> Result<String, String> {
+    arguments
+        .get(name)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("the argument '{name}' (text) is missing"))
+}
+
+fn node(arguments: &Value, name: &str) -> Result<NodeId, String> {
+    text(arguments, name)?
+        .parse::<NodeId>()
+        .map_err(|_| format!("'{name}' is not a node id"))
+}
+
+fn cell(arguments: &Value, name: &str) -> Result<CellPos, String> {
+    let name = text(arguments, name)?;
+    CellPos::parse(&name).ok_or_else(|| format!("'{name}' is not a cell such as B3"))
+}
+
+/// A parameter value as an agent writes it (a number, a flag, text, `{"x":1,"y":2}` for a point),
+/// turned into what the parameter's kind takes.
+fn param_value(kind: &ParamKind, value: &Value) -> Result<ParamValue, String> {
+    let wrong = || format!("{value} does not fit this parameter ({kind:?})");
+    match kind {
+        ParamKind::Number { .. } => value.as_f64().map(ParamValue::Number).ok_or_else(wrong),
+        ParamKind::Integer { .. } => value.as_i64().map(ParamValue::Integer).ok_or_else(wrong),
+        ParamKind::Bool => value.as_bool().map(ParamValue::Bool).ok_or_else(wrong),
+        ParamKind::Text => value
+            .as_str()
+            .map(|text| ParamValue::Text(text.to_owned()))
+            .ok_or_else(wrong),
+        ParamKind::Choice { .. } => value
+            .as_str()
+            .map(|text| ParamValue::Choice(text.to_owned()))
+            .ok_or_else(wrong),
+        ParamKind::Point => {
+            let (x, y) = (value.get("x"), value.get("y"));
+            match (x.and_then(Value::as_f64), y.and_then(Value::as_f64)) {
+                (Some(x), Some(y)) => Ok(ParamValue::Point(tool_api::Point::new(x, y))),
+                _ => Err(wrong()),
+            }
+        }
+        _ => serde_json::from_value(value.clone()).map_err(|_| wrong()),
+    }
+}
+
+impl Server {
+    /// A server with an empty project. `audit` is the file every call is appended to.
+    #[must_use]
+    pub fn new(tools: Registry, mode: Mode, token: &str, audit: Option<PathBuf>) -> Self {
+        Self {
+            project: Project::new(tools),
+            folder: None,
+            positions: BTreeMap::new(),
+            mode,
+            token: token.to_owned(),
+            audit,
+            undo: Vec::new(),
+        }
+    }
+
+    /// The mode the server runs in.
+    #[must_use]
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Opens a project folder.
+    ///
+    /// # Errors
+    ///
+    /// The folder has no valid program.
+    pub fn open(&mut self, folder: &Path) -> Result<(), FileError> {
+        let (project, positions) = Project::open(folder, self.project.tools.clone())?;
+        self.project = project;
+        self.positions = positions;
+        self.folder = Some(folder.to_owned());
+        self.undo.clear();
+        Ok(())
+    }
+
+    /// Answers one JSON-RPC message. `None` for a notification, which has no answer.
+    pub fn handle(&mut self, request: &Value) -> Option<Value> {
+        let id = request.get("id").cloned();
+        let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        let result = match method {
+            "initialize" => Ok(json!({
+                "protocolVersion": params
+                    .get("protocolVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or("2024-11-05"),
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "visioncraft-mcp", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": "Program a VisionCraft project: list_tools, new_project or \
+                    open_project, add_tool, connect, set_param, sheet_set, validate, save_project."
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": operations()})),
+            "tools/call" => Ok(self.call(&params)),
+            _ if method.starts_with("notifications/") || id.is_none() => return None,
+            _ => Err((-32601, format!("no method '{method}'"))),
+        };
+        let id = id?;
+        Some(match result {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err((code, message)) => {
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+            }
+        })
+    }
+
+    /// A `tools/call`: runs the operation, writes the audit line, and says the outcome as MCP does.
+    fn call(&mut self, params: &Value) -> Value {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        let arguments = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let outcome = self.operate(name, &arguments);
+        self.write_audit(name, &arguments, &outcome);
+        match outcome {
+            Ok(value) => json!({
+                "content": [{"type": "text", "text": value.to_string()}],
+                "structuredContent": value,
+                "isError": false
+            }),
+            Err(message) => json!({
+                "content": [{"type": "text", "text": message}],
+                "isError": true
+            }),
+        }
+    }
+
+    fn write_audit(&self, operation: &str, arguments: &Value, outcome: &Outcome) {
+        let Some(path) = &self.audit else { return };
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let line = json!({
+            "unix_time": time,
+            "token": self.token,
+            "mode": format!("{:?}", self.mode),
+            "operation": operation,
+            "arguments": arguments,
+            "ok": outcome.is_ok(),
+            "message": outcome.as_ref().err(),
+        });
+        // A log that cannot be written must not stop the agent's work, but it must not be silent
+        // either: the message goes to the error output.
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut file| {
+                use std::io::Write;
+                writeln!(file, "{line}")
+            });
+        if let Err(error) = written {
+            eprintln!("cannot write the audit log {}: {error}", path.display());
+        }
+    }
+
+    fn snapshot(&mut self) {
+        self.undo.push(Snapshot {
+            job: self.project.job.clone(),
+            sheet: self.project.sheet.clone(),
+            positions: self.positions.clone(),
+        });
+    }
+
+    /// Gives the sheet and the layout what a change left out: a cell for every node, formula
+    /// nodes for every formula, a place on the canvas for every node.
+    fn settle(&mut self) {
+        self.project.sheet_place_missing();
+        self.project.sync_formulas();
+        let top: Vec<NodeId> = self.project.job.graph.nodes.keys().copied().collect();
+        for (index, id) in top.into_iter().enumerate() {
+            self.positions.entry(id).or_insert(NodePosition {
+                x: 20.0 + 150.0 * (index % 6) as f32,
+                y: 60.0 + 120.0 * (index / 6) as f32,
+            });
+        }
+    }
+
+    fn operate(&mut self, name: &str, arguments: &Value) -> Outcome {
+        match name {
+            "list_tools" => Ok(self.list_tools()),
+            "get_program" => Ok(self.program()),
+            "validate" => Ok(self.validate()),
+            "sheet_get" => Ok(self.sheet_get()),
+            "new_project" => {
+                let title = text(arguments, "name")?;
+                self.undo.clear();
+                self.project = Project::new(self.project.tools.clone());
+                self.project.job.name = title;
+                self.positions.clear();
+                self.folder = None;
+                Ok(json!({"ok": true}))
+            }
+            "open_project" => {
+                let folder = PathBuf::from(text(arguments, "folder")?);
+                self.open(&folder).map_err(|error| error.to_string())?;
+                Ok(self.program())
+            }
+            "save_project" => {
+                let folder = match arguments.get("folder").and_then(Value::as_str) {
+                    Some(folder) => PathBuf::from(folder),
+                    None => self
+                        .folder
+                        .clone()
+                        .ok_or("the project has no folder yet: give 'folder'")?,
+                };
+                self.project
+                    .save(&folder, &self.positions)
+                    .map_err(|error| error.to_string())?;
+                self.folder = Some(folder.clone());
+                Ok(json!({"saved_to": folder.display().to_string()}))
+            }
+            "undo" => {
+                let before = self.undo.pop().ok_or("nothing to undo")?;
+                self.project.job = before.job;
+                self.project.sheet = before.sheet;
+                self.positions = before.positions;
+                Ok(json!({"ok": true, "changes_left_to_undo": self.undo.len()}))
+            }
+            _ => self.change(name, arguments),
+        }
+    }
+
+    /// The operations that change the project: each is one changeset, so undo takes it back whole.
+    fn change(&mut self, name: &str, arguments: &Value) -> Outcome {
+        self.snapshot();
+        let outcome = self.edit(name, arguments);
+        if outcome.is_err() {
+            // A refused edit leaves nothing behind.
+            self.undo.pop();
+            return outcome;
+        }
+        self.settle();
+        outcome
+    }
+
+    fn edit(&mut self, name: &str, arguments: &Value) -> Outcome {
+        match name {
+            "add_tool" => {
+                let tool = text(arguments, "tool_id")?;
+                let id = self
+                    .project
+                    .add_tool(&tool)
+                    .map_err(|error| error.to_string())?;
+                Ok(json!({"node": id.to_string()}))
+            }
+            "remove_node" => {
+                let id = node(arguments, "node")?;
+                if !self.project.graph().nodes.contains_key(&id) {
+                    return Err("that node does not exist".to_owned());
+                }
+                self.project.remove_node(id);
+                Ok(json!({"ok": true}))
+            }
+            "connect" => {
+                let (from, to) = (node(arguments, "from")?, node(arguments, "to")?);
+                self.project
+                    .connect(
+                        from,
+                        &text(arguments, "output")?,
+                        to,
+                        &text(arguments, "input")?,
+                    )
+                    .map_err(|error| error.to_string())?;
+                Ok(json!({"ok": true}))
+            }
+            "disconnect" => {
+                self.project
+                    .disconnect(node(arguments, "to")?, &text(arguments, "input")?);
+                Ok(json!({"ok": true}))
+            }
+            "set_param" => {
+                let id = node(arguments, "node")?;
+                let param = text(arguments, "param")?;
+                let value = arguments
+                    .get("value")
+                    .ok_or("the argument 'value' is missing")?;
+                let found = self
+                    .project
+                    .graph()
+                    .nodes
+                    .get(&id)
+                    .ok_or("that node does not exist")?;
+                let spec = self
+                    .project
+                    .descriptor_of(found)
+                    .and_then(|descriptor| descriptor.params.iter().find(|spec| spec.name == param))
+                    .ok_or_else(|| format!("the tool has no parameter '{param}'"))?
+                    .clone();
+                let value = param_value(&spec.kind, value)?;
+                spec.check(&value).map_err(|error| error.to_string())?;
+                self.project.set_param(id, &param, value);
+                Ok(json!({"ok": true}))
+            }
+            "sheet_set" => {
+                let at = cell(arguments, "cell")?;
+                self.project
+                    .sheet_set_text(at, &text(arguments, "text")?)
+                    .map_err(|error| error.to_string())?;
+                Ok(json!({"ok": true}))
+            }
+            other => Err(format!("no operation '{other}'")),
+        }
+    }
+
+    fn list_tools(&self) -> Value {
+        let ports = |ports: &[tool_api::PortSpec]| -> Vec<Value> {
+            ports
+                .iter()
+                .map(|port| {
+                    json!({"name": port.name, "type": port.port_type.to_string(), "optional": port.optional})
+                })
+                .collect()
+        };
+        let tools: Vec<Value> = self
+            .project
+            .tools
+            .descriptors()
+            .map(|descriptor| {
+                json!({
+                    "id": descriptor.id,
+                    "name": descriptor.name,
+                    "category": descriptor.category,
+                    "inputs": ports(&descriptor.inputs),
+                    "outputs": ports(&descriptor.outputs),
+                    "params": descriptor.params.iter().map(|param| json!({
+                        "name": param.name,
+                        "label": param.label,
+                        "kind": format!("{:?}", param.kind),
+                        "default": format!("{:?}", param.default),
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        json!({"tools": tools})
+    }
+
+    fn program(&self) -> Value {
+        let nodes: Vec<Value> = self
+            .project
+            .graph()
+            .nodes
+            .values()
+            .map(|node| {
+                let tool = match &node.kind {
+                    visioncore::NodeKind::Tool(tool) => Some(tool),
+                    _ => None,
+                };
+                json!({
+                    "id": node.id.to_string(),
+                    "name": node.name,
+                    "tool": tool.map(|tool| tool.tool.clone()),
+                    "formula": self.project.is_formula_node(node.id),
+                    "inputs": tool.map(|tool| tool.inputs.iter().map(|(input, binding)| {
+                        (input.clone(), format!("{binding:?}"))
+                    }).collect::<BTreeMap<_, _>>()),
+                    "params": tool.map(|tool| tool.params.iter().map(|(param, binding)| {
+                        (param.clone(), format!("{binding:?}"))
+                    }).collect::<BTreeMap<_, _>>()),
+                    "cell": self.project.sheet.cells.get(&node.id).map(|at| at.name()),
+                })
+            })
+            .collect();
+        let tags: Vec<Value> = self
+            .project
+            .job
+            .tags
+            .tags
+            .values()
+            .map(|tag| json!({"name": tag.name, "type": format!("{:?}", tag.data_type)}))
+            .collect();
+        json!({"name": self.project.job.name, "nodes": nodes, "tags": tags})
+    }
+
+    fn validate(&self) -> Value {
+        let problems: Vec<Value> = visioncore::validate(&self.project.job, &self.project.tools)
+            .into_iter()
+            .map(|problem| {
+                json!({"node": problem.node.map(|id| id.to_string()), "message": problem.message})
+            })
+            .collect();
+        json!({"valid": problems.is_empty(), "problems": problems})
+    }
+
+    fn sheet_get(&self) -> Value {
+        let extent = self.project.sheet_extent().unwrap_or(CellPos::new(0, 0));
+        let values = self.project.sheet_values(&|_, _| None);
+        let mut cells = Vec::new();
+        for row in 0..=extent.row {
+            for col in 0..=extent.col {
+                let at = CellPos::new(col, row);
+                let typed = self.project.sheet_cell_text(at);
+                if typed.is_empty() {
+                    continue;
+                }
+                cells.push(json!({
+                    "cell": at.name(),
+                    "typed": typed,
+                    "shown": studio_core::sheet_cells::display(&values.get(at), self.project.sheet_style(at).format),
+                }));
+            }
+        }
+        json!({"cells": cells})
+    }
+}
+
+/// The operations, as `tools/list` describes them.
+fn operations() -> Vec<Value> {
+    let object = |properties: Value, required: &[&str]| json!({"type": "object", "properties": properties, "required": required});
+    let string = json!({"type": "string"});
+    vec![
+        json!({"name": "list_tools", "description": "Every tool with its ports and parameters.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "new_project", "description": "Start an empty project.",
+            "inputSchema": object(json!({"name": string}), &["name"])}),
+        json!({"name": "open_project", "description": "Open a project folder.",
+            "inputSchema": object(json!({"folder": string}), &["folder"])}),
+        json!({"name": "save_project", "description": "Save the project into its folder, or into 'folder'.",
+            "inputSchema": object(json!({"folder": string}), &[])}),
+        json!({"name": "get_program", "description": "The nodes, their wires and parameters, and the tags.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "add_tool", "description": "Add a tool (an id from list_tools) and give its node id.",
+            "inputSchema": object(json!({"tool_id": string}), &["tool_id"])}),
+        json!({"name": "remove_node", "description": "Remove a node and its wires.",
+            "inputSchema": object(json!({"node": string}), &["node"])}),
+        json!({"name": "connect", "description": "Wire an output of one node to an input of another; refused when the types differ.",
+            "inputSchema": object(json!({"from": string, "output": string, "to": string, "input": string}),
+                &["from", "output", "to", "input"])}),
+        json!({"name": "disconnect", "description": "Take the wire off an input.",
+            "inputSchema": object(json!({"to": string, "input": string}), &["to", "input"])}),
+        json!({"name": "set_param", "description": "Set a parameter: a number, a flag, text, or {\"x\":1,\"y\":2} for a point; refused when it does not fit the parameter.",
+            "inputSchema": object(json!({"node": string, "param": string, "value": {}}), &["node", "param", "value"])}),
+        json!({"name": "sheet_set", "description": "Type a number, text or a formula (=B3*2, =GETCOUNT(Blob)) into a sheet cell.",
+            "inputSchema": object(json!({"cell": string, "text": string}), &["cell", "text"])}),
+        json!({"name": "sheet_get", "description": "The cells that hold something, as typed and as shown.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "validate", "description": "What is wrong with the program, in words.",
+            "inputSchema": object(json!({}), &[])}),
+        json!({"name": "undo", "description": "Take back the last change (each change is one changeset).",
+            "inputSchema": object(json!({}), &[])}),
+    ]
+}

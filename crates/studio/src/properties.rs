@@ -83,6 +83,79 @@ pub fn train_segment_from_library(library: &dataset::Dataset) -> Result<String, 
         .map_err(|error| error.to_string())
 }
 
+/// Learns the font of a Classic OCR node from the library: each picture in the folder `lines` is
+/// a line of text, and what it says is its file name without the extension (`SN90817.png`).
+pub fn learn_font_from_library(
+    library: &dataset::Dataset,
+    bright: bool,
+    threshold: u8,
+) -> Result<String, String> {
+    let mut examples = Vec::new();
+    for id in library.list(&dataset::Filter {
+        folder: Some("lines".to_owned()),
+        ..dataset::Filter::default()
+    }) {
+        let Some(dataset::Source::Import(file)) = library.meta(id).map(|meta| meta.source.clone())
+        else {
+            continue;
+        };
+        let typed = std::path::Path::new(&file)
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let bytes = library.bytes(id).map_err(|error| error.to_string())?;
+        let picture = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
+        examples.push((picture.to_luma8(), typed));
+    }
+    tool_ocr_classic::learn(&examples, bright, threshold)
+}
+
+/// The Learn section of a Classic OCR node.
+fn learn_font_section(
+    ui: &mut Ui,
+    project: &mut Project,
+    node: NodeId,
+    library: Option<&dataset::Dataset>,
+) {
+    ui.strong("Learn a font from your printing");
+    let Some(library) = library else {
+        ui.weak("Save the project and fill its Dataset pane first.");
+        return;
+    };
+    ui.weak(
+        "Put pictures of lines of text in the library folder 'lines', each named by what it \
+         says (SN90817.png). The polarity and threshold below are used to cut the characters.",
+    );
+    let literal = |project: &Project, name: &str| -> Option<ParamValue> {
+        match project.graph().nodes.get(&node).map(|found| &found.kind) {
+            Some(NodeKind::Tool(tool)) => match tool.params.get(name) {
+                Some(Binding::Literal(value)) => Some(value.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let bright =
+        matches!(literal(project, "polarity"), Some(ParamValue::Choice(c)) if c == "bright");
+    let threshold = match literal(project, "threshold") {
+        Some(ParamValue::Integer(level)) => u8::try_from(level).unwrap_or(128),
+        _ => 128,
+    };
+    let result_key = ui.make_persistent_id(("learn-font-result", node));
+    if ui.button("Learn the font").clicked() {
+        let message = match learn_font_from_library(library, bright, threshold) {
+            Ok(font) => {
+                project.set_param(node, "font", ParamValue::Text(font));
+                "Learned.".to_owned()
+            }
+            Err(reason) => format!("Not learned: {reason}"),
+        };
+        ui.data_mut(|data| data.insert_temp(result_key, message));
+    }
+    if let Some(message) = ui.data(|data| data.get_temp::<String>(result_key)) {
+        ui.label(message);
+    }
+}
+
 /// The Train section of a Segment node: pictures and masks of the library.
 fn train_segment_section(
     ui: &mut Ui,
@@ -245,6 +318,9 @@ pub fn show(
     ui.separator();
     if descriptor.id == tool_classify::ID {
         train_section(ui, project, id, dataset);
+        ui.separator();
+    } else if descriptor.id == tool_ocr_classic::ID {
+        learn_font_section(ui, project, id, dataset);
         ui.separator();
     } else if descriptor.id == tool_segment::ID {
         train_segment_section(ui, project, id, dataset);
@@ -1251,6 +1327,55 @@ mod training_tests {
         }
         let text = train_segment_from_library(&library)?;
         assert!(edge_segment::Model::from_text(&text).is_ok());
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn lines_named_by_their_text_teach_the_ocr_node_a_font()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("learn-font-{}", std::process::id()));
+        let mut library = dataset::Dataset::open(&folder)?;
+        // Two letters of a made-up printing: a bar, and a box, 7 rows high.
+        let mut line = image::GrayImage::from_pixel(60, 30, image::Luma([255]));
+        for y in 8..22 {
+            for x in 10..14 {
+                line.put_pixel(x, y, image::Luma([0]));
+            }
+            for x in 30..42 {
+                if y < 10 || y >= 20 || x < 32 || x >= 40 {
+                    line.put_pixel(x, y, image::Luma([0]));
+                }
+            }
+        }
+        let mut bytes = Vec::new();
+        image::ImageEncoder::write_image(
+            image::codecs::png::PngEncoder::new(&mut bytes),
+            line.as_raw(),
+            60,
+            30,
+            image::ExtendedColorType::L8,
+        )?;
+        library.add(
+            &bytes,
+            dataset::Source::Import("IO.png".to_owned()),
+            "lines",
+            1,
+        )?;
+        let font = learn_font_from_library(&library, false, 128)?;
+        assert!(font.contains("\"I\"") && font.contains("\"O\""), "{font}");
+        // A name that does not match the cuts is refused with the reason.
+        let mut library = dataset::Dataset::open(&folder.join("second"))?;
+        library.add(
+            &bytes,
+            dataset::Source::Import("IOX.png".to_owned()),
+            "lines",
+            1,
+        )?;
+        assert!(
+            learn_font_from_library(&library, false, 128)
+                .is_err_and(|e| e.contains("3 characters"))
+        );
         std::fs::remove_dir_all(&folder)?;
         Ok(())
     }

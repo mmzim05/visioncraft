@@ -28,6 +28,7 @@ dataset = { path = "../dataset" }
 edge-classify = { path = "../edge-classify" }
 edge-segment = { path = "../edge-segment" }
 tool-segment = { path = "../../tools/segment" }
+tool-ocr-classic = { path = "../../tools/ocr-classic" }
 tool-classify = { path = "../../tools/classify" }
 discovery = { path = "../discovery" }
 driver-api.workspace = true

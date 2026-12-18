@@ -6221,6 +6221,7 @@ dependencies = [
  "toml 0.9.12+spec-1.1.0",
  "tool-api",
  "tool-classify",
+ "tool-ocr-classic",
  "tool-segment",
  "updater",
  "vision-gpu",
@@ -6932,6 +6933,8 @@ dependencies = [
 name = "tool-ocr-classic"
 version = "0.0.1"
 dependencies = [
+ "image",
+ "serde_json",
  "testkit",
  "tool-api",
  "vision-toolkit",

@@ -270,6 +270,11 @@ fn descriptor() -> Descriptor {
             ParamSpec::choice("polarity", "Text is", &["dark", "bright"], "dark"),
             ParamSpec::integer("threshold", "Threshold (0 to 255)", 0, 255, 128),
             ParamSpec::text("expected", "Expected text (verify when not empty)", ""),
+            ParamSpec::text(
+                "font",
+                "Learned font (made by Learn in the properties pane; empty: the built-in font)",
+                "",
+            ),
             ParamSpec::number(
                 "min_score",
                 "Lowest score of a character (0 to 1)",
@@ -342,14 +347,19 @@ fn agreement(cells: &[[bool; 5]; 7], rows: &[u8; 7]) -> usize {
         .sum()
 }
 
-/// The text of one picture, the score of each character (0 to 1), and the characters read.
-fn read(foreground: &[Vec<bool>]) -> (String, Vec<f64>) {
+/// One character cut out of a line: whether a space came before it and its 5 by 7 cells.
+struct Glyph {
+    space_before: bool,
+    cells: [[bool; 5]; 7],
+}
+
+/// Cuts a line into characters and samples each on the 5 by 7 grid.
+fn glyphs(foreground: &[Vec<bool>]) -> Vec<Glyph> {
     let Some(ink) = ink(foreground) else {
-        return (String::new(), Vec::new());
+        return Vec::new();
     };
     let cell = (ink.bottom - ink.top + 1) as f64 / 7.0;
-    let mut text = String::new();
-    let mut scores = Vec::new();
+    let mut found = Vec::new();
     let mut x = 0;
     let mut previous_end: Option<usize> = None;
     while x < ink.columns.len() {
@@ -362,11 +372,7 @@ fn read(foreground: &[Vec<bool>]) -> (String, Vec<f64>) {
             x += 1;
         }
         let end = x;
-        if let Some(before) = previous_end
-            && (start - before) as f64 > 5.0 * cell
-        {
-            text.push(' ');
-        }
+        let space_before = previous_end.is_some_and(|before| (start - before) as f64 > 5.0 * cell);
         previous_end = Some(end);
         // The grid is centred on the ink of the character, one cell is a seventh of the height.
         let left = (start + end) as f64 / 2.0 - 2.5 * cell;
@@ -389,9 +395,65 @@ fn read(foreground: &[Vec<bool>]) -> (String, Vec<f64>) {
                 *on = all > 0 && f64::from(hit) * 2.0 >= f64::from(all);
             }
         }
-        let (best, same) = FONT
+        found.push(Glyph {
+            space_before,
+            cells: sampled,
+        });
+    }
+    found
+}
+
+/// The rows of a sampled character, as the font writes them.
+fn rows_of(cells: &[[bool; 5]; 7]) -> [u8; 7] {
+    let mut rows = [0u8; 7];
+    for (row, line) in rows.iter_mut().zip(cells) {
+        for (column, on) in line.iter().enumerate() {
+            *row |= u8::from(*on) << (4 - column);
+        }
+    }
+    rows
+}
+
+/// The font a node reads with: what was learned (a character may have several shapes) and the
+/// built-in font for every character that was not learned.
+struct Font(Vec<(char, [u8; 7])>);
+
+impl Font {
+    fn new(learned: &str) -> Result<Self, ToolError> {
+        let mut shapes: Vec<(char, [u8; 7])> = Vec::new();
+        if !learned.trim().is_empty() {
+            let map: std::collections::BTreeMap<String, Vec<[u8; 7]>> =
+                serde_json::from_str(learned).map_err(|error| {
+                    ToolError::Failed(format!("the learned font cannot be read: {error}"))
+                })?;
+            for (key, variants) in map {
+                let Some(character) = key.chars().next() else {
+                    continue;
+                };
+                shapes.extend(variants.into_iter().map(|rows| (character, rows)));
+            }
+        }
+        for (character, rows) in FONT {
+            if !shapes.iter().any(|(known, _)| *known == character) {
+                shapes.push((character, rows));
+            }
+        }
+        Ok(Self(shapes))
+    }
+}
+
+/// The text of one picture, the score of each character (0 to 1), and the characters read.
+fn read(foreground: &[Vec<bool>], font: &Font) -> (String, Vec<f64>) {
+    let mut text = String::new();
+    let mut scores = Vec::new();
+    for glyph in glyphs(foreground) {
+        if glyph.space_before {
+            text.push(' ');
+        }
+        let (best, same) = font
+            .0
             .iter()
-            .map(|(character, rows)| (*character, agreement(&sampled, rows)))
+            .map(|(character, rows)| (*character, agreement(&glyph.cells, rows)))
             .fold(
                 ('?', 0),
                 |best, next| if next.1 > best.1 { next } else { best },
@@ -402,13 +464,50 @@ fn read(foreground: &[Vec<bool>]) -> (String, Vec<f64>) {
     (text, scores)
 }
 
-fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
-    let gray = to_gray8(inputs.image("image")?)?;
-    let level = u8::try_from(params.integer("threshold")?)
-        .map_err(|_| ToolError::Failed("threshold out of range".to_owned()))?;
-    let bright = params.text("polarity")? == "bright";
+/// Learns a font from lines of text in the user's own printing: each example is a picture of one
+/// line and what it says. The picture is cut into foreground at `threshold` as the node does. The
+/// number of characters cut out must be the number of non-space characters typed, so each cut
+/// can be given its letter. Gives the font as the text for the node's `font` parameter.
+///
+/// # Errors
+///
+/// An example whose cuts do not match its text, or no example.
+pub fn learn(
+    examples: &[(image::GrayImage, String)],
+    bright: bool,
+    threshold: u8,
+) -> Result<String, String> {
+    let mut shapes: std::collections::BTreeMap<String, Vec<[u8; 7]>> =
+        std::collections::BTreeMap::new();
+    for (picture, typed) in examples {
+        let foreground = foreground_of(picture, bright, threshold);
+        let cut = glyphs(&foreground);
+        let letters: Vec<char> = typed.chars().filter(|c| !c.is_whitespace()).collect();
+        if cut.len() != letters.len() {
+            return Err(format!(
+                "'{typed}' has {} characters but {} were cut out of its picture: check the \
+                 threshold, the polarity and that the characters do not touch",
+                letters.len(),
+                cut.len()
+            ));
+        }
+        for (glyph, letter) in cut.iter().zip(letters) {
+            let rows = rows_of(&glyph.cells);
+            let list = shapes.entry(letter.to_string()).or_default();
+            if !list.contains(&rows) {
+                list.push(rows);
+            }
+        }
+    }
+    if shapes.is_empty() {
+        return Err("no examples to learn from".to_owned());
+    }
+    serde_json::to_string(&shapes).map_err(|error| error.to_string())
+}
+
+fn foreground_of(gray: &image::GrayImage, bright: bool, level: u8) -> Vec<Vec<bool>> {
     let (width, height) = gray.dimensions();
-    let foreground: Vec<Vec<bool>> = (0..height)
+    (0..height)
         .map(|y| {
             (0..width)
                 .map(|x| {
@@ -421,8 +520,17 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
                 })
                 .collect()
         })
-        .collect();
-    let (text, scores) = read(&foreground);
+        .collect()
+}
+
+fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
+    let gray = to_gray8(inputs.image("image")?)?;
+    let level = u8::try_from(params.integer("threshold")?)
+        .map_err(|_| ToolError::Failed("threshold out of range".to_owned()))?;
+    let bright = params.text("polarity")? == "bright";
+    let foreground = foreground_of(&gray, bright, level);
+    let font = Font::new(params.text("font")?)?;
+    let (text, scores) = read(&foreground, &font);
     let score = if scores.is_empty() {
         0.0
     } else {
@@ -615,6 +723,38 @@ mod tests {
         let output = read_text(blurred, &Params::new())?;
         assert_eq!(output.values.text("text")?, "SN 90817 B2");
         assert!(output.values.number("score")? > 0.9);
+        Ok(())
+    }
+
+    /// A user whose "X" looks like the built-in "Z", "Y" like "Q" and "Z" like "5": the built-in
+    /// font reads their printing wrongly, a font learned from one example line reads it right.
+    #[test]
+    fn a_learned_font_reads_a_users_own_printing() -> Result<(), ToolError> {
+        let gray = |text: &str| -> Result<image::GrayImage, ToolError> {
+            to_gray8(&draw(text, 5, false)?)
+        };
+        let font =
+            learn(&[(gray("ZQ5")?, "XYZ".to_owned())], false, 128).map_err(ToolError::Failed)?;
+        let learned = Params::new().with("font", ParamValue::Text(font));
+        let line = draw("5ZQ", 5, false)?;
+        let built_in = read_text(line.clone(), &Params::new())?;
+        assert_eq!(built_in.values.text("text")?, "5ZQ");
+        let output = read_text(line, &learned)?;
+        assert_eq!(output.values.text("text")?, "ZXY");
+        // Characters that were not learned still read with the built-in font.
+        let mixed = read_text(draw("5ZQ7", 5, false)?, &learned)?;
+        assert_eq!(mixed.values.text("text")?, "ZXY7");
+        Ok(())
+    }
+
+    #[test]
+    fn learning_refuses_an_example_whose_cuts_do_not_match_its_text() -> Result<(), ToolError> {
+        let picture = to_gray8(&draw("AB", 5, false)?)?;
+        let result = learn(&[(picture, "ABC".to_owned())], false, 128);
+        assert!(result.is_err_and(|message| message.contains("3 characters but 2")));
+        assert!(learn(&[], false, 128).is_err());
+        let broken = Params::new().with("font", ParamValue::Text("{".to_owned()));
+        assert!(read_text(draw("A", 5, false)?, &broken).is_err());
         Ok(())
     }
 }

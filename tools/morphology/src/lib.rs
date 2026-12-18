@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 #[cfg(test)]
-use imageproc::distance_transform::Norm;
-#[cfg(test)]
-use imageproc::morphology::{close, dilate, erode, open};
-#[cfg(test)]
 use tool_api::Value;
 use tool_api::{
     Descriptor, FnTool, ParamSpec, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
 };
 use vision_gpu::Gpu;
+#[cfg(test)]
+use vision_toolkit::primitives::Norm;
+#[cfg(test)]
+use vision_toolkit::primitives::{close, dilate, erode, open};
 #[cfg(test)]
 use vision_toolkit::{from_gray8, to_gray8};
 

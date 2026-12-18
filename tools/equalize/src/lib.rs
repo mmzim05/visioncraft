@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 #[cfg(test)]
-use imageproc::contrast::equalize_histogram;
-#[cfg(test)]
 use tool_api::Value;
 use tool_api::{
     Descriptor, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
 };
 use vision_gpu::Gpu;
 use vision_toolkit::equalize_lut;
+#[cfg(test)]
+use vision_toolkit::primitives::equalize_histogram;
 #[cfg(test)]
 use vision_toolkit::{from_gray8, to_gray8};
 

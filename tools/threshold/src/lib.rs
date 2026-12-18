@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-#[cfg(test)]
-use imageproc::contrast::{ThresholdType, otsu_level, threshold};
 use tool_api::{
     Descriptor, FnTool, IntKind, ParamSpec, Params, PortSpec, PortType, SheetCell, Tool, ToolError,
     ToolOutput, Value, Values,
 };
 use vision_gpu::Gpu;
 use vision_toolkit::otsu_from_histogram;
+#[cfg(test)]
+use vision_toolkit::primitives::{ThresholdType, otsu_level, threshold};
 #[cfg(test)]
 use vision_toolkit::{from_gray8, to_gray8};
 

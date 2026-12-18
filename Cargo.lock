@@ -6686,7 +6686,6 @@ name = "tool-blob"
 version = "0.0.1"
 dependencies = [
  "image",
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",
@@ -6697,7 +6696,6 @@ dependencies = [
 name = "tool-blur"
 version = "0.0.1"
 dependencies = [
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",
@@ -6822,7 +6820,6 @@ dependencies = [
 name = "tool-equalize"
 version = "0.0.1"
 dependencies = [
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",
@@ -6870,7 +6867,6 @@ name = "tool-flaw-detection"
 version = "0.0.1"
 dependencies = [
  "image",
- "imageproc",
  "testkit",
  "tool-api",
  "vision-toolkit",
@@ -6924,7 +6920,6 @@ dependencies = [
 name = "tool-morphology"
 version = "0.0.1"
 dependencies = [
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",
@@ -7049,7 +7044,6 @@ dependencies = [
 name = "tool-sobel"
 version = "0.0.1"
 dependencies = [
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",
@@ -7060,7 +7054,6 @@ dependencies = [
 name = "tool-threshold"
 version = "0.0.1"
 dependencies = [
- "imageproc",
  "testkit",
  "tool-api",
  "vision-gpu",

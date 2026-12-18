@@ -11,11 +11,11 @@
 use std::sync::Arc;
 
 use image::{GrayImage, Luma};
-use imageproc::region_labelling::{Connectivity, connected_components};
 use tool_api::{
     Blob, Descriptor, FnTool, IntKind, OverlayItem, OverlayRole, OverlayShape, ParamSpec, Params,
     Point, PortSpec, PortType, Rect, Region, SheetCell, Tool, ToolError, ToolOutput, Value, Values,
 };
+use vision_toolkit::primitives::{Connectivity, connected_components};
 use vision_toolkit::to_gray8;
 
 /// The tool id.

@@ -14,6 +14,17 @@ mod mask;
 mod pose;
 mod shape;
 
+/// The image primitives the CPU tools build on. Only this crate depends on `imageproc`; a tool
+/// reaches it through these names, so a replacement changes this one list.
+pub mod primitives {
+    pub use imageproc::contrast::{ThresholdType, equalize_histogram, otsu_level, threshold};
+    pub use imageproc::distance_transform::Norm;
+    pub use imageproc::filter::{gaussian_blur_f32, sharpen_gaussian};
+    pub use imageproc::gradients::sobel_gradients;
+    pub use imageproc::morphology::{close, dilate, erode, open};
+    pub use imageproc::region_labelling::{Connectivity, connected_components};
+}
+
 pub use color::{delta_e, rgb_to_hsv, rgb_to_lab};
 pub use convert::{from_gray8, from_rgb8, to_gray8, to_rgb8, to_unit};
 pub use correlate::{

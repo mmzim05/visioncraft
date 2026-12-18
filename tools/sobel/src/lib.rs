@@ -3,8 +3,6 @@
 use std::sync::Arc;
 
 #[cfg(test)]
-use imageproc::gradients::sobel_gradients;
-#[cfg(test)]
 use tool_api::Value;
 use tool_api::{
     Descriptor, FnTool, Params, PortSpec, PortType, Tool, ToolError, ToolOutput, Values,
@@ -12,6 +10,8 @@ use tool_api::{
 #[cfg(test)]
 use tool_api::{Image, Layout};
 use vision_gpu::Gpu;
+#[cfg(test)]
+use vision_toolkit::primitives::sobel_gradients;
 #[cfg(test)]
 use vision_toolkit::to_gray8;
 

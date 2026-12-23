@@ -123,7 +123,7 @@ pub struct Behavior {
     /// The node whose image the image pane keeps showing whatever is selected.
     pub viewer_pin: Option<visioncore::NodeId>,
     /// The overlay level chosen for single nodes, which wins over the global one.
-    node_detail: std::collections::HashMap<visioncore::NodeId, crate::viewer::Detail>,
+    pub(crate) node_detail: std::collections::BTreeMap<visioncore::NodeId, crate::viewer::Detail>,
     /// What each key, mouse button and the wheel does.
     pub controls: crate::Controls,
     /// The node editor's background and snapping.
@@ -176,7 +176,7 @@ impl Behavior {
             popped: Vec::new(),
             in_window: false,
             viewer_pin: None,
-            node_detail: std::collections::HashMap::new(),
+            node_detail: std::collections::BTreeMap::new(),
             controls: crate::Controls::default(),
             editor: crate::EditorPrefs::default(),
             previews: crate::previews::NodePreviews::default(),

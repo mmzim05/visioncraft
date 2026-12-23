@@ -187,7 +187,7 @@ impl Studio {
             ));
         };
         workspaces
-            .save(name, &self.tree)
+            .save(name, &self.current_layout())
             .map_err(|error| FileError::Io(std::path::PathBuf::from(name), error))?;
         self.behavior
             .log

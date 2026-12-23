@@ -38,7 +38,7 @@ impl View {
 }
 
 /// How much of the overlay the viewer draws.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Detail {
     /// No overlay, only the picture.
     Off,

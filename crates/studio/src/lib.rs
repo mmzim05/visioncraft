@@ -55,7 +55,8 @@ pub use tags::value_text;
 pub use theme::{Mode, Palette, omarchy_theme_dirs};
 pub use timings::{Study, Timings, study};
 pub use update::{Fetch, curl_latest};
-pub use workspace::Workspaces;
+pub use viewer::Detail as OverlayDetail;
+pub use workspace::{Layout, Workspaces};
 
 /// Every built-in tool: what a new project can use.
 #[must_use]
@@ -200,8 +201,8 @@ impl Studio {
     #[must_use]
     pub fn with_workspaces_dir(mut self, dir: std::path::PathBuf) -> Self {
         let workspaces = Workspaces::new(dir);
-        if let Some(tree) = workspaces.load(workspace::LAST) {
-            self.tree = tree;
+        if let Some(layout) = workspaces.load(workspace::LAST) {
+            self.set_layout(layout);
         }
         self.workspaces = Some(workspaces);
         self
@@ -214,21 +215,36 @@ impl Studio {
     /// The layout cannot be written.
     pub fn save_last_workspace(&self) -> std::io::Result<()> {
         match &self.workspaces {
-            Some(workspaces) => workspaces.save(workspace::LAST, &self.tree),
+            Some(workspaces) => workspaces.save(workspace::LAST, &self.current_layout()),
             None => Ok(()),
         }
     }
 
-    /// Replaces the layout of the panes.
-    pub fn set_layout(&mut self, tree: Tree<Pane>) {
-        self.tree = tree;
+    /// Replaces the layout of the panes. The overlay levels it names are set; other nodes keep
+    /// theirs, since a named workspace is used with more than one project.
+    pub fn set_layout(&mut self, layout: impl Into<Layout>) {
+        let layout = layout.into();
+        self.tree = layout.tree;
+        self.behavior.maximized = layout.maximized;
+        self.behavior.popped = layout.popped;
+        self.behavior.node_detail.extend(layout.node_overlay);
+    }
+
+    /// The layout as it is now, to save it.
+    pub(crate) fn current_layout(&self) -> Layout {
+        Layout {
+            tree: self.tree.clone(),
+            maximized: self.behavior.maximized,
+            popped: self.behavior.popped.clone(),
+            node_overlay: self.behavior.node_detail.clone(),
+        }
     }
 
     /// The layout as data, to compare layouts (the order of the tiles in the text varies, the
     /// data does not).
     #[must_use]
     pub fn layout(&self) -> serde_json::Value {
-        serde_json::to_value(&self.tree).unwrap_or_default()
+        serde_json::to_value(self.current_layout()).unwrap_or_default()
     }
 
     /// The runtimes pane's state.

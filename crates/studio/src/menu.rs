@@ -446,7 +446,7 @@ impl Studio {
                 let imported = self.import_omarchy_theme(&name);
                 self.report_theme(imported);
             }
-            Command::ResetLayout => self.tree = default_workspace(),
+            Command::ResetLayout => self.set_layout(default_workspace()),
             Command::TogglePane(pane) => self.toggle_pane(pane),
             Command::SaveWorkspace => {
                 self.chrome.dialog = Some(Dialog {
@@ -455,8 +455,8 @@ impl Studio {
                 });
             }
             Command::LoadWorkspace(name) => {
-                if let Some(tree) = self.workspaces.as_ref().and_then(|w| w.load(&name)) {
-                    self.tree = tree;
+                if let Some(layout) = self.workspaces.as_ref().and_then(|w| w.load(&name)) {
+                    self.set_layout(layout);
                 }
             }
             Command::DeleteWorkspace(name) => {

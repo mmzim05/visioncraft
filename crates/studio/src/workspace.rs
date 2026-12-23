@@ -1,13 +1,44 @@
 //! Named workspaces: the layout of the panes, saved per user on this PC, outside the project.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use egui_tiles::Tree;
+use serde::{Deserialize, Serialize};
+use visioncore::NodeId;
 
-use crate::Pane;
+use crate::{OverlayDetail, Pane};
 
 /// The name the layout of the last session is saved under.
 pub const LAST: &str = "last";
+
+/// What a workspace keeps: where the panes are and how they are shown.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Layout {
+    /// The panes in their tiles.
+    pub tree: Tree<Pane>,
+    /// The pane that fills the whole window, if one does.
+    #[serde(default)]
+    pub maximized: Option<Pane>,
+    /// The panes in a window of their own.
+    #[serde(default)]
+    pub popped: Vec<Pane>,
+    /// The overlay level of the nodes that have one of their own.
+    #[serde(default)]
+    pub node_overlay: BTreeMap<NodeId, OverlayDetail>,
+}
+
+impl From<Tree<Pane>> for Layout {
+    /// The panes in their tiles, none maximized or popped out.
+    fn from(tree: Tree<Pane>) -> Self {
+        Self {
+            tree,
+            maximized: None,
+            popped: Vec::new(),
+            node_overlay: BTreeMap::new(),
+        }
+    }
+}
 
 /// A folder of saved layouts, one JSON file each.
 pub struct Workspaces {
@@ -61,14 +92,14 @@ impl Workspaces {
     /// # Errors
     ///
     /// The name is not valid or the file cannot be written.
-    pub fn save(&self, name: &str, tree: &Tree<Pane>) -> std::io::Result<()> {
+    pub fn save(&self, name: &str, layout: &Layout) -> std::io::Result<()> {
         if !Self::valid_name(name) {
             return Err(std::io::Error::other(
                 "a workspace name has letters, digits, spaces, - and _ only",
             ));
         }
         std::fs::create_dir_all(&self.dir)?;
-        let text = serde_json::to_string_pretty(tree).map_err(std::io::Error::other)?;
+        let text = serde_json::to_string_pretty(layout).map_err(std::io::Error::other)?;
         let path = self.path(name);
         let temporary = path.with_extension("tmp");
         std::fs::write(&temporary, text)?;
@@ -76,14 +107,17 @@ impl Workspaces {
     }
 
     /// A saved layout, or `None` when there is none by that name or it cannot be read (a file
-    /// from a version with other panes, for example).
+    /// from a version with other panes, for example). A file from before layouts kept more than
+    /// the tiles is the tiles alone.
     #[must_use]
-    pub fn load(&self, name: &str) -> Option<Tree<Pane>> {
+    pub fn load(&self, name: &str) -> Option<Layout> {
         if !Self::valid_name(name) {
             return None;
         }
         let text = std::fs::read_to_string(self.path(name)).ok()?;
-        serde_json::from_str(&text).ok()
+        serde_json::from_str(&text)
+            .or_else(|_| serde_json::from_str::<Tree<Pane>>(&text).map(Layout::from))
+            .ok()
     }
 
     /// Deletes a saved layout.

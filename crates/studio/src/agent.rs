@@ -1,11 +1,11 @@
 //! The agent connection: an MCP server inside the studio on a local socket, in Manual mode.
 //!
-//! An AI agent that speaks MCP connects to the socket (`mcp.sock` in the studio folder; Windows has
-//! Unix sockets too, since Windows 10 version 1803). The agent
-//! works on a project of its own in the server (it can save it into a folder, and the user opens
-//! it from File). It starts from a copy of the project that is open in the window. Every call that changes something stops here: the window shows what the agent
-//! wants to do and the user allows or refuses it. Reads need no answer. An unanswered request is
-//! refused after two minutes.
+//! An AI agent that speaks MCP connects to the socket (`mcp.sock` in the studio folder; Windows
+//! has Unix sockets too, since Windows 10 version 1803). The agent works on a project of its own
+//! in the server (it can save it into a folder, and the user opens it from File). It starts from a
+//! copy of the project that is open in the window. Every call that changes something stops here:
+//! the window shows what the agent wants to do and the user allows or refuses it. Reads need no
+//! answer. An unanswered request is refused after two minutes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

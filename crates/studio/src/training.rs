@@ -13,22 +13,75 @@ use visioncore::{Binding, NodeId, NodeKind};
 
 /// The largest size of a picture in the results window, in points and in pixels.
 const PICTURE: [u32; 2] = [240, 120];
-/// The color of a mask drawn over its picture.
+/// The color of a mask or a box drawn over its picture.
 const MASK: [u8; 3] = [0x6e, 0xe0, 0x9a];
+/// The color of a box whose character was read wrong.
+const WRONG: [u8; 3] = [0xff, 0x5a, 0x5a];
+
+/// A box drawn over a picture of the results window.
+struct Mark {
+    /// Where it is, as shares of the width and height of the picture.
+    place: egui::Rect,
+    label: String,
+    /// Whether what is in it was read wrong.
+    wrong: bool,
+}
+
+impl Mark {
+    fn new([left, top, right, bottom]: [u32; 4], of: (u32, u32), label: String) -> Self {
+        let share = |x: u32, y: u32| egui::pos2(x as f32 / of.0 as f32, y as f32 / of.1 as f32);
+        Self {
+            place: egui::Rect::from_min_max(share(left, top), share(right, bottom)),
+            label,
+            wrong: false,
+        }
+    }
+
+    /// The box as it was drawn by hand.
+    fn drawn(one: &dataset::LabelBox, of: (u32, u32)) -> Self {
+        Self::new(place_of(one), of, one.label.clone())
+    }
+}
+
+fn place_of(one: &dataset::LabelBox) -> [u32; 4] {
+    [one.left, one.top, one.right, one.bottom]
+}
+
+/// A picture of the results window with the boxes over it.
+struct Picture {
+    /// What it shows, for a screen reader.
+    what: &'static str,
+    image: egui::ColorImage,
+    marks: Vec<Mark>,
+}
+
+impl Picture {
+    const fn new(what: &'static str, image: egui::ColorImage) -> Self {
+        Self {
+            what,
+            image,
+            marks: Vec::new(),
+        }
+    }
+
+    fn with_marks(mut self, marks: Vec<Mark>) -> Self {
+        self.marks = marks;
+        self
+    }
+}
 
 /// One picture the model was asked about.
 struct Shown {
     /// Its name in the library and what the model said.
     caption: String,
-    /// The picture, or for a segmenter the picture with the marked and with the found mask, each
-    /// with what it shows.
-    pictures: Vec<(&'static str, egui::ColorImage)>,
+    /// The picture, or the picture with what was marked and with what was found.
+    pictures: Vec<Picture>,
     /// The same on the GPU, made when they are first on screen.
     textures: Vec<egui::TextureHandle>,
 }
 
 impl Shown {
-    const fn new(caption: String, pictures: Vec<(&'static str, egui::ColorImage)>) -> Self {
+    const fn new(caption: String, pictures: Vec<Picture>) -> Self {
         Self {
             caption,
             pictures,
@@ -37,13 +90,17 @@ impl Shown {
     }
 
     fn show(&mut self, ui: &mut Ui) {
+        // The labels of the boxes stand above the picture.
+        if self.pictures.iter().any(|one| !one.marks.is_empty()) {
+            ui.add_space(14.0);
+        }
         ui.horizontal_wrapped(|ui| {
             for index in 0..self.pictures.len() {
-                let size = self.pictures[index].1.source_size;
+                let size = self.pictures[index].image.source_size;
                 let size = size * (ui.available_width().max(20.0) / size.x).min(1.0);
                 let (area, response) = ui.allocate_exact_size(size, egui::Sense::hover());
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Image, true, self.pictures[index].0)
+                    egui::WidgetInfo::labeled(egui::Role::Image, true, self.pictures[index].what)
                 });
                 if !ui.is_rect_visible(area) {
                     continue;
@@ -52,16 +109,34 @@ impl Shown {
                     self.textures = self
                         .pictures
                         .iter()
-                        .map(|(_, picture)| {
+                        .map(|picture| {
                             ui.ctx().load_texture(
                                 "checked-picture",
-                                picture.clone(),
+                                picture.image.clone(),
                                 egui::TextureOptions::LINEAR,
                             )
                         })
                         .collect();
                 }
                 egui::Image::new((self.textures[index].id(), size)).paint_at(ui, area);
+                for mark in &self.pictures[index].marks {
+                    let [r, g, b] = if mark.wrong { WRONG } else { MASK };
+                    let color = egui::Color32::from_rgb(r, g, b);
+                    let place = egui::Rect::from_min_max(
+                        area.min + mark.place.min.to_vec2() * size,
+                        area.min + mark.place.max.to_vec2() * size,
+                    );
+                    let line = egui::Stroke::new(1.0, color);
+                    ui.painter()
+                        .rect_stroke(place, 0.0, line, egui::StrokeKind::Outside);
+                    ui.painter().text(
+                        place.left_top(),
+                        egui::Align2::LEFT_BOTTOM,
+                        &mark.label,
+                        egui::FontId::proportional(11.0),
+                        color,
+                    );
+                }
             }
         });
         ui.label(&self.caption);
@@ -344,17 +419,19 @@ fn train_from_library(
             continue;
         };
         counts[row][column] += 1;
-        let name = crate::gallery::pair_name(library, ids[checked.class.as_str()][checked.picture]);
+        let id = ids[checked.class.as_str()][checked.picture];
+        let name = crate::gallery::pair_name(library, id);
         let caption = if checked.right() {
             format!("{name}: {}", checked.class)
         } else {
             format!("{name}: {}, taken for {}", checked.class, checked.taken_for)
         };
         let picture = examples[row].pictures[checked.picture].0.clone();
-        pictures.push((
-            checked.right(),
-            Shown::new(caption, vec![("Picture", small(picture.into()))]),
-        ));
+        let of = picture.dimensions();
+        let boxes = library.meta(id).map_or(&[][..], |meta| &meta.boxes);
+        let marks = boxes.iter().map(|one| Mark::drawn(one, of)).collect();
+        let picture = Picture::new("Picture", small(picture.into())).with_marks(marks);
+        pictures.push((checked.right(), Shown::new(caption, vec![picture])));
     }
     let mut report = Report::right_and_wrong(note.clone(), pictures);
     report.confusion = Some((classes.to_vec(), counts));
@@ -426,8 +503,8 @@ fn train_segment_from_library(
                     checked.overlap * 100.0
                 ),
                 vec![
-                    ("Marked", masked(picture, marked)),
-                    ("Found", masked(picture, &checked.found)),
+                    Picture::new("Marked", masked(picture, marked)),
+                    Picture::new("Found", masked(picture, &checked.found)),
                 ],
             )
         })
@@ -443,23 +520,57 @@ fn train_segment_from_library(
     })
 }
 
+/// What a line of text says by its file name: the name without the extension.
+#[must_use]
+pub fn text_of(file: &str) -> String {
+    std::path::Path::new(file)
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+}
+
+/// The picture `id` as a line of text to learn from. Boxes drawn around its characters say what it
+/// says, from left to right; without boxes its file name does. `None` when neither does.
+fn line_example(
+    library: &dataset::Dataset,
+    id: Hash,
+) -> Result<Option<tool_ocr_classic::Example>, String> {
+    let Some(meta) = library.meta(id) else {
+        return Ok(None);
+    };
+    let mut boxes: Vec<&dataset::LabelBox> = meta.boxes.iter().collect();
+    boxes.sort_by_key(|one| (one.left, one.right));
+    let text = match &meta.source {
+        _ if !boxes.is_empty() => {
+            if let Some(long) = boxes.iter().find(|one| one.label.chars().count() != 1) {
+                return Err(format!(
+                    "a box of {} is labelled '{}': a line needs one character per box",
+                    crate::gallery::pair_name(library, id),
+                    long.label
+                ));
+            }
+            boxes.iter().map(|one| one.label.as_str()).collect()
+        }
+        dataset::Source::Import(file) => text_of(file),
+        dataset::Source::Camera { .. } => return Ok(None),
+    };
+    Ok(Some(tool_ocr_classic::Example {
+        picture: gray(library, id)?,
+        text,
+        boxes: boxes.into_iter().map(place_of).collect(),
+    }))
+}
+
 /// Learns the font of a Classic OCR node from the library: each picture in the folder `lines` is
-/// a line of text, and what it says is its file name without the extension (`SN90817.png`).
+/// a line of text (see [`line_example`]).
 fn learn_font_from_library(
     library: &dataset::Dataset,
     bright: bool,
     threshold: u8,
 ) -> Result<Trained, String> {
-    let mut examples = Vec::new();
-    for id in in_folder(library, "lines") {
-        let Some(dataset::Source::Import(file)) = library.meta(id).map(|meta| &meta.source) else {
-            continue;
-        };
-        let typed = std::path::Path::new(file)
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-        examples.push((gray(library, id)?, typed));
-    }
+    let examples = in_folder(library, "lines")
+        .into_iter()
+        .filter_map(|id| line_example(library, id).transpose())
+        .collect::<Result<Vec<_>, _>>()?;
     let (text, lines) = tool_ocr_classic::learn_checked(&examples, bright, threshold)?;
     let right = lines.iter().filter(|line| line.right()).count();
     let note = format!(
@@ -471,17 +582,17 @@ fn learn_font_from_library(
     let pictures = examples
         .into_iter()
         .zip(lines)
-        .map(|((picture, typed), line)| {
-            let caption = if line.right() {
-                typed
+        .map(|(example, line)| {
+            let right = line.right();
+            let caption = if right {
+                example.text.clone()
             } else {
                 format!(
-                    "{typed}, read as {} ({} of {} characters wrong)",
-                    line.text, line.errors, line.characters
+                    "{}, read as {} ({} of {} characters wrong)",
+                    example.text, line.text, line.errors, line.characters
                 )
             };
-            let shown = Shown::new(caption, vec![("Picture", small(picture.into()))]);
-            (line.right(), shown)
+            (right, Shown::new(caption, line_pictures(&example, &line)))
         })
         .collect();
     Ok(Trained {
@@ -489,6 +600,44 @@ fn learn_font_from_library(
         note: note.clone(),
         report: Some(Report::right_and_wrong(note, pictures)),
     })
+}
+
+/// A line with the characters that were found in it, and before that the ones that were boxed by
+/// hand, if any were.
+fn line_pictures(
+    example: &tool_ocr_classic::Example,
+    line: &tool_ocr_classic::ReadBack,
+) -> Vec<Picture> {
+    let of = example.picture.dimensions();
+    let image = small(example.picture.clone().into());
+    let typed: Vec<char> = example
+        .text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let mut pictures = Vec::new();
+    if !example.boxes.is_empty() {
+        let marks = example
+            .boxes
+            .iter()
+            .zip(&typed)
+            .map(|(place, letter)| Mark::new(*place, of, letter.to_string()))
+            .collect();
+        pictures.push(Picture::new("Marked", image.clone()).with_marks(marks));
+    }
+    // With a character too many or too few, which one is at fault is not known: all are in doubt.
+    let same_count = typed.len() == line.found.len();
+    let marks = line
+        .found
+        .iter()
+        .enumerate()
+        .map(|(index, found)| Mark {
+            wrong: !same_count || typed[index] != found.character,
+            ..Mark::new(found.place, of, found.character.to_string())
+        })
+        .collect();
+    pictures.push(Picture::new("Found", image).with_marks(marks));
+    pictures
 }
 
 /// The Learn section of a Classic OCR node.
@@ -506,7 +655,8 @@ fn learn_font_section(
     };
     ui.weak(
         "Put pictures of lines of text in the library folder 'lines', each named by what it \
-         says (SN90817.png). The polarity and threshold below are used to cut the characters.",
+         says (SN90817.png), or draw a labelled box around each character with Annotate. The \
+         polarity and threshold below are used to cut the characters.",
     );
     let literal = |project: &Project, name: &str| -> Option<ParamValue> {
         match project.graph().nodes.get(&node).map(|found| &found.kind) {
@@ -906,6 +1056,53 @@ mod tests {
                 .query_by_label_contains("part0.png: overlap")
                 .is_some()
         );
+        std::fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn boxes_around_characters_teach_a_line_from_a_camera_and_show_marked_and_found()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let folder = std::env::temp_dir().join(format!("train-boxes-{}", std::process::id()));
+        let mut library = dataset::Dataset::open(&folder)?;
+        // Two bars 14 high, with nothing to say what they are but their boxes.
+        let mut bytes = Vec::new();
+        GrayImage::from_fn(60, 30, |x, y| {
+            let bar = (10..14).contains(&x) || (30..40).contains(&x);
+            image::Luma([if bar && (8..22).contains(&y) { 0 } else { 255 }])
+        })
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )?;
+        let camera = dataset::Source::Camera {
+            camera: "camera1".to_owned(),
+            runtime: None,
+            scan: None,
+        };
+        let id = library.add(&bytes, camera, "lines", 1)?;
+        assert!(learn_font_from_library(&library, false, 128).is_err());
+        let boxed = |label: &str, left, right| dataset::LabelBox {
+            label: label.to_owned(),
+            left,
+            top: 6,
+            right,
+            bottom: 24,
+        };
+        library.set_boxes(id, vec![boxed("OO", 28, 42), boxed("I", 8, 16)])?;
+        assert!(
+            learn_font_from_library(&library, false, 128)
+                .err()
+                .is_some_and(|reason| reason.contains("one character per box"))
+        );
+        // The order the boxes were drawn in does not matter.
+        library.set_boxes(id, vec![boxed("O", 28, 42), boxed("I", 8, 16)])?;
+        let mut harness = drawn(library, tool_ocr_classic::ID)?;
+        harness.get_by_label("Learn the font").click();
+        harness.run();
+        for text in ["Right (1)", "Wrong (0)", "IO", "Marked", "Found"] {
+            assert!(harness.query_by_label(text).is_some(), "no '{text}'");
+        }
         std::fs::remove_dir_all(&folder)?;
         Ok(())
     }

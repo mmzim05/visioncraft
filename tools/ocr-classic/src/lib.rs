@@ -318,6 +318,13 @@ struct Ink {
     bottom: usize,
 }
 
+impl Ink {
+    /// The size of a cell of the 5 by 7 grid: a seventh of the height.
+    fn cell(&self) -> f64 {
+        (self.bottom - self.top + 1) as f64 / 7.0
+    }
+}
+
 fn ink(foreground: &[Vec<bool>]) -> Option<Ink> {
     let width = foreground.first()?.len();
     let columns: Vec<bool> = (0..width)
@@ -347,18 +354,49 @@ fn agreement(cells: &[[bool; 5]; 7], rows: &[u8; 7]) -> usize {
         .sum()
 }
 
-/// One character cut out of a line: whether a space came before it and its 5 by 7 cells.
+/// Where something is in a picture: the first column and row, and the ones after the last.
+pub type Place = [u32; 4];
+
+/// One character cut out of a line: whether a space came before it, its 5 by 7 cells and where
+/// it is.
 struct Glyph {
     space_before: bool,
     cells: [[bool; 5]; 7],
+    place: Place,
 }
 
-/// Cuts a line into characters and samples each on the 5 by 7 grid.
+/// Samples the character with ink in the columns `start` to `end` on the 5 by 7 grid. The grid is
+/// centred on the ink of the character, and one cell is a seventh of the height of the line.
+fn sample(foreground: &[Vec<bool>], line: &Ink, start: usize, end: usize) -> [[bool; 5]; 7] {
+    let cell = line.cell();
+    let left = (start + end) as f64 / 2.0 - 2.5 * cell;
+    let mut sampled = [[false; 5]; 7];
+    for (row, cells) in sampled.iter_mut().enumerate() {
+        for (column, on) in cells.iter_mut().enumerate() {
+            let (x0, y0) = (
+                left + column as f64 * cell,
+                line.top as f64 + row as f64 * cell,
+            );
+            let (mut hit, mut all) = (0u32, 0u32);
+            let (xs, ys) = (x0.floor().max(0.0) as usize, y0.floor().max(0.0) as usize);
+            let (xe, ye) = ((x0 + cell).ceil() as usize, (y0 + cell).ceil() as usize);
+            for pixels in foreground.iter().take(ye).skip(ys) {
+                for &pixel in pixels.iter().take(xe).skip(xs) {
+                    all += 1;
+                    hit += u32::from(pixel);
+                }
+            }
+            *on = all > 0 && f64::from(hit) * 2.0 >= f64::from(all);
+        }
+    }
+    sampled
+}
+
+/// Cuts a line into characters at the columns without ink.
 fn glyphs(foreground: &[Vec<bool>]) -> Vec<Glyph> {
     let Some(ink) = ink(foreground) else {
         return Vec::new();
     };
-    let cell = (ink.bottom - ink.top + 1) as f64 / 7.0;
     let mut found = Vec::new();
     let mut x = 0;
     let mut previous_end: Option<usize> = None;
@@ -371,36 +409,60 @@ fn glyphs(foreground: &[Vec<bool>]) -> Vec<Glyph> {
         while x < ink.columns.len() && ink.columns[x] {
             x += 1;
         }
-        let end = x;
-        let space_before = previous_end.is_some_and(|before| (start - before) as f64 > 5.0 * cell);
-        previous_end = Some(end);
-        // The grid is centred on the ink of the character, one cell is a seventh of the height.
-        let left = (start + end) as f64 / 2.0 - 2.5 * cell;
-        let mut sampled = [[false; 5]; 7];
-        for (row, line) in sampled.iter_mut().enumerate() {
-            for (column, on) in line.iter_mut().enumerate() {
-                let (x0, y0) = (
-                    left + column as f64 * cell,
-                    ink.top as f64 + row as f64 * cell,
-                );
-                let (mut hit, mut all) = (0u32, 0u32);
-                let (xs, ys) = (x0.floor().max(0.0) as usize, y0.floor().max(0.0) as usize);
-                let (xe, ye) = ((x0 + cell).ceil() as usize, (y0 + cell).ceil() as usize);
-                for line in foreground.iter().take(ye).skip(ys) {
-                    for &pixel in line.iter().take(xe).skip(xs) {
-                        all += 1;
-                        hit += u32::from(pixel);
-                    }
-                }
-                *on = all > 0 && f64::from(hit) * 2.0 >= f64::from(all);
-            }
-        }
+        let space_before =
+            previous_end.is_some_and(|before| (start - before) as f64 > 5.0 * ink.cell());
+        previous_end = Some(x);
         found.push(Glyph {
             space_before,
-            cells: sampled,
+            cells: sample(foreground, &ink, start, x),
+            place: [
+                start as u32,
+                ink.top as u32,
+                x as u32,
+                ink.bottom as u32 + 1,
+            ],
         });
     }
     found
+}
+
+/// The foreground inside one of `boxes`, and nothing outside.
+fn inside(foreground: &[Vec<bool>], boxes: &[Place]) -> Vec<Vec<bool>> {
+    foreground
+        .iter()
+        .zip(0u32..)
+        .map(|(row, y)| {
+            row.iter()
+                .zip(0u32..)
+                .map(|(&on, x)| {
+                    on && boxes.iter().any(|&[left, top, right, bottom]| {
+                        (left..right).contains(&x) && (top..bottom).contains(&y)
+                    })
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The characters in `boxes`, one each and in their order, or the index of a box without ink.
+fn boxed_glyphs(foreground: &[Vec<bool>], boxes: &[Place]) -> Result<Vec<Glyph>, usize> {
+    // The height of the line is that of all its characters, as when it is read.
+    let line = ink(&inside(foreground, boxes)).ok_or(0_usize)?;
+    boxes
+        .iter()
+        .enumerate()
+        .map(|(index, &place)| {
+            let alone = inside(foreground, &[place]);
+            let columns = ink(&alone).ok_or(index)?.columns;
+            let start = columns.iter().position(|&on| on).ok_or(index)?;
+            let end = columns.iter().rposition(|&on| on).ok_or(index)? + 1;
+            Ok(Glyph {
+                space_before: false,
+                cells: sample(&alone, &line, start, end),
+                place,
+            })
+        })
+        .collect()
 }
 
 /// The rows of a sampled character, as the font writes them.
@@ -442,15 +504,26 @@ impl Font {
     }
 }
 
-/// The text of one picture, the score of each character (0 to 1), and the characters read.
-fn read(foreground: &[Vec<bool>], font: &Font) -> (String, Vec<f64>) {
+/// One character read off a picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    /// The character.
+    pub character: char,
+    /// Where it is.
+    pub place: Place,
+    /// How well it agrees with the font, 0 to 1.
+    pub score: f64,
+}
+
+/// The text of one picture and each character of it, spaces left out.
+fn read(foreground: &[Vec<bool>], font: &Font) -> (String, Vec<Found>) {
     let mut text = String::new();
-    let mut scores = Vec::new();
+    let mut found = Vec::new();
     for glyph in glyphs(foreground) {
         if glyph.space_before {
             text.push(' ');
         }
-        let (best, same) = font
+        let (character, same) = font
             .0
             .iter()
             .map(|(character, rows)| (*character, agreement(&glyph.cells, rows)))
@@ -458,31 +531,60 @@ fn read(foreground: &[Vec<bool>], font: &Font) -> (String, Vec<f64>) {
                 ('?', 0),
                 |best, next| if next.1 > best.1 { next } else { best },
             );
-        text.push(best);
-        scores.push(same as f64 / 35.0);
+        text.push(character);
+        found.push(Found {
+            character,
+            place: glyph.place,
+            score: same as f64 / 35.0,
+        });
     }
-    (text, scores)
+    (text, found)
+}
+
+/// One line of text to learn from.
+#[derive(Clone, Debug)]
+pub struct Example {
+    /// The picture of the line.
+    pub picture: image::GrayImage,
+    /// What it says.
+    pub text: String,
+    /// Where each character is, spaces left out, in the order of the text. Empty: the characters
+    /// are cut out at the columns without ink, as the node does when it reads.
+    pub boxes: Vec<Place>,
 }
 
 /// Learns a font from lines of text in the user's own printing: each example is a picture of one
 /// line and what it says. The picture is cut into foreground at `threshold` as the node does. The
-/// number of characters cut out must be the number of non-space characters typed, so each cut
-/// can be given its letter. Gives the font as the text for the node's `font` parameter.
+/// number of characters boxed or cut out must be the number of non-space characters typed, so
+/// each can be given its letter. Gives the font as the text for the node's `font` parameter.
 ///
 /// # Errors
 ///
-/// An example whose cuts do not match its text, or no example.
-pub fn learn(
-    examples: &[(image::GrayImage, String)],
-    bright: bool,
-    threshold: u8,
-) -> Result<String, String> {
+/// An example whose boxes or cuts do not match its text, a box without ink, or no example.
+pub fn learn(examples: &[Example], bright: bool, threshold: u8) -> Result<String, String> {
     let mut shapes: std::collections::BTreeMap<String, Vec<[u8; 7]>> =
         std::collections::BTreeMap::new();
-    for (picture, typed) in examples {
-        let foreground = foreground_of(picture, bright, threshold);
-        let cut = glyphs(&foreground);
+    for example in examples {
+        let typed = &example.text;
+        let foreground = foreground_of(&example.picture, bright, threshold);
         let letters: Vec<char> = typed.chars().filter(|c| !c.is_whitespace()).collect();
+        let cut = if example.boxes.is_empty() {
+            glyphs(&foreground)
+        } else if example.boxes.len() == letters.len() {
+            boxed_glyphs(&foreground, &example.boxes).map_err(|index| {
+                format!(
+                    "the box of '{}' in '{typed}' holds no character: check the threshold and the \
+                     polarity",
+                    letters[index]
+                )
+            })?
+        } else {
+            return Err(format!(
+                "'{typed}' has {} characters but {} boxes",
+                letters.len(),
+                example.boxes.len()
+            ));
+        };
         if cut.len() != letters.len() {
             return Err(format!(
                 "'{typed}' has {} characters but {} were cut out of its picture: check the \
@@ -506,10 +608,12 @@ pub fn learn(
 }
 
 /// What an example line says when it is read back with the font learned from it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReadBack {
     /// The text that was read.
     pub text: String,
+    /// Each character that was read. The line is cut as the node does, whatever boxes it has.
+    pub found: Vec<Found>,
     /// How many characters were typed, spaces aside.
     pub characters: usize,
     /// How many characters to change, add or remove to get from what was read to what was typed,
@@ -546,7 +650,7 @@ pub fn character_accuracy(lines: &[ReadBack]) -> f64 {
 ///
 /// As [`learn`].
 pub fn learn_checked(
-    examples: &[(image::GrayImage, String)],
+    examples: &[Example],
     bright: bool,
     threshold: u8,
 ) -> Result<(String, Vec<ReadBack>), String> {
@@ -555,13 +659,15 @@ pub fn learn_checked(
     let letters = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
     let lines = examples
         .iter()
-        .map(|(picture, typed)| {
-            let (text, _) = read(&foreground_of(picture, bright, threshold), &font);
-            let typed = letters(typed);
+        .map(|example| {
+            let foreground = foreground_of(&example.picture, bright, threshold);
+            let (text, found) = read(&foreground, &font);
+            let typed = letters(&example.text);
             ReadBack {
                 errors: strsim::levenshtein(&letters(&text), &typed),
                 characters: typed.chars().count(),
                 text,
+                found,
             }
         })
         .collect();
@@ -593,7 +699,8 @@ fn run(inputs: &Values, params: &Params) -> Result<ToolOutput, ToolError> {
     let bright = params.text("polarity")? == "bright";
     let foreground = foreground_of(&gray, bright, level);
     let font = Font::new(params.text("font")?)?;
-    let (text, scores) = read(&foreground, &font);
+    let (text, characters) = read(&foreground, &font);
+    let scores: Vec<f64> = characters.iter().map(|one| one.score).collect();
     let score = if scores.is_empty() {
         0.0
     } else {
@@ -796,8 +903,7 @@ mod tests {
         let gray = |text: &str| -> Result<image::GrayImage, ToolError> {
             to_gray8(&draw(text, 5, false)?)
         };
-        let font =
-            learn(&[(gray("ZQ5")?, "XYZ".to_owned())], false, 128).map_err(ToolError::Failed)?;
+        let font = learn(&[line_of(gray("ZQ5")?, "XYZ")], false, 128).map_err(ToolError::Failed)?;
         let learned = Params::new().with("font", ParamValue::Text(font));
         let line = draw("5ZQ", 5, false)?;
         let built_in = read_text(line.clone(), &Params::new())?;
@@ -810,10 +916,54 @@ mod tests {
         Ok(())
     }
 
+    /// A line without boxes.
+    fn line_of(picture: image::GrayImage, text: &str) -> Example {
+        Example {
+            picture,
+            text: text.to_owned(),
+            boxes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn boxes_teach_characters_that_touch_and_the_check_says_the_node_cannot_part_them()
+    -> Result<(), ToolError> {
+        // A bar closes the gap between the two letters (columns 35 to 39).
+        let mut picture = to_gray8(&draw("ZQ", 5, false)?)?;
+        for x in 35..40 {
+            for y in 25..30 {
+                picture.put_pixel(x, y, image::Luma([0]));
+            }
+        }
+        let mut line = line_of(picture, "XY");
+        assert!(
+            learn(std::slice::from_ref(&line), false, 128)
+                .is_err_and(|message| message.contains("2 characters but 1"))
+        );
+        line.boxes = vec![[8, 8, 35, 47], [40, 8, 67, 47]];
+        let (font, lines) =
+            learn_checked(std::slice::from_ref(&line), false, 128).map_err(ToolError::Failed)?;
+        assert_eq!(lines[0].found.len(), 1);
+        assert!(!lines[0].right());
+        // The shapes learned are those of the letters alone.
+        let learned = Params::new().with("font", ParamValue::Text(font));
+        let output = read_text(draw("QZ", 5, false)?, &learned)?;
+        assert_eq!(output.values.text("text")?, "YX");
+        // A box on the paper, and a box too few, are refused.
+        line.boxes[1] = [36, 8, 39, 20];
+        assert!(
+            learn(std::slice::from_ref(&line), false, 128)
+                .is_err_and(|message| message.contains("box of 'Y'"))
+        );
+        line.boxes.pop();
+        assert!(learn(&[line], false, 128).is_err_and(|message| message.contains("1 boxes")));
+        Ok(())
+    }
+
     #[test]
     fn learning_refuses_an_example_whose_cuts_do_not_match_its_text() -> Result<(), ToolError> {
         let picture = to_gray8(&draw("AB", 5, false)?)?;
-        let result = learn(&[(picture, "ABC".to_owned())], false, 128);
+        let result = learn(&[line_of(picture, "ABC")], false, 128);
         assert!(result.is_err_and(|message| message.contains("3 characters but 2")));
         assert!(learn(&[], false, 128).is_err());
         let broken = Params::new().with("font", ParamValue::Text("{".to_owned()));
@@ -826,7 +976,7 @@ mod tests {
         // The same picture typed as two different letters cannot both be read back.
         let picture = to_gray8(&draw("A", 5, false)?)?;
         let (font, lines) = learn_checked(
-            &[(picture.clone(), "A".to_owned()), (picture, "B".to_owned())],
+            &[line_of(picture.clone(), "A"), line_of(picture, "B")],
             false,
             128,
         )
@@ -837,15 +987,13 @@ mod tests {
         assert_eq!(lines.iter().filter(|line| !line.right()).count(), 1);
         let good = to_gray8(&draw("AB", 5, false)?)?;
         let (_, read) =
-            learn_checked(&[(good, "AB".to_owned())], false, 128).map_err(ToolError::Failed)?;
-        assert_eq!(
-            read,
-            [ReadBack {
-                text: "AB".to_owned(),
-                characters: 2,
-                errors: 0,
-            }]
-        );
+            learn_checked(&[line_of(good, "AB")], false, 128).map_err(ToolError::Failed)?;
+        assert_eq!((read[0].text.as_str(), read[0].characters), ("AB", 2));
+        assert!(read[0].right());
+        // The first letter starts after the margin of 10 pixels, is 5 cells of 5 pixels wide and 7
+        // cells high.
+        let first = &read[0].found[0];
+        assert_eq!((first.character, first.place), ('A', [10, 10, 35, 45]));
         // One wrong of the four characters of the three lines.
         assert_eq!(character_accuracy(&[lines, read].concat()), 0.75);
         assert_eq!(character_accuracy(&[]), 1.0);

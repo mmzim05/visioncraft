@@ -1,0 +1,12 @@
+[package]
+name = "holdout"
+description = "The split of labelled examples into the ones a model is fitted from and the ones it is checked on"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

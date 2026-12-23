@@ -181,8 +181,8 @@ pub struct Validation {
     pub overlap: f64,
 }
 
-/// Fits a model on all the examples, and checks it first on a split: every fifth example is held
-/// out of a first fit, which is then asked about them. `None` when there are fewer than five
+/// Fits a model on all the examples, and checks it first on a split: every fifth example
+/// ([`holdout::split`]) is held out of a first fit, which is then asked about them. `None` when there are fewer than five
 /// examples, or the rest has no pixels of one side.
 ///
 /// # Errors
@@ -192,20 +192,20 @@ pub fn train_validated(
     examples: &[(GrayImage, GrayImage)],
 ) -> Result<(Model, Option<Validation>), SegmentError> {
     let model = train(examples)?;
-    if examples.len() < 5 {
+    let Some(split) = holdout::split(examples.len()) else {
         return Ok((model, None));
-    }
-    let (held, kept): (Vec<_>, Vec<_>) = examples
+    };
+    let kept: Vec<(GrayImage, GrayImage)> = split
+        .fitted
         .iter()
-        .cloned()
-        .enumerate()
-        .partition(|(index, _)| index % 5 == 4);
-    let kept: Vec<(GrayImage, GrayImage)> = kept.into_iter().map(|(_, pair)| pair).collect();
+        .map(|&index| examples[index].clone())
+        .collect();
     let Ok(first) = train(&kept) else {
         return Ok((model, None));
     };
     let (mut same, mut all, mut both, mut either) = (0u64, 0u64, 0u64, 0u64);
-    for (_, (picture, truth)) in &held {
+    for &index in &split.held {
+        let (picture, truth) = &examples[index];
         let found = first.segment(picture);
         for (a, b) in found.pixels().zip(truth.pixels()) {
             let (a, b) = (a.0[0] > 127, b.0[0] > 127);
@@ -225,7 +225,7 @@ pub fn train_validated(
     Ok((
         model,
         Some(Validation {
-            held_out: held.len(),
+            held_out: split.held.len(),
             accuracy: ratio(same, all),
             overlap: ratio(both, either),
         }),

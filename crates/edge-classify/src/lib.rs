@@ -161,7 +161,7 @@ impl Validation {
 }
 
 /// Fits a model on all the pictures, and checks it first on a split: in each class every fifth
-/// picture is held out of a first fit, which is then asked about those pictures. The answer is
+/// picture ([`holdout::split`]) is held out of a first fit, which is then asked about those pictures. The answer is
 /// `None` when a class has fewer than five pictures, since there is nothing to hold out.
 ///
 /// # Errors
@@ -171,19 +171,22 @@ pub fn train_validated(
     classes: &[Examples<'_>],
 ) -> Result<(Model, Option<Validation>), ClassifyError> {
     let model = train(classes)?;
-    if classes.iter().any(|class| class.pictures.len() < 5) {
+    let Some(splits) = classes
+        .iter()
+        .map(|class| holdout::split(class.pictures.len()))
+        .collect::<Option<Vec<_>>>()
+    else {
         return Ok((model, None));
-    }
+    };
     let kept: Vec<Examples<'_>> = classes
         .iter()
-        .map(|class| Examples {
+        .zip(&splits)
+        .map(|(class, split)| Examples {
             name: class.name,
-            pictures: class
-                .pictures
+            pictures: split
+                .fitted
                 .iter()
-                .enumerate()
-                .filter(|(index, _)| index % 5 != 4)
-                .map(|(_, picture)| picture.clone())
+                .map(|&index| class.pictures[index].clone())
                 .collect(),
         })
         .collect();
@@ -191,15 +194,11 @@ pub fn train_validated(
     let mut wrong = Vec::new();
     let per_class = classes
         .iter()
-        .map(|class| {
-            let (mut held, mut right) = (0, 0);
-            for (_, (picture, hash)) in class
-                .pictures
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| index % 5 == 4)
-            {
-                held += 1;
+        .zip(&splits)
+        .map(|(class, split)| {
+            let mut right = 0;
+            for &index in &split.held {
+                let (picture, hash) = &class.pictures[index];
                 let taken_for = first.classify(picture).class;
                 if taken_for == class.name {
                     right += 1;
@@ -207,7 +206,7 @@ pub fn train_validated(
                     wrong.push((class.name.to_owned(), hash.clone(), taken_for));
                 }
             }
-            (class.name.to_owned(), held, right)
+            (class.name.to_owned(), split.held.len(), right)
         })
         .collect();
     Ok((model, Some(Validation { per_class, wrong })))

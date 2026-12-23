@@ -1781,6 +1781,7 @@ name = "edge-classify"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "holdout",
  "image",
  "serde",
  "serde_json",
@@ -1793,6 +1794,7 @@ name = "edge-segment"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
+ "holdout",
  "image",
  "serde",
  "serde_json",
@@ -2806,6 +2808,10 @@ checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
 ]
+
+[[package]]
+name = "holdout"
+version = "0.0.1"
 
 [[package]]
 name = "http"

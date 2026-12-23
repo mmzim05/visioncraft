@@ -20,31 +20,38 @@ const WRONG: [u8; 3] = [0xff, 0x5a, 0x5a];
 
 /// A box drawn over a picture of the results window.
 struct Mark {
-    /// Where it is, as shares of the width and height of the picture.
-    place: egui::Rect,
+    /// Its corners, as shares of the width and height of the picture.
+    corners: [egui::Vec2; 4],
     label: String,
     /// Whether what is in it was read wrong.
     wrong: bool,
 }
 
 impl Mark {
-    fn new([left, top, right, bottom]: [u32; 4], of: (u32, u32), label: String) -> Self {
-        let share = |x: u32, y: u32| egui::pos2(x as f32 / of.0 as f32, y as f32 / of.1 as f32);
+    fn new(place: &tool_api::Rect, of: (u32, u32), label: String) -> Self {
+        let (width, height) = (f64::from(of.0), f64::from(of.1));
         Self {
-            place: egui::Rect::from_min_max(share(left, top), share(right, bottom)),
+            corners: place
+                .corners()
+                .map(|at| egui::vec2((at.x / width) as f32, (at.y / height) as f32)),
             label,
             wrong: false,
         }
     }
 
-    /// The box as it was drawn by hand.
-    fn drawn(one: &dataset::LabelBox, of: (u32, u32)) -> Self {
-        Self::new(place_of(one), of, one.label.clone())
+    /// An upright box given by its edges.
+    fn upright([left, top, right, bottom]: [u32; 4], of: (u32, u32), label: String) -> Self {
+        let size = (f64::from(right - left), f64::from(bottom - top));
+        let place = tool_api::Rect::axis_aligned(left.into(), top.into(), size.0, size.1);
+        Self::new(&place, of, label)
     }
 }
 
-fn place_of(one: &dataset::LabelBox) -> [u32; 4] {
-    [one.left, one.top, one.right, one.bottom]
+/// The edges of an upright box, in whole pixels of a picture.
+fn edges_of(place: &tool_api::Rect) -> [u32; 4] {
+    let [first, _, last, _] = place.corners();
+    // A float beyond the range of the integer becomes its nearest end.
+    [first.x, first.y, last.x, last.y].map(|edge| edge.round() as u32)
 }
 
 /// A picture of the results window with the boxes over it.
@@ -122,15 +129,15 @@ impl Shown {
                 for mark in &self.pictures[index].marks {
                     let [r, g, b] = if mark.wrong { WRONG } else { MASK };
                     let color = egui::Color32::from_rgb(r, g, b);
-                    let place = egui::Rect::from_min_max(
-                        area.min + mark.place.min.to_vec2() * size,
-                        area.min + mark.place.max.to_vec2() * size,
-                    );
+                    let corners = mark.corners.map(|at| area.min + at * size);
                     let line = egui::Stroke::new(1.0, color);
-                    ui.painter()
-                        .rect_stroke(place, 0.0, line, egui::StrokeKind::Outside);
-                    ui.painter().text(
-                        place.left_top(),
+                    // A turned box may reach over the edge of the picture.
+                    let painter = ui.painter();
+                    painter
+                        .with_clip_rect(area.intersect(ui.clip_rect()))
+                        .add(egui::Shape::closed_line(corners.to_vec(), line));
+                    painter.text(
+                        corners[0],
                         egui::Align2::LEFT_BOTTOM,
                         &mark.label,
                         egui::FontId::proportional(11.0),
@@ -429,7 +436,10 @@ fn train_from_library(
         let picture = examples[row].pictures[checked.picture].0.clone();
         let of = picture.dimensions();
         let boxes = library.meta(id).map_or(&[][..], |meta| &meta.boxes);
-        let marks = boxes.iter().map(|one| Mark::drawn(one, of)).collect();
+        let marks = boxes
+            .iter()
+            .map(|one| Mark::new(&one.place, of, one.label.clone()))
+            .collect();
         let picture = Picture::new("Picture", small(picture.into())).with_marks(marks);
         pictures.push((checked.right(), Shown::new(caption, vec![picture])));
     }
@@ -538,7 +548,7 @@ fn line_example(
         return Ok(None);
     };
     let mut boxes: Vec<&dataset::LabelBox> = meta.boxes.iter().collect();
-    boxes.sort_by_key(|one| (one.left, one.right));
+    boxes.sort_by(|a, b| a.place.center.x.total_cmp(&b.place.center.x));
     let text = match &meta.source {
         _ if !boxes.is_empty() => {
             if let Some(long) = boxes.iter().find(|one| one.label.chars().count() != 1) {
@@ -546,6 +556,13 @@ fn line_example(
                     "a box of {} is labelled '{}': a line needs one character per box",
                     crate::gallery::pair_name(library, id),
                     long.label
+                ));
+            }
+            if let Some(turned) = boxes.iter().find(|one| one.place.angle_deg != 0.0) {
+                return Err(format!(
+                    "the box of '{}' in {} is turned: the characters of a line must be upright",
+                    turned.label,
+                    crate::gallery::pair_name(library, id)
                 ));
             }
             boxes.iter().map(|one| one.label.as_str()).collect()
@@ -556,7 +573,7 @@ fn line_example(
     Ok(Some(tool_ocr_classic::Example {
         picture: gray(library, id)?,
         text,
-        boxes: boxes.into_iter().map(place_of).collect(),
+        boxes: boxes.iter().map(|one| edges_of(&one.place)).collect(),
     }))
 }
 
@@ -621,7 +638,7 @@ fn line_pictures(
             .boxes
             .iter()
             .zip(&typed)
-            .map(|(place, letter)| Mark::new(*place, of, letter.to_string()))
+            .map(|(place, letter)| Mark::upright(*place, of, letter.to_string()))
             .collect();
         pictures.push(Picture::new("Marked", image.clone()).with_marks(marks));
     }
@@ -633,7 +650,7 @@ fn line_pictures(
         .enumerate()
         .map(|(index, found)| Mark {
             wrong: !same_count || typed[index] != found.character,
-            ..Mark::new(found.place, of, found.character.to_string())
+            ..Mark::upright(found.place, of, found.character.to_string())
         })
         .collect();
     pictures.push(Picture::new("Found", image).with_marks(marks));
@@ -1084,19 +1101,24 @@ mod tests {
         assert!(learn_font_from_library(&library, false, 128).is_err());
         let boxed = |label: &str, left, right| dataset::LabelBox {
             label: label.to_owned(),
-            left,
-            top: 6,
-            right,
-            bottom: 24,
+            place: tool_api::Rect::axis_aligned(left, 6.0, right - left, 18.0),
         };
-        library.set_boxes(id, vec![boxed("OO", 28, 42), boxed("I", 8, 16)])?;
+        library.set_boxes(id, vec![boxed("OO", 28.0, 42.0), boxed("I", 8.0, 16.0)])?;
         assert!(
             learn_font_from_library(&library, false, 128)
                 .err()
                 .is_some_and(|reason| reason.contains("one character per box"))
         );
+        let mut turned = boxed("O", 28.0, 42.0);
+        turned.place.angle_deg = 10.0;
+        library.set_boxes(id, vec![turned])?;
+        assert!(
+            learn_font_from_library(&library, false, 128)
+                .err()
+                .is_some_and(|reason| reason.contains("is turned"))
+        );
         // The order the boxes were drawn in does not matter.
-        library.set_boxes(id, vec![boxed("O", 28, 42), boxed("I", 8, 16)])?;
+        library.set_boxes(id, vec![boxed("O", 28.0, 42.0), boxed("I", 8.0, 16.0)])?;
         let mut harness = drawn(library, tool_ocr_classic::ID)?;
         harness.get_by_label("Learn the font").click();
         harness.run();

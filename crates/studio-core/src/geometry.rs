@@ -159,9 +159,94 @@ pub fn move_handle(value: &mut ParamValue, index: usize, to: Point) {
     }
 }
 
+/// The rectangle with its corner `index` (in the order of [`Rect::corners`]) dragged to `to`. The
+/// opposite corner and the angle stay.
+#[must_use]
+pub fn resize_from_corner(rect: &Rect, index: usize, to: Point) -> Rect {
+    let Some(&fixed) = rect.corners().get((index + 2) % 4) else {
+        return *rect;
+    };
+    // Which way the dragged corner lies from the fixed one, in the rectangle's own axes.
+    let right = if matches!(index, 1 | 2) { 1.0 } else { -1.0 };
+    let down = if index >= 2 { 1.0 } else { -1.0 };
+    let (along, across) = own_axes(fixed, to, rect.angle_deg);
+    let width = (along * right).max(MIN_SIZE);
+    let height = (across * down).max(MIN_SIZE);
+    Rect {
+        center: at(
+            fixed,
+            right * width / 2.0,
+            down * height / 2.0,
+            rect.angle_deg,
+        ),
+        width,
+        height,
+        angle_deg: rect.angle_deg,
+    }
+}
+
+/// The rectangle turned about its center so that its own top points at `to`. An angle within two
+/// degrees of upright, or of a quarter turn, becomes just that.
+#[must_use]
+pub fn turn_to(rect: &Rect, to: Point) -> Rect {
+    let (dx, dy) = (to.x - rect.center.x, to.y - rect.center.y);
+    if dx.hypot(dy) < MIN_SIZE {
+        return *rect;
+    }
+    let angle = dx.atan2(-dy).to_degrees();
+    let quarter = (angle / 90.0).round() * 90.0;
+    Rect {
+        angle_deg: if (angle - quarter).abs() <= 2.0 {
+            quarter
+        } else {
+            angle
+        },
+        ..*rect
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_corner_dragged_sizes_the_rectangle_and_the_opposite_corner_stays() {
+        let upright = Rect::axis_aligned(10.0, 20.0, 30.0, 10.0);
+        // The bottom right corner, then the top left one.
+        assert_eq!(
+            resize_from_corner(&upright, 2, Point::new(50.0, 25.0)),
+            Rect::axis_aligned(10.0, 20.0, 40.0, 5.0)
+        );
+        assert_eq!(
+            resize_from_corner(&upright, 0, Point::new(0.0, 10.0)),
+            Rect::axis_aligned(0.0, 10.0, 40.0, 20.0)
+        );
+        // Past the opposite corner it stops at one pixel.
+        let least = resize_from_corner(&upright, 2, Point::new(0.0, 0.0));
+        assert_eq!((least.width, least.height), (1.0, 1.0));
+        for index in 0..4 {
+            let turned = Rect {
+                angle_deg: 30.0,
+                ..upright
+            };
+            let to = turned.corners()[index];
+            let to = Point::new(to.x + 0.5, to.y - 0.5);
+            let sized = resize_from_corner(&turned, index, to);
+            let opposite = (index + 2) % 4;
+            assert!(sized.corners()[index].distance_to(to) < 1e-9);
+            assert!(sized.corners()[opposite].distance_to(turned.corners()[opposite]) < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_rectangle_is_turned_to_the_mouse_and_snaps_to_upright() {
+        let rect = Rect::axis_aligned(0.0, 0.0, 20.0, 20.0);
+        let angle = |x: f64, y: f64| turn_to(&rect, Point::new(x, y)).angle_deg;
+        assert!((angle(20.0, 0.0) - 45.0).abs() < 1e-9);
+        assert_eq!(angle(110.0, 11.0), 90.0);
+        assert_eq!(angle(10.1, -40.0), 0.0);
+        assert_eq!(turn_to(&rect, rect.center), rect);
+    }
 
     fn rect() -> ParamValue {
         ParamValue::Region(Region::Rect(Rect {

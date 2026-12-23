@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use package::{Hash, hash_bytes};
 use serde::{Deserialize, Serialize};
+use tool_api::{Rect, Region};
 
 /// What can go wrong with a library.
 #[derive(Debug, thiserror::Error)]
@@ -50,24 +51,18 @@ pub enum Source {
     Import(String),
 }
 
-/// A box drawn on a picture around one thing, in whole pixels, and what the thing is: a class, or
-/// the character of a line of text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A box drawn on a picture around one thing, and what the thing is: a class, or the character of
+/// a line of text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LabelBox {
     /// What is in the box.
     pub label: String,
-    /// The first column.
-    pub left: u32,
-    /// The first row.
-    pub top: u32,
-    /// The column after the last one.
-    pub right: u32,
-    /// The row after the last one.
-    pub bottom: u32,
+    /// Where it is, in picture pixels. It may be turned.
+    pub place: Rect,
 }
 
 /// What the library knows about one image. The id is the hash of the file's bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Meta {
     /// Where it came from.
     pub source: Source,
@@ -367,23 +362,19 @@ impl Dataset {
         })
     }
 
-    /// Replaces the boxes drawn on an image. A box is cut off at the edge of the picture, and one
-    /// that has nothing left inside is dropped.
+    /// Replaces the boxes drawn on an image. A box without a size, or with its center
+    /// outside the picture, is dropped.
     ///
     /// # Errors
     ///
     /// No such image, or the index cannot be written.
     pub fn set_boxes(&mut self, id: Hash, boxes: Vec<LabelBox>) -> Result<(), DatasetError> {
         self.change(id, |meta| {
-            meta.boxes = boxes
-                .into_iter()
-                .map(|mut one| {
-                    one.right = one.right.min(meta.width);
-                    one.bottom = one.bottom.min(meta.height);
-                    one
-                })
-                .filter(|one| one.left < one.right && one.top < one.bottom)
-                .collect();
+            let inside = Rect::axis_aligned(0.0, 0.0, meta.width.into(), meta.height.into());
+            meta.boxes = boxes;
+            meta.boxes.retain(|one| {
+                Region::Rect(one.place).validate().is_ok() && inside.contains(one.place.center)
+            });
         })
     }
 

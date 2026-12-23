@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use dataset::{Dataset, DatasetError, Filter, LabelBox, Source};
 use image::{GrayImage, Luma, RgbImage};
+use tool_api::{Point, Rect};
 
 type Test = Result<(), Box<dyn Error>>;
 
@@ -172,28 +173,29 @@ fn a_folder_of_pictures_is_imported_with_its_structure_and_importing_again_adds_
 }
 
 #[test]
-fn boxes_are_cut_off_at_the_picture_and_kept_when_the_library_is_opened_again() -> Test {
+fn boxes_are_kept_when_the_library_is_opened_again_and_a_box_beside_the_picture_is_dropped() -> Test
+{
     let root = folder("boxes");
     let mut library = Dataset::open(&root)?;
     let id = library.add(&png(10)?, camera(), "", 5)?;
-    let boxed = |label: &str, [left, top, right, bottom]: [u32; 4]| LabelBox {
+    let boxed = |label: &str, [x, y, width, height, angle_deg]: [f64; 5]| LabelBox {
         label: label.to_owned(),
-        left,
-        top,
-        right,
-        bottom,
+        place: Rect {
+            center: Point::new(x, y),
+            width,
+            height,
+            angle_deg,
+        },
     };
-    // The picture is 8 by 6: one box inside it, one over its edge, one beside it and an empty one.
-    library.set_boxes(
-        id,
-        vec![
-            boxed("nut", [1, 1, 4, 5]),
-            boxed("bolt", [5, 2, 20, 30]),
-            boxed("gone", [9, 0, 12, 4]),
-            boxed("empty", [3, 3, 3, 5]),
-        ],
-    )?;
-    let kept = [boxed("nut", [1, 1, 4, 5]), boxed("bolt", [5, 2, 8, 6])];
+    // The picture is 8 by 6. A turned box may reach over its edge.
+    let kept = [
+        boxed("nut", [2.5, 3.0, 3.0, 4.0, 0.0]),
+        boxed("bolt", [7.0, 4.0, 9.0, 2.0, 30.0]),
+    ];
+    let mut all = kept.to_vec();
+    all.push(boxed("gone", [10.5, 2.0, 3.0, 4.0, 0.0]));
+    all.push(boxed("empty", [3.0, 4.0, 0.0, 2.0, 0.0]));
+    library.set_boxes(id, all)?;
     let again = Dataset::open(&root)?;
     assert_eq!(again.meta(id).ok_or("meta")?.boxes, kept);
     // A library that has the picture without boxes takes them over; its own boxes stay.
@@ -202,11 +204,11 @@ fn boxes_are_cut_off_at_the_picture_and_kept_when_the_library_is_opened_again() 
     other.add(&png(10)?, camera(), "", 5)?;
     other.merge(&again)?;
     assert_eq!(other.meta(id).ok_or("meta")?.boxes, kept);
-    other.set_boxes(id, vec![boxed("own", [0, 0, 2, 2])])?;
+    other.set_boxes(id, vec![boxed("own", [1.0, 1.0, 2.0, 2.0, 0.0])])?;
     other.merge(&again)?;
     assert_eq!(
         other.meta(id).ok_or("meta")?.boxes,
-        [boxed("own", [0, 0, 2, 2])]
+        [boxed("own", [1.0, 1.0, 2.0, 2.0, 0.0])]
     );
     std::fs::remove_dir_all(&root)?;
     std::fs::remove_dir_all(&other_root)?;

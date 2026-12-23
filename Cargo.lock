@@ -6239,6 +6239,7 @@ dependencies = [
  "tool-classify",
  "tool-ocr-classic",
  "tool-segment",
+ "uds_windows",
  "updater",
  "vision-gpu",
  "vision-toolkit",

@@ -68,3 +68,23 @@ jobs:
       - run: cargo check --workspace --target aarch64-unknown-linux-gnu
         env:
           CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+
+  # The agent connection opens a Unix socket through another crate on Windows, so its tests run
+  # there too. The rest of the workspace is not tested on Windows yet.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout cannot fetch.
+      - name: Check out
+        run: |
+          git init --object-format=sha256 .
+          git config core.autocrlf false
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch --depth 1 origin "${{ github.sha }}"
+          git checkout --detach FETCH_HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p studio --lib agent

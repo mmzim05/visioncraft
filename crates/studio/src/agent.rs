@@ -1,6 +1,7 @@
 //! The agent connection: an MCP server inside the studio on a local socket, in Manual mode.
 //!
-//! An AI agent that speaks MCP connects to the socket (`mcp.sock` in the studio folder). The agent
+//! An AI agent that speaks MCP connects to the socket (`mcp.sock` in the studio folder; Windows has
+//! Unix sockets too, since Windows 10 version 1803). The agent
 //! works on a project of its own in the server (it can save it into a folder, and the user opens
 //! it from File). It starts from a copy of the project that is open in the window. Every call that changes something stops here: the window shows what the agent
 //! wants to do and the user allows or refuses it. Reads need no answer. An unanswered request is
@@ -11,6 +12,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+
+#[cfg(unix)]
+use std::os::unix::net::UnixListener;
+#[cfg(windows)]
+use uds_windows::UnixListener;
 
 use eframe::egui;
 use serde_json::Value;
@@ -33,7 +39,6 @@ pub struct Agent {
     stop: Arc<AtomicBool>,
 }
 
-#[cfg(unix)]
 impl Agent {
     /// Opens the socket `path` and serves agents that connect to it, one at a time.
     ///
@@ -46,7 +51,6 @@ impl Agent {
         audit: PathBuf,
         start: Option<PathBuf>,
     ) -> std::io::Result<Self> {
-        use std::os::unix::net::UnixListener;
         let _ = std::fs::remove_file(path);
         let listener = UnixListener::bind(path)?;
         listener.set_nonblocking(true)?;
@@ -92,25 +96,6 @@ impl Agent {
             pending: None,
             stop,
         })
-    }
-}
-
-#[cfg(not(unix))]
-impl Agent {
-    /// The agent connection needs a Unix socket, so it is not available on this system.
-    ///
-    /// # Errors
-    ///
-    /// Always.
-    pub fn open(
-        _: &Path,
-        _: tool_api::Registry,
-        _: PathBuf,
-        _: Option<PathBuf>,
-    ) -> std::io::Result<Self> {
-        Err(std::io::Error::other(
-            "the agent connection is not available on this system yet",
-        ))
     }
 }
 
@@ -194,11 +179,14 @@ impl Drop for Agent {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Write};
+    #[cfg(unix)]
     use std::os::unix::net::UnixStream;
     use std::time::Instant;
+    #[cfg(windows)]
+    use uds_windows::UnixStream;
 
     use super::*;
 

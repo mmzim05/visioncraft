@@ -53,6 +53,10 @@ vision-toolkit.workspace = true
 visiontools = { path = "../visiontools" }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 
+# The agent's local socket: Windows has Unix sockets, but the standard library does not offer them.
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2"
+
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 testkit.workspace = true

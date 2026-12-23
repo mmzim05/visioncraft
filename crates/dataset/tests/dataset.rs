@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::PathBuf;
 
-use dataset::{Dataset, DatasetError, Filter, Source};
+use dataset::{Dataset, DatasetError, Filter, LabelBox, Source};
 use image::{GrayImage, Luma, RgbImage};
 
 type Test = Result<(), Box<dyn Error>>;
@@ -168,6 +168,48 @@ fn a_folder_of_pictures_is_imported_with_its_structure_and_importing_again_adds_
     assert_eq!(library.len(), 3);
     std::fs::remove_dir_all(&source)?;
     std::fs::remove_dir_all(&root)?;
+    Ok(())
+}
+
+#[test]
+fn boxes_are_cut_off_at_the_picture_and_kept_when_the_library_is_opened_again() -> Test {
+    let root = folder("boxes");
+    let mut library = Dataset::open(&root)?;
+    let id = library.add(&png(10)?, camera(), "", 5)?;
+    let boxed = |label: &str, [left, top, right, bottom]: [u32; 4]| LabelBox {
+        label: label.to_owned(),
+        left,
+        top,
+        right,
+        bottom,
+    };
+    // The picture is 8 by 6: one box inside it, one over its edge, one beside it and an empty one.
+    library.set_boxes(
+        id,
+        vec![
+            boxed("nut", [1, 1, 4, 5]),
+            boxed("bolt", [5, 2, 20, 30]),
+            boxed("gone", [9, 0, 12, 4]),
+            boxed("empty", [3, 3, 3, 5]),
+        ],
+    )?;
+    let kept = [boxed("nut", [1, 1, 4, 5]), boxed("bolt", [5, 2, 8, 6])];
+    let again = Dataset::open(&root)?;
+    assert_eq!(again.meta(id).ok_or("meta")?.boxes, kept);
+    // A library that has the picture without boxes takes them over; its own boxes stay.
+    let other_root = folder("boxes-other");
+    let mut other = Dataset::open(&other_root)?;
+    other.add(&png(10)?, camera(), "", 5)?;
+    other.merge(&again)?;
+    assert_eq!(other.meta(id).ok_or("meta")?.boxes, kept);
+    other.set_boxes(id, vec![boxed("own", [0, 0, 2, 2])])?;
+    other.merge(&again)?;
+    assert_eq!(
+        other.meta(id).ok_or("meta")?.boxes,
+        [boxed("own", [0, 0, 2, 2])]
+    );
+    std::fs::remove_dir_all(&root)?;
+    std::fs::remove_dir_all(&other_root)?;
     Ok(())
 }
 

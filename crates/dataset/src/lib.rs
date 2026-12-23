@@ -50,6 +50,22 @@ pub enum Source {
     Import(String),
 }
 
+/// A box drawn on a picture around one thing, in whole pixels, and what the thing is: a class, or
+/// the character of a line of text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelBox {
+    /// What is in the box.
+    pub label: String,
+    /// The first column.
+    pub left: u32,
+    /// The first row.
+    pub top: u32,
+    /// The column after the last one.
+    pub right: u32,
+    /// The row after the last one.
+    pub bottom: u32,
+}
+
 /// What the library knows about one image. The id is the hash of the file's bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Meta {
@@ -69,6 +85,9 @@ pub struct Meta {
     pub folder: String,
     /// The tags.
     pub tags: BTreeSet<String>,
+    /// The boxes drawn on it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boxes: Vec<LabelBox>,
 }
 
 /// Which images to list. A field left empty matches everything.
@@ -194,6 +213,7 @@ impl Dataset {
                 bytes: bytes.len() as u64,
                 folder: folder.trim().trim_matches('/').to_owned(),
                 tags: BTreeSet::new(),
+                boxes: Vec::new(),
             },
         );
         self.save_index()?;
@@ -347,6 +367,26 @@ impl Dataset {
         })
     }
 
+    /// Replaces the boxes drawn on an image. A box is cut off at the edge of the picture, and one
+    /// that has nothing left inside is dropped.
+    ///
+    /// # Errors
+    ///
+    /// No such image, or the index cannot be written.
+    pub fn set_boxes(&mut self, id: Hash, boxes: Vec<LabelBox>) -> Result<(), DatasetError> {
+        self.change(id, |meta| {
+            meta.boxes = boxes
+                .into_iter()
+                .map(|mut one| {
+                    one.right = one.right.min(meta.width);
+                    one.bottom = one.bottom.min(meta.height);
+                    one
+                })
+                .filter(|one| one.left < one.right && one.top < one.bottom)
+                .collect();
+        })
+    }
+
     /// Moves an image to a folder (`""` is the top).
     ///
     /// # Errors
@@ -372,8 +412,8 @@ impl Dataset {
     }
 
     /// Takes in every image of `other` that this library lacks, with its folder and tags. An
-    /// image both have keeps this library's folder, and gains the tags of the other. Gives how many
-    /// images were new.
+    /// image both have keeps this library's folder and boxes, gains the tags of the other, and the
+    /// boxes too when it has none. Gives how many images were new.
     ///
     /// # Errors
     ///
@@ -383,6 +423,9 @@ impl Dataset {
         for (id, meta) in &other.images {
             if let Some(mine) = self.images.get_mut(id) {
                 mine.tags.extend(meta.tags.iter().cloned());
+                if mine.boxes.is_empty() {
+                    mine.boxes.clone_from(&meta.boxes);
+                }
             } else {
                 let bytes = other.bytes(*id)?;
                 let path = self.file(*id);

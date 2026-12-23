@@ -766,7 +766,10 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                 }
                 Pane::Project => self.show_project(ui),
                 Pane::FilmStrip => self.show_film_strip(ui),
-                Pane::Dataset => self.gallery.show(ui, self.folder.as_deref()),
+                Pane::Dataset => {
+                    self.gallery
+                        .show(ui, self.folder.as_deref(), &self.controls);
+                }
                 Pane::Tags => crate::tags::show(ui, &mut self.project, &self.tag_values),
                 Pane::Devices => {
                     let tags = self.tag_paths();

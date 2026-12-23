@@ -8,7 +8,7 @@ use studio_core::geometry::{self, HandleEdit, Target};
 
 /// How far the picture is zoomed and moved: zoom 1 fits the picture to the pane.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct View {
+pub(crate) struct View {
     zoom: f32,
     /// Where the picture's center is, from the center of the pane, in screen points.
     pan: Vec2,
@@ -34,6 +34,44 @@ impl View {
         let applied = zoom / self.zoom;
         self.pan = cursor - (cursor - self.pan) * applied;
         self.zoom = zoom;
+    }
+
+    /// Zooms around the cursor when the wheel turns over `response`, the way the user set it.
+    pub(crate) fn follow_wheel(
+        &mut self,
+        ui: &Ui,
+        response: &egui::Response,
+        controls: &crate::Controls,
+    ) {
+        let Some(cursor) = response.hover_pos().filter(|_| response.hovered()) else {
+            return;
+        };
+        // Ctrl and the wheel is a zoom for egui, which takes it out of the scroll.
+        let factor = if controls.image_zoom_needs_ctrl() {
+            ui.input(|input| input.zoom_delta())
+        } else {
+            (ui.input(|input| input.smooth_scroll_delta.y) * 0.004).exp()
+        };
+        if (factor - 1.0).abs() > f32::EPSILON {
+            self.zoom_about(cursor - response.rect.center(), factor);
+        }
+    }
+
+    /// Moves the picture by `delta` screen points.
+    pub(crate) fn pan_by(&mut self, delta: Vec2) {
+        self.pan += delta;
+    }
+
+    /// Where a picture of `size` pixels is in `area`, and how many points a pixel takes.
+    pub(crate) fn place(&self, area: Rect, size: Vec2) -> (Rect, f32) {
+        let fit = (area.width() / size.x)
+            .min(area.height() / size.y)
+            .max(0.01);
+        let scale = fit * self.zoom;
+        (
+            Rect::from_center_size(area.center() + self.pan, size * scale),
+            scale,
+        )
     }
 }
 
@@ -193,25 +231,8 @@ impl ImageViewer {
         let (area, response) =
             ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
         let (width, height) = (self.size.0 as f32, self.size.1 as f32);
-        let fit = (area.width() / width).min(area.height() / height).max(0.01);
-        if response.hovered()
-            && let Some(cursor) = response.hover_pos()
-        {
-            // Ctrl and the wheel is a zoom for egui, which takes it out of the scroll.
-            let factor = if controls.image_zoom_needs_ctrl() {
-                ui.input(|input| input.zoom_delta())
-            } else {
-                (ui.input(|input| input.smooth_scroll_delta.y) * 0.004).exp()
-            };
-            if (factor - 1.0).abs() > f32::EPSILON {
-                self.view.zoom_about(cursor - area.center(), factor);
-            }
-        }
-        let scale = fit * self.view.zoom;
-        let rect = Rect::from_center_size(
-            area.center() + self.view.pan,
-            Vec2::new(width * scale, height * scale),
-        );
+        self.view.follow_wheel(ui, &response, controls);
+        let (rect, scale) = self.view.place(area, Vec2::new(width, height));
         let to_screen = |point: Point| {
             Pos2::new(
                 rect.min.x + point.x as f32 * scale,
@@ -245,7 +266,7 @@ impl ImageViewer {
             }
         }
         if response.dragged_by(controls.image_pan_button().as_pointer()) && self.grab.is_none() {
-            self.view.pan += response.drag_delta();
+            self.view.pan_by(response.drag_delta());
         }
         if response.drag_stopped() {
             self.grab = None;

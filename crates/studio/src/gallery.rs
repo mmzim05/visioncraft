@@ -119,7 +119,7 @@ impl Gallery {
         }
     }
 
-    /// Opens the mask editor on a picture, with the mask it already has in the folder 'masks'.
+    /// Opens the editor on a picture, with its boxes and the mask it has in the folder 'masks'.
     pub fn annotate(&mut self, id: Hash) {
         let Some(dataset) = &self.dataset else { return };
         let name = pair_name(dataset, id);
@@ -136,9 +136,21 @@ impl Gallery {
                 .and_then(load)
                 .map(|m| m.to_luma8())
         });
+        let boxes = dataset
+            .meta(id)
+            .map_or_else(Vec::new, |meta| meta.boxes.clone());
+        // A picture in the folder 'lines' is a line of text, named by what it says.
+        let line = dataset
+            .meta(id)
+            .filter(|meta| meta.folder == "lines")
+            .map(|meta| match &meta.source {
+                dataset::Source::Import(file) => crate::training::text_of(file),
+                dataset::Source::Camera { .. } => String::new(),
+            });
         self.annotating = Some((
             id,
-            crate::annotator::Annotator::new(name, picture.to_rgba8(), mask),
+            crate::annotator::Annotator::new(name, picture.to_rgba8(), mask)
+                .with_boxes(boxes, line),
         ));
     }
 
@@ -157,12 +169,15 @@ impl Gallery {
             .collect()
     }
 
-    /// Writes the mask being drawn into the folder 'masks', in place of the one it had.
-    pub fn save_mask(&mut self) {
-        let Some((_, annotator)) = &self.annotating else {
+    /// Saves the boxes being drawn with the picture, and the mask into the folder 'masks' in
+    /// place of the one it had. An empty mask is written only over an earlier one.
+    pub fn save_annotation(&mut self) {
+        let Some((id, annotator)) = &self.annotating else {
             return;
         };
-        let name = annotator.name.clone();
+        let (id, name, boxes) = (*id, annotator.name.clone(), annotator.boxes().to_vec());
+        let old = self.masks_named(&name);
+        let has_mask = !old.is_empty() || annotate::area(annotator.mask()) > 0;
         let png = match annotator.mask_png() {
             Ok(png) => png,
             Err(error) => {
@@ -171,10 +186,19 @@ impl Gallery {
                 return;
             }
         };
-        let old = self.masks_named(&name);
         let Some(dataset) = &mut self.dataset else {
             return;
         };
+        let count = boxes.len();
+        if dataset.meta(id).is_some_and(|meta| meta.boxes != boxes) {
+            self.messages.push(match dataset.set_boxes(id, boxes) {
+                Ok(()) => format!("{count} box(es) saved with {name}."),
+                Err(error) => format!("The boxes cannot be saved: {error}"),
+            });
+        }
+        if !has_mask {
+            return;
+        }
         // The new mask goes in first, so a failure keeps the old one. The same picture drawn again
         // has the id it had, which must not be removed.
         let saved = dataset.add(&png, dataset::Source::Import(name.clone()), "masks", now());
@@ -190,7 +214,7 @@ impl Gallery {
     }
 
     /// The mask window, when a picture is being annotated.
-    fn show_annotator(&mut self, ctx: &egui::Context) {
+    fn show_annotator(&mut self, ctx: &egui::Context, controls: &crate::Controls) {
         let Some((_, annotator)) = &mut self.annotating else {
             return;
         };
@@ -199,9 +223,9 @@ impl Gallery {
         egui::Window::new(format!("Annotate {}", annotator.name))
             .open(&mut open)
             .default_size([640.0, 520.0])
-            .show(ctx, |ui| save = annotator.show(ui));
+            .show(ctx, |ui| save = annotator.show(ui, controls));
         if save {
-            self.save_mask();
+            self.save_annotation();
         }
         if !open {
             self.annotating = None;
@@ -238,7 +262,7 @@ impl Gallery {
     }
 
     /// Draws the pane. `project` is the folder the project is saved in, if it is.
-    pub fn show(&mut self, ui: &mut egui::Ui, project: Option<&Path>) {
+    pub fn show(&mut self, ui: &mut egui::Ui, project: Option<&Path>, controls: &crate::Controls) {
         self.open_for(project);
         if project.is_none() {
             ui.weak(
@@ -321,7 +345,7 @@ impl Gallery {
         }
         ui.separator();
         self.show_selected(ui);
-        self.show_annotator(&ui.ctx().clone());
+        self.show_annotator(&ui.ctx().clone(), controls);
         for line in self.messages.iter().rev().take(3) {
             ui.weak(line);
         }
@@ -364,7 +388,7 @@ impl Gallery {
                     let _ = dataset.untag(id, tag);
                 }
             }
-            if ui.button("Annotate mask").clicked() {
+            if ui.button("Annotate").clicked() {
                 self.annotate(id);
             }
             if ui.button("Remove picture").clicked() {
@@ -418,7 +442,7 @@ mod tests {
             editor.clear();
             editor.press((left, 0.0));
             editor.release((right, 10.0));
-            gallery.save_mask();
+            gallery.save_annotation();
             // One mask, whatever the number of saves, and it is the one just drawn.
             let saved = masks(&gallery);
             assert_eq!(saved.len(), 1);
@@ -430,6 +454,17 @@ mod tests {
         gallery.annotate(picture);
         let (_, editor) = gallery.annotating.as_ref().ok_or("no editor")?;
         assert_eq!(annotate::area(editor.mask()), 200);
+        // Boxes are kept with the picture itself.
+        let (_, editor) = gallery.annotating.as_mut().ok_or("no editor")?;
+        editor.tool = crate::annotator::Tool::LabelBox;
+        editor.label = "nut".to_owned();
+        editor.press((3.0, 2.0));
+        editor.release((9.0, 8.0));
+        gallery.save_annotation();
+        gallery.annotate(picture);
+        let (_, editor) = gallery.annotating.as_ref().ok_or("no editor")?;
+        assert_eq!(editor.boxes().len(), 1);
+        assert_eq!(masks(&gallery).len(), 1);
         let _ = std::fs::remove_dir_all(&base);
         Ok(())
     }
@@ -474,7 +509,9 @@ mod tests {
         let mut harness = Harness::builder()
             .with_size(egui::Vec2::new(600.0, 400.0))
             .build_ui_state(
-                |ui, gallery: &mut Gallery| gallery.show(ui, Some(&project)),
+                |ui, gallery: &mut Gallery| {
+                    gallery.show(ui, Some(&project), &crate::Controls::default());
+                },
                 gallery,
             );
         harness.run();

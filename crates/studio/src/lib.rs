@@ -37,6 +37,7 @@ mod tags;
 mod theme;
 mod theming;
 mod timings;
+mod training;
 mod update;
 mod viewer;
 mod workspace;
@@ -381,6 +382,7 @@ impl Studio {
         }
         self.show_dialog(ui);
         self.show_help_windows(&ui.ctx().clone());
+        self.behavior.training.show_window(ui.ctx());
         if let Some(agent) = &mut self.chrome.agent {
             agent.show(ui.ctx());
         }

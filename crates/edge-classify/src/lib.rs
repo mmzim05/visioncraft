@@ -136,27 +136,46 @@ pub struct Examples<'a> {
     pub pictures: Vec<(GrayImage, Option<String>)>,
 }
 
+/// One picture that was held out, and what the first fit said of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checked {
+    /// The class it belongs to.
+    pub class: String,
+    /// Which picture of that class it is, by index.
+    pub picture: usize,
+    /// The class it was taken for.
+    pub taken_for: String,
+}
+
+impl Checked {
+    /// Whether it was taken for its own class.
+    #[must_use]
+    pub fn right(&self) -> bool {
+        self.class == self.taken_for
+    }
+}
+
 /// How a model did on pictures it was not fitted from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Validation {
-    /// Per class: its name, the pictures held out and how many of them were right.
-    pub per_class: Vec<(String, usize, usize)>,
-    /// The held-out pictures that were classified wrong: the class they belong to, their hash in
-    /// the library (when they have one) and the class they were taken for.
-    pub wrong: Vec<(String, Option<String>, String)>,
+    /// Every picture held out, class by class in the order they were given.
+    pub checked: Vec<Checked>,
 }
 
 impl Validation {
-    /// All the pictures held out.
+    /// How many pictures were held out.
     #[must_use]
     pub fn held_out(&self) -> usize {
-        self.per_class.iter().map(|(_, held, _)| held).sum()
+        self.checked.len()
     }
 
     /// How many of them were classified right.
     #[must_use]
     pub fn correct(&self) -> usize {
-        self.per_class.iter().map(|(_, _, right)| right).sum()
+        self.checked
+            .iter()
+            .filter(|checked| checked.right())
+            .count()
     }
 }
 
@@ -191,25 +210,17 @@ pub fn train_validated(
         })
         .collect();
     let first = train(&kept)?;
-    let mut wrong = Vec::new();
-    let per_class = classes
+    let checked = classes
         .iter()
         .zip(&splits)
-        .map(|(class, split)| {
-            let mut right = 0;
-            for &index in &split.held {
-                let (picture, hash) = &class.pictures[index];
-                let taken_for = first.classify(picture).class;
-                if taken_for == class.name {
-                    right += 1;
-                } else {
-                    wrong.push((class.name.to_owned(), hash.clone(), taken_for));
-                }
-            }
-            (class.name.to_owned(), split.held.len(), right)
+        .flat_map(|(class, split)| split.held.iter().map(move |&index| (class, index)))
+        .map(|(class, index)| Checked {
+            class: class.name.to_owned(),
+            picture: index,
+            taken_for: first.classify(&class.pictures[index].0).class,
         })
         .collect();
-    Ok((model, Some(Validation { per_class, wrong })))
+    Ok((model, Some(Validation { checked })))
 }
 
 /// Fits a model.

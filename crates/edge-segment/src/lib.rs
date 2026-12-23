@@ -170,11 +170,22 @@ pub fn train(examples: &[(GrayImage, GrayImage)]) -> Result<Model, SegmentError>
     })
 }
 
+/// One example that was held out, and what the first fit found in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Checked {
+    /// Which example it is, by index.
+    pub example: usize,
+    /// The mask that was found: 255 where the thing is, 0 elsewhere.
+    pub found: GrayImage,
+    /// Overlap of the found thing with the marked thing in this picture, 0 to 1.
+    pub overlap: f64,
+}
+
 /// How a model did on pictures it was not fitted from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Validation {
-    /// How many pictures were held out.
-    pub held_out: usize,
+    /// Every example held out, in the order they were given.
+    pub checked: Vec<Checked>,
     /// The share of pixels with the right label, 0 to 1.
     pub accuracy: f64,
     /// Overlap of the found thing with the marked thing (intersection over union), 0 to 1.
@@ -182,8 +193,8 @@ pub struct Validation {
 }
 
 /// Fits a model on all the examples, and checks it first on a split: every fifth example
-/// ([`holdout::split`]) is held out of a first fit, which is then asked about them. `None` when there are fewer than five
-/// examples, or the rest has no pixels of one side.
+/// ([`holdout::split`]) is held out of a first fit, which is then asked about them. `None` when
+/// there are fewer than five examples, or the rest has no pixels of one side.
 ///
 /// # Errors
 ///
@@ -203,18 +214,7 @@ pub fn train_validated(
     let Ok(first) = train(&kept) else {
         return Ok((model, None));
     };
-    let (mut same, mut all, mut both, mut either) = (0u64, 0u64, 0u64, 0u64);
-    for &index in &split.held {
-        let (picture, truth) = &examples[index];
-        let found = first.segment(picture);
-        for (a, b) in found.pixels().zip(truth.pixels()) {
-            let (a, b) = (a.0[0] > 127, b.0[0] > 127);
-            all += 1;
-            same += u64::from(a == b);
-            both += u64::from(a && b);
-            either += u64::from(a || b);
-        }
-    }
+    // A share of nothing is whole: no thing marked and none found is a perfect answer.
     let ratio = |part: u64, whole: u64| {
         if whole == 0 {
             1.0
@@ -222,10 +222,31 @@ pub fn train_validated(
             part as f64 / whole as f64
         }
     };
+    let (mut same, mut all, mut both, mut either) = (0u64, 0u64, 0u64, 0u64);
+    let mut checked = Vec::with_capacity(split.held.len());
+    for &index in &split.held {
+        let (picture, truth) = &examples[index];
+        let found = first.segment(picture);
+        let (mut both_here, mut either_here) = (0u64, 0u64);
+        for (a, b) in found.pixels().zip(truth.pixels()) {
+            let (a, b) = (a.0[0] > 127, b.0[0] > 127);
+            all += 1;
+            same += u64::from(a == b);
+            both_here += u64::from(a && b);
+            either_here += u64::from(a || b);
+        }
+        both += both_here;
+        either += either_here;
+        checked.push(Checked {
+            example: index,
+            found,
+            overlap: ratio(both_here, either_here),
+        });
+    }
     Ok((
         model,
         Some(Validation {
-            held_out: split.held.len(),
+            checked,
             accuracy: ratio(same, all),
             overlap: ratio(both, either),
         }),

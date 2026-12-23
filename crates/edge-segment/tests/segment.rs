@@ -99,7 +99,13 @@ fn ten_examples_are_checked_on_two_held_out_and_four_are_not_checked()
         (0..10).map(|i| textured(i, 5 + (i % 4) * 10)).collect();
     let (model, validation) = train_validated(&examples)?;
     let validation = validation.ok_or("ten examples are enough to hold some out")?;
-    assert_eq!(validation.held_out, 2);
+    let held: Vec<usize> = validation.checked.iter().map(|c| c.example).collect();
+    assert_eq!(held, [4, 9]);
+    for checked in &validation.checked {
+        let truth = &examples[checked.example].1;
+        assert_eq!(checked.found.dimensions(), truth.dimensions());
+        assert!(accuracy(&checked.found, truth) > 0.95 && checked.overlap > 0.8);
+    }
     assert!(
         validation.accuracy > 0.95 && validation.overlap > 0.85,
         "{validation:?}"

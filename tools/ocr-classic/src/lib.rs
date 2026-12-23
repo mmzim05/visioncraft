@@ -505,9 +505,17 @@ pub fn learn(
     serde_json::to_string(&shapes).map_err(|error| error.to_string())
 }
 
-/// [`learn`], and then reads every example line back with the learned font. The lines that come
-/// out different from what was typed are listed: a character whose shape is too like another
-/// one's is found this way. This is a check on the lines the font was learned from, not on new
+/// What an example line says when it is read back with the font learned from it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadBack {
+    /// The text that was read.
+    pub text: String,
+    /// Whether that is what was typed, spaces aside.
+    pub right: bool,
+}
+
+/// [`learn`], and then reads every example line back with the learned font, in the order they were
+/// given: a character whose shape is too like another one's is found this way. This is a check on the lines the font was learned from, not on new
 /// ones.
 ///
 /// # Errors
@@ -517,18 +525,19 @@ pub fn learn_checked(
     examples: &[(image::GrayImage, String)],
     bright: bool,
     threshold: u8,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<(String, Vec<ReadBack>), String> {
     let learned = learn(examples, bright, threshold)?;
     let font = Font::new(&learned).map_err(|error| error.to_string())?;
     let letters = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
-    let wrong = examples
+    let lines = examples
         .iter()
-        .filter_map(|(picture, typed)| {
-            let (read_text, _) = read(&foreground_of(picture, bright, threshold), &font);
-            (letters(&read_text) != letters(typed)).then(|| format!("{typed} (read {read_text})"))
+        .map(|(picture, typed)| {
+            let (text, _) = read(&foreground_of(picture, bright, threshold), &font);
+            let right = letters(&text) == letters(typed);
+            ReadBack { text, right }
         })
         .collect();
-    Ok((learned, wrong))
+    Ok((learned, lines))
 }
 
 fn foreground_of(gray: &image::GrayImage, bright: bool, level: u8) -> Vec<Vec<bool>> {
@@ -788,18 +797,30 @@ mod tests {
     fn two_characters_with_the_same_shape_are_found_by_the_check() -> Result<(), ToolError> {
         // The same picture typed as two different letters cannot both be read back.
         let picture = to_gray8(&draw("A", 5, false)?)?;
-        let (font, wrong) = learn_checked(
+        let (font, lines) = learn_checked(
             &[(picture.clone(), "A".to_owned()), (picture, "B".to_owned())],
             false,
             128,
         )
         .map_err(ToolError::Failed)?;
         assert!(font.contains("\"A\"") && font.contains("\"B\""));
-        assert_eq!(wrong.len(), 1, "{wrong:?}");
+        // Both read as the same letter, so one of the two is wrong.
+        assert_eq!(lines[0].text, lines[1].text);
+        assert_eq!(
+            lines.iter().filter(|line| !line.right).count(),
+            1,
+            "{lines:?}"
+        );
         let good = to_gray8(&draw("AB", 5, false)?)?;
-        let (_, none) =
+        let (_, lines) =
             learn_checked(&[(good, "AB".to_owned())], false, 128).map_err(ToolError::Failed)?;
-        assert!(none.is_empty(), "{none:?}");
+        assert_eq!(
+            lines,
+            [ReadBack {
+                text: "AB".to_owned(),
+                right: true,
+            }]
+        );
         Ok(())
     }
 }

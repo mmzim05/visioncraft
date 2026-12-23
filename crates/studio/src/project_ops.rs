@@ -24,6 +24,7 @@ impl Studio {
         self.history.reset(&crate::Step::of(&project), false);
         self.run.following = false;
         self.behavior.timings.clear();
+        self.behavior.training = crate::training::Training::default();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.folder = None;
@@ -77,6 +78,7 @@ impl Studio {
         self.history.reset(&crate::Step::of(&project), true);
         self.run.following = false;
         self.behavior.timings.clear();
+        self.behavior.training = crate::training::Training::default();
         self.behavior.project = project;
         self.behavior.tag_values.clear();
         self.behavior.test_pictures = read_test_pictures(folder);

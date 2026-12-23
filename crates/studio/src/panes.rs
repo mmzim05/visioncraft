@@ -109,6 +109,8 @@ pub struct Behavior {
     pub picked: std::collections::BTreeMap<String, std::path::PathBuf>,
     strip: crate::filmstrip::FilmStrip,
     gallery: crate::gallery::Gallery,
+    /// What the last training of each node gave, and the window with the pictures it was checked on.
+    pub(crate) training: crate::training::Training,
     /// The camera of the Acquire node selected last: the film strip stays on it while the user
     /// works on the parameters of other nodes.
     strip_camera: Option<String>,
@@ -170,6 +172,7 @@ impl Behavior {
             picked: std::collections::BTreeMap::new(),
             strip: crate::filmstrip::FilmStrip::default(),
             gallery: crate::gallery::Gallery::default(),
+            training: crate::training::Training::default(),
             strip_camera: None,
             pick_changed: false,
             maximized: None,
@@ -754,7 +757,10 @@ impl egui_tiles::Behavior<Pane> for Behavior {
                         &self.timings,
                         &mut self.graph.breakpoints,
                         self.runtimes.devices(),
-                        self.gallery.dataset(),
+                        crate::training::Bench {
+                            library: self.gallery.dataset(),
+                            training: &mut self.training,
+                        },
                     );
                     self.show_test_pictures(ui);
                 }

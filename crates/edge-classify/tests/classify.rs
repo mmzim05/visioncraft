@@ -1,6 +1,6 @@
 //! Edge classification on generated pictures and on real photographs.
 
-use edge_classify::{Examples, Model, train, train_validated};
+use edge_classify::{Checked, Examples, Model, train, train_validated};
 use image::{GrayImage, Luma};
 
 /// A picture with a bright vertical stripe at `x`, over a background of `level`, with a little
@@ -131,12 +131,13 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
     ])?;
     let validation = validation.ok_or("a split with ten pictures a class")?;
     // Every fifth picture of a class is held out: two of ten.
-    assert_eq!(
-        validation.per_class,
-        vec![("left".to_owned(), 2, 2), ("right".to_owned(), 2, 2)]
-    );
+    let held: Vec<(&str, usize)> = validation
+        .checked
+        .iter()
+        .map(|checked| (checked.class.as_str(), checked.picture))
+        .collect();
+    assert_eq!(held, [("left", 4), ("left", 9), ("right", 4), ("right", 9)]);
     assert_eq!((validation.held_out(), validation.correct()), (4, 4));
-    assert!(validation.wrong.is_empty());
     // The model that is kept is fitted from every picture.
     assert_eq!(model.classify(&left[0]).class, "left");
     // With fewer than five pictures in a class nothing is held out.
@@ -149,34 +150,23 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
 }
 
 #[test]
-fn a_held_out_picture_taken_for_the_other_class_is_listed_with_its_hash()
+fn a_held_out_picture_taken_for_the_other_class_is_listed_with_that_class()
 -> Result<(), Box<dyn std::error::Error>> {
     // The fifth picture of "left" has its stripe on the right side, so it is mistaken.
-    let mut left: Vec<(GrayImage, Option<String>)> = (0..5)
-        .map(|i| (stripes(6, 60 + i as u8 * 20, i), Some(format!("l{i}"))))
+    let mut left: Vec<GrayImage> = (0..5).map(|i| stripes(6, 60 + i as u8 * 20, i)).collect();
+    left[4] = stripes(26, 100, 9);
+    let right: Vec<GrayImage> = (0..5)
+        .map(|i| stripes(26, 60 + i as u8 * 20, i + 50))
         .collect();
-    left[4] = (stripes(26, 100, 9), Some("odd-one".to_owned()));
-    let right: Vec<(GrayImage, Option<String>)> = (0..5)
-        .map(|i| (stripes(26, 60 + i as u8 * 20, i + 50), None))
-        .collect();
-    let (_, validation) = train_validated(&[
-        Examples {
-            name: "left",
-            pictures: left,
-        },
-        Examples {
-            name: "right",
-            pictures: right,
-        },
-    ])?;
+    let (_, validation) = train_validated(&[examples("left", left), examples("right", right)])?;
     let validation = validation.ok_or("five a class")?;
     assert_eq!(
-        validation.wrong,
-        vec![(
-            "left".to_owned(),
-            Some("odd-one".to_owned()),
-            "right".to_owned()
-        )]
+        validation.checked[0],
+        Checked {
+            class: "left".to_owned(),
+            picture: 4,
+            taken_for: "right".to_owned(),
+        }
     );
     assert_eq!(validation.correct(), 1);
     Ok(())

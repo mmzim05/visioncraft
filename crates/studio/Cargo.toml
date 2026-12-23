@@ -28,6 +28,7 @@ visioncraft-mcp = { path = "../mcp" }
 dataset = { path = "../dataset" }
 annotate = { path = "../annotate" }
 edge-classify = { path = "../edge-classify" }
+holdout.workspace = true
 edge-segment = { path = "../edge-segment" }
 tool-segment = { path = "../../tools/segment" }
 tool-ocr-classic = { path = "../../tools/ocr-classic" }

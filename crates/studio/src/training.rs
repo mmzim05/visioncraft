@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use eframe::egui::{self, Ui};
+use holdout::Holdout;
 use image::GrayImage;
 use package::Hash;
 use studio_core::project::Project;
@@ -145,6 +146,8 @@ struct Outcome {
 #[derive(Default)]
 pub struct Training {
     outcomes: BTreeMap<NodeId, Outcome>,
+    /// How the examples a model is checked on are drawn.
+    holdout: Holdout,
     open: Option<NodeId>,
 }
 
@@ -173,6 +176,25 @@ impl Training {
         };
         self.open = outcome.report.is_some().then_some(node);
         self.outcomes.insert(node, outcome);
+    }
+
+    /// The settings of the split, above the Train button.
+    fn show_holdout(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label("Hold out for the check").id;
+            ui.add(
+                egui::DragValue::new(&mut self.holdout.percent)
+                    .range(5..=50)
+                    .suffix(" %"),
+            )
+            .labelled_by(label);
+            let label = ui.label("Seed").id;
+            ui.add(egui::DragValue::new(&mut self.holdout.seed))
+                .labelled_by(label)
+                .on_hover_text(
+                    "The same seed holds out the same pictures. Another one draws others.",
+                );
+        });
     }
 
     /// What the last training of `node` gave, under its Train button.
@@ -274,7 +296,11 @@ fn in_folder(library: &dataset::Dataset, folder: &str) -> Vec<Hash> {
 
 /// Fits an Edge classifier from the library: each of the `classes` is a tag, and its pictures
 /// are the pictures with that tag.
-fn train_from_library(library: &dataset::Dataset, classes: &[String]) -> Result<Trained, String> {
+fn train_from_library(
+    library: &dataset::Dataset,
+    classes: &[String],
+    holdout: Holdout,
+) -> Result<Trained, String> {
     let mut examples = Vec::new();
     let mut ids = BTreeMap::new();
     for class in classes {
@@ -293,14 +319,15 @@ fn train_from_library(library: &dataset::Dataset, classes: &[String]) -> Result<
         ids.insert(class.as_str(), tagged);
     }
     let (model, validation) =
-        edge_classify::train_validated(&examples).map_err(|error| error.to_string())?;
+        edge_classify::train_validated(&examples, holdout).map_err(|error| error.to_string())?;
     let text = model.to_text();
     let Some(validation) = validation else {
         return Ok(Trained {
             text,
-            note: "Too few pictures to hold some out (five per class are needed to check the \
-                   model)."
-                .to_owned(),
+            note: format!(
+                "Too few pictures to hold some out ({} per class are needed to check the model).",
+                holdout.least()
+            ),
             report: None,
         });
     };
@@ -340,7 +367,10 @@ fn train_from_library(library: &dataset::Dataset, classes: &[String]) -> Result<
 
 /// Fits an Edge segmenter from the library: a picture in the folder `pictures` and the picture
 /// with the same file name in the folder `masks` (white where the thing is) are one example.
-fn train_segment_from_library(library: &dataset::Dataset) -> Result<Trained, String> {
+fn train_segment_from_library(
+    library: &dataset::Dataset,
+    holdout: Holdout,
+) -> Result<Trained, String> {
     let masks: BTreeMap<String, Hash> = in_folder(library, "masks")
         .into_iter()
         .map(|id| (crate::gallery::pair_name(library, id), id))
@@ -362,13 +392,15 @@ fn train_segment_from_library(library: &dataset::Dataset) -> Result<Trained, Str
         );
     }
     let (model, validation) =
-        edge_segment::train_validated(&examples).map_err(|error| error.to_string())?;
+        edge_segment::train_validated(&examples, holdout).map_err(|error| error.to_string())?;
     let text = model.to_text();
     let Some(mut validation) = validation else {
         return Ok(Trained {
             text,
-            note: "Too few examples to hold some out (five are needed to check the model)."
-                .to_owned(),
+            note: format!(
+                "Too few examples to hold some out ({} are needed to check the model).",
+                holdout.least()
+            ),
             report: None,
         });
     };
@@ -429,22 +461,27 @@ fn learn_font_from_library(
         examples.push((gray(library, id)?, typed));
     }
     let (text, lines) = tool_ocr_classic::learn_checked(&examples, bright, threshold)?;
-    let right = lines.iter().filter(|line| line.right).count();
+    let right = lines.iter().filter(|line| line.right()).count();
     let note = format!(
-        "Read back with the learned font: {right} of {} example line(s) right.",
-        lines.len()
+        "Read back with the learned font: {right} of {} example line(s) right, {:.1} % of the \
+         characters.",
+        lines.len(),
+        tool_ocr_classic::character_accuracy(&lines) * 100.0
     );
     let pictures = examples
         .into_iter()
         .zip(lines)
         .map(|((picture, typed), line)| {
-            let caption = if line.right {
+            let caption = if line.right() {
                 typed
             } else {
-                format!("{typed}, read as {}", line.text)
+                format!(
+                    "{typed}, read as {} ({} of {} characters wrong)",
+                    line.text, line.errors, line.characters
+                )
             };
             let shown = Shown::new(caption, vec![("Picture", small(picture.into()))]);
-            (line.right, shown)
+            (line.right(), shown)
         })
         .collect();
     Ok(Trained {
@@ -509,8 +546,14 @@ fn train_segment_section(
         "Examples: a picture in the library folder 'pictures' and a mask (white where the thing \
          is) with the same file name in the folder 'masks'.",
     );
+    training.show_holdout(ui);
     if ui.button("Train from pictures and masks").clicked() {
-        training.finish(project, node, "model", train_segment_from_library(library));
+        training.finish(
+            project,
+            node,
+            "model",
+            train_segment_from_library(library, training.holdout),
+        );
     }
 }
 
@@ -553,8 +596,9 @@ fn train_section(
         .filter(|tag| !left_out.contains(*tag))
         .cloned()
         .collect();
+    training.show_holdout(ui);
     if ui.button("Train from these classes").clicked() {
-        let result = train_from_library(library, &classes);
+        let result = train_from_library(library, &classes, training.holdout);
         training.finish(project, node, "model", result);
     }
 }
@@ -592,7 +636,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("train-segment-{}", std::process::id()));
         let mut library = dataset::Dataset::open(&folder)?;
         assert!(
-            train_segment_from_library(&library)
+            train_segment_from_library(&library, Holdout::default())
                 .err()
                 .is_some_and(|e| e.contains("no picture"))
         );
@@ -632,7 +676,7 @@ mod tests {
             )?;
             library.add(&png(true), dataset::Source::Import(name), "masks", 1)?;
         }
-        let trained = train_segment_from_library(&library)?;
+        let trained = train_segment_from_library(&library, Holdout::default())?;
         assert!(trained.note.contains("Too few") && trained.report.is_none());
         assert!(edge_segment::Model::from_text(&trained.text).is_ok());
         std::fs::remove_dir_all(&folder)?;
@@ -671,7 +715,10 @@ mod tests {
             1,
         )?;
         let Trained { text, note, .. } = learn_font_from_library(&library, false, 128)?;
-        assert!(note.contains("1 of 1 example line(s) right"), "{note}");
+        assert!(
+            note.contains("1 of 1 example line(s) right, 100.0 %"),
+            "{note}"
+        );
         assert!(text.contains("\"I\"") && text.contains("\"O\""), "{text}");
         // A name that does not match the cuts is refused with the reason.
         let mut library = dataset::Dataset::open(&folder.join("second"))?;
@@ -709,14 +756,18 @@ mod tests {
             )?;
             library.tag(id, tag)?;
         }
-        let trained = train_from_library(&library, &["plain".to_owned(), "barred".to_owned()])?;
+        let trained = train_from_library(
+            &library,
+            &["plain".to_owned(), "barred".to_owned()],
+            Holdout::default(),
+        )?;
         // Two pictures a class are too few to hold any out, and the message says so.
         assert!(trained.note.contains("Too few pictures") && trained.report.is_none());
         let model = edge_classify::Model::from_text(&trained.text)?;
         assert_eq!(model.classes.len(), 2);
         assert!(model.classes.iter().all(|class| class.lineage.len() == 2));
         // One class is not enough.
-        assert!(train_from_library(&library, &["plain".to_owned()]).is_err());
+        assert!(train_from_library(&library, &["plain".to_owned()], Holdout::default()).is_err());
         std::fs::remove_dir_all(&folder)?;
         Ok(())
     }
@@ -765,9 +816,9 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let folder = std::env::temp_dir().join(format!("train-window-{}", std::process::id()));
         let mut library = dataset::Dataset::open(&folder)?;
-        // The fifth picture of each class is held out. The fifth plain one shows a bar.
+        // The first picture of each class is held out. The first plain one shows a bar.
         for index in 0..5_u8 {
-            for (bar, tag) in [(index == 4, "plain"), (true, "barred")] {
+            for (bar, tag) in [(index == 0, "plain"), (true, "barred")] {
                 let level = 20 + index * 7 + u8::from(tag == "barred");
                 let id = library.add(
                     &picture(level, bar),
@@ -785,12 +836,24 @@ mod tests {
         let right = harness.get_by_label("Right (1)").rect();
         let wrong = harness.get_by_label("Wrong (1)").rect();
         assert!(right.right() < wrong.left() && right.top() == wrong.top());
-        let good = harness.get_by_label("barred4.png: barred").rect();
+        let good = harness.get_by_label("barred0.png: barred").rect();
         let bad = harness
-            .get_by_label("plain4.png: plain, taken for barred")
+            .get_by_label("plain0.png: plain, taken for barred")
             .rect();
         assert!(good.left() < wrong.left() && bad.left() >= wrong.left());
         assert_eq!(harness.get_all_by_label("Picture").count(), 2);
+        // Another share holds out more: two of five are left out at 40 %.
+        harness.state_mut().training.holdout.percent = 40;
+        harness.get_by_label("Close window").click();
+        harness.run();
+        harness.get_by_label("Train from these classes").click();
+        harness.run();
+        assert_eq!(harness.get_all_by_label("Picture").count(), 4);
+        harness.state_mut().training.holdout.percent = 20;
+        harness.get_by_label("Close window").click();
+        harness.run();
+        harness.get_by_label("Train from these classes").click();
+        harness.run();
         // Closed, the pictures come back from the Properties pane.
         harness.get_by_label("Close window").click();
         harness.run();
@@ -840,7 +903,7 @@ mod tests {
         assert!(marked.right() < found.left() && marked.size() == found.size());
         assert!(
             harness
-                .query_by_label_contains("part4.png: overlap")
+                .query_by_label_contains("part0.png: overlap")
                 .is_some()
         );
         std::fs::remove_dir_all(&folder)?;

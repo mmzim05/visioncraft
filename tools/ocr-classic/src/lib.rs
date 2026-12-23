@@ -510,13 +510,37 @@ pub fn learn(
 pub struct ReadBack {
     /// The text that was read.
     pub text: String,
-    /// Whether that is what was typed, spaces aside.
-    pub right: bool,
+    /// How many characters were typed, spaces aside.
+    pub characters: usize,
+    /// How many characters to change, add or remove to get from what was read to what was typed,
+    /// spaces aside.
+    pub errors: usize,
+}
+
+impl ReadBack {
+    /// Whether the line was read as typed, spaces aside.
+    #[must_use]
+    pub const fn right(&self) -> bool {
+        self.errors == 0
+    }
+}
+
+/// The share of the characters of all `lines` that were read right, 0 to 1: one less the errors
+/// over the characters typed.
+#[must_use]
+pub fn character_accuracy(lines: &[ReadBack]) -> f64 {
+    let typed: usize = lines.iter().map(|line| line.characters).sum();
+    let errors: usize = lines.iter().map(|line| line.errors).sum();
+    if typed == 0 {
+        1.0
+    } else {
+        typed.saturating_sub(errors) as f64 / typed as f64
+    }
 }
 
 /// [`learn`], and then reads every example line back with the learned font, in the order they were
-/// given: a character whose shape is too like another one's is found this way. This is a check on the lines the font was learned from, not on new
-/// ones.
+/// given: a character whose shape is too like another one's is found this way. This is a
+/// check on the lines the font was learned from, not on new ones.
 ///
 /// # Errors
 ///
@@ -533,8 +557,12 @@ pub fn learn_checked(
         .iter()
         .map(|(picture, typed)| {
             let (text, _) = read(&foreground_of(picture, bright, threshold), &font);
-            let right = letters(&text) == letters(typed);
-            ReadBack { text, right }
+            let typed = letters(typed);
+            ReadBack {
+                errors: strsim::levenshtein(&letters(&text), &typed),
+                characters: typed.chars().count(),
+                text,
+            }
         })
         .collect();
     Ok((learned, lines))
@@ -806,21 +834,21 @@ mod tests {
         assert!(font.contains("\"A\"") && font.contains("\"B\""));
         // Both read as the same letter, so one of the two is wrong.
         assert_eq!(lines[0].text, lines[1].text);
-        assert_eq!(
-            lines.iter().filter(|line| !line.right).count(),
-            1,
-            "{lines:?}"
-        );
+        assert_eq!(lines.iter().filter(|line| !line.right()).count(), 1);
         let good = to_gray8(&draw("AB", 5, false)?)?;
-        let (_, lines) =
+        let (_, read) =
             learn_checked(&[(good, "AB".to_owned())], false, 128).map_err(ToolError::Failed)?;
         assert_eq!(
-            lines,
+            read,
             [ReadBack {
                 text: "AB".to_owned(),
-                right: true,
+                characters: 2,
+                errors: 0,
             }]
         );
+        // One wrong of the four characters of the three lines.
+        assert_eq!(character_accuracy(&[lines, read].concat()), 0.75);
+        assert_eq!(character_accuracy(&[]), 1.0);
         Ok(())
     }
 }

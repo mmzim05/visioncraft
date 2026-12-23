@@ -2812,6 +2812,9 @@ dependencies = [
 [[package]]
 name = "holdout"
 version = "0.0.1"
+dependencies = [
+ "sha2 0.11.0",
+]
 
 [[package]]
 name = "http"
@@ -6220,6 +6223,7 @@ dependencies = [
  "egui_extras",
  "egui_kittest",
  "egui_tiles",
+ "holdout",
  "image",
  "package",
  "parking_lot",
@@ -6948,6 +6952,7 @@ version = "0.0.1"
 dependencies = [
  "image",
  "serde_json",
+ "strsim",
  "testkit",
  "tool-api",
  "vision-toolkit",

@@ -1,6 +1,6 @@
 //! Edge segmentation on generated pictures and on a real photograph.
 
-use edge_segment::{Model, train, train_validated};
+use edge_segment::{Holdout, Model, train, train_validated};
 use image::{GrayImage, Luma};
 
 /// Smooth grey ground, with a block of fine bright and dark stripes where `thing` says so: the
@@ -97,10 +97,10 @@ fn ten_examples_are_checked_on_two_held_out_and_four_are_not_checked()
 -> Result<(), Box<dyn std::error::Error>> {
     let examples: Vec<(GrayImage, GrayImage)> =
         (0..10).map(|i| textured(i, 5 + (i % 4) * 10)).collect();
-    let (model, validation) = train_validated(&examples)?;
+    let (model, validation) = train_validated(&examples, Holdout::default())?;
     let validation = validation.ok_or("ten examples are enough to hold some out")?;
     let held: Vec<usize> = validation.checked.iter().map(|c| c.example).collect();
-    assert_eq!(held, [4, 9]);
+    assert_eq!(held, [0, 9]);
     for checked in &validation.checked {
         let truth = &examples[checked.example].1;
         assert_eq!(checked.found.dimensions(), truth.dimensions());
@@ -111,7 +111,7 @@ fn ten_examples_are_checked_on_two_held_out_and_four_are_not_checked()
         "{validation:?}"
     );
     assert_eq!(model.samples.0 + model.samples.1, 10 * 80 * 60);
-    let (_, none) = train_validated(&examples[..4])?;
+    let (_, none) = train_validated(&examples[..4], Holdout::default())?;
     assert!(none.is_none());
     Ok(())
 }

@@ -15,6 +15,7 @@
 //! trained network and is a separate model.
 
 use base64::Engine;
+pub use holdout::Holdout;
 use image::GrayImage;
 use image::imageops::FilterType;
 use serde::{Deserialize, Serialize};
@@ -179,20 +180,21 @@ impl Validation {
     }
 }
 
-/// Fits a model on all the pictures, and checks it first on a split: in each class every fifth
-/// picture ([`holdout::split`]) is held out of a first fit, which is then asked about those pictures. The answer is
-/// `None` when a class has fewer than five pictures, since there is nothing to hold out.
+/// Fits a model on all the pictures, and checks it first on a split: in each class the pictures
+/// `holdout` draws are held out of a first fit, which is then asked about them. The answer is
+/// `None` when a class has too few pictures to hold one out.
 ///
 /// # Errors
 ///
 /// As [`train`].
 pub fn train_validated(
     classes: &[Examples<'_>],
+    holdout: Holdout,
 ) -> Result<(Model, Option<Validation>), ClassifyError> {
     let model = train(classes)?;
     let Some(splits) = classes
         .iter()
-        .map(|class| holdout::split(class.pictures.len()))
+        .map(|class| holdout.split(class.pictures.len()))
         .collect::<Option<Vec<_>>>()
     else {
         return Ok((model, None));

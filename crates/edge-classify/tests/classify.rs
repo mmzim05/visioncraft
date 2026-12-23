@@ -1,6 +1,6 @@
 //! Edge classification on generated pictures and on real photographs.
 
-use edge_classify::{Checked, Examples, Model, train, train_validated};
+use edge_classify::{Checked, Examples, Holdout, Model, train, train_validated};
 use image::{GrayImage, Luma};
 
 /// A picture with a bright vertical stripe at `x`, over a background of `level`, with a little
@@ -125,26 +125,32 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
     let right: Vec<GrayImage> = (0..10)
         .map(|i| stripes(26, 40 + i as u8 * 15, i + 50))
         .collect();
-    let (model, validation) = train_validated(&[
-        examples("left", left.clone()),
-        examples("right", right.clone()),
-    ])?;
+    let (model, validation) = train_validated(
+        &[
+            examples("left", left.clone()),
+            examples("right", right.clone()),
+        ],
+        Holdout::default(),
+    )?;
     let validation = validation.ok_or("a split with ten pictures a class")?;
-    // Every fifth picture of a class is held out: two of ten.
+    // A fifth of each class is held out: two of ten, the same ones in both.
     let held: Vec<(&str, usize)> = validation
         .checked
         .iter()
         .map(|checked| (checked.class.as_str(), checked.picture))
         .collect();
-    assert_eq!(held, [("left", 4), ("left", 9), ("right", 4), ("right", 9)]);
+    assert_eq!(held, [("left", 0), ("left", 9), ("right", 0), ("right", 9)]);
     assert_eq!((validation.held_out(), validation.correct()), (4, 4));
     // The model that is kept is fitted from every picture.
     assert_eq!(model.classify(&left[0]).class, "left");
     // With fewer than five pictures in a class nothing is held out.
-    let (_, none) = train_validated(&[
-        examples("left", left[..4].to_vec()),
-        examples("right", right),
-    ])?;
+    let (_, none) = train_validated(
+        &[
+            examples("left", left[..4].to_vec()),
+            examples("right", right),
+        ],
+        Holdout::default(),
+    )?;
     assert!(none.is_none());
     Ok(())
 }
@@ -152,19 +158,22 @@ fn a_model_is_checked_on_pictures_held_out_when_each_class_has_five()
 #[test]
 fn a_held_out_picture_taken_for_the_other_class_is_listed_with_that_class()
 -> Result<(), Box<dyn std::error::Error>> {
-    // The fifth picture of "left" has its stripe on the right side, so it is mistaken.
+    // The first picture of "left", which the default split holds out, has its stripe on the right side, so it is mistaken.
     let mut left: Vec<GrayImage> = (0..5).map(|i| stripes(6, 60 + i as u8 * 20, i)).collect();
-    left[4] = stripes(26, 100, 9);
+    left[0] = stripes(26, 100, 9);
     let right: Vec<GrayImage> = (0..5)
         .map(|i| stripes(26, 60 + i as u8 * 20, i + 50))
         .collect();
-    let (_, validation) = train_validated(&[examples("left", left), examples("right", right)])?;
+    let (_, validation) = train_validated(
+        &[examples("left", left), examples("right", right)],
+        Holdout::default(),
+    )?;
     let validation = validation.ok_or("five a class")?;
     assert_eq!(
         validation.checked[0],
         Checked {
             class: "left".to_owned(),
-            picture: 4,
+            picture: 0,
             taken_for: "right".to_owned(),
         }
     );

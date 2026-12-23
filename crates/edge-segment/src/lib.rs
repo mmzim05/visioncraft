@@ -10,6 +10,7 @@
 //! This is the Edge mode of the segment node. The Deep mode needs a trained network.
 
 use base64::Engine;
+pub use holdout::Holdout;
 use image::{GrayImage, Luma};
 use serde::{Deserialize, Serialize};
 
@@ -192,18 +193,19 @@ pub struct Validation {
     pub overlap: f64,
 }
 
-/// Fits a model on all the examples, and checks it first on a split: every fifth example
-/// ([`holdout::split`]) is held out of a first fit, which is then asked about them. `None` when
-/// there are fewer than five examples, or the rest has no pixels of one side.
+/// Fits a model on all the examples, and checks it first on a split: the examples `holdout` draws
+/// are held out of a first fit, which is then asked about them. `None` when there are too few
+/// examples to hold one out, or the rest has no pixels of one side.
 ///
 /// # Errors
 ///
 /// As [`train`].
 pub fn train_validated(
     examples: &[(GrayImage, GrayImage)],
+    holdout: Holdout,
 ) -> Result<(Model, Option<Validation>), SegmentError> {
     let model = train(examples)?;
-    let Some(split) = holdout::split(examples.len()) else {
+    let Some(split) = holdout.split(examples.len()) else {
         return Ok((model, None));
     };
     let kept: Vec<(GrayImage, GrayImage)> = split
